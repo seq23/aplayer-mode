@@ -39,7 +39,8 @@ test('the legal pages are real, dated, and name the entity and contact', async (
   for (const [page, date] of Object.entries(dated)) {
     const html = await read(page);
     assert.match(html, new RegExp(`Last updated ${date}`));
-    assert.match(html, /Spry Labs/);
+    assert.match(html, /Spry Labs, the trade name of Redwood Reserve Holdings LLC, a Wyoming limited liability company/);
+    assert.match(html, /Spry Labs \(Redwood Reserve Holdings LLC\), 30 N\. Gould St, Ste R, Sheridan, WY 82801, USA/);
     assert.match(html, /support@aplayermode\.com/);
     assert.ok(html.length > 6000, `${page} is a full policy`);
   }
