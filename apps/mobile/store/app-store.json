@@ -9,9 +9,15 @@
   "privacyPolicyUrl": "https://app.aplayermode.com/privacy",
   "_eula": "App Store Connect keeps Apple's standard EULA (App Information > License Agreement); Guideline 3.1.2 needs the Terms of Use link in the metadata, so it is in the description above. Paste the description as written.",
   "screenshots": [
-    { "order": 1, "file": "app-store/screenshots/a-player-mode-01.png", "caption": "Billionaires have an executive team. Now you do too.", "scene": "Welcome: the five jobs in one app." },
-    { "order": 2, "file": "app-store/screenshots/a-player-mode-02.png", "caption": "It remembers what you promised.", "note": "Included with Executive Roundtable", "scene": "Radar: a calendar clash and a bill renewing today (sample data)." },
-    { "order": 3, "file": "app-store/screenshots/a-player-mode-03.png", "caption": "One priority before 9 a.m.", "note": "Included with Executive Roundtable", "scene": "Today at 7:40 a.m.: the First Hour, one priority first." },
-    { "order": 4, "file": "app-store/screenshots/a-player-mode-04.png", "caption": "Coaching one question at a time.", "note": "Included with Executive Roundtable", "scene": "Coach: the current mode and Start coaching." }
+    { "order": 1, "file": "app-store/screenshots/a-player-mode-01.png", "caption": "Billionaires have an executive team. Now you do too.", "scene": "welcome-jobs" },
+    { "order": 2, "file": "app-store/screenshots/a-player-mode-02.png", "caption": "One priority before 9 a.m.", "note": "Included with Executive Roundtable", "scene": "today-first-hour" },
+    { "order": 3, "file": "app-store/screenshots/a-player-mode-03.png", "caption": "It remembers what you promised.", "note": "Included with Executive Roundtable", "scene": "radar" },
+    { "order": 4, "file": "app-store/screenshots/a-player-mode-04.png", "caption": "Easy taps to a working plan. No essays.", "scene": "intake-games" },
+    { "order": 5, "file": "app-store/screenshots/a-player-mode-05.png", "caption": "Goal to plan to daily steps.", "note": "Included with Executive Roundtable", "scene": "goals" },
+    { "order": 6, "file": "app-store/screenshots/a-player-mode-06.png", "caption": "Stuck? Talk it through, one question at a time.", "note": "Included with Executive Roundtable", "scene": "coach-session" },
+    { "order": 7, "file": "app-store/screenshots/a-player-mode-07.png", "caption": "Sprint, Deep Work, Recovery. You pick the mode.", "note": "Included with Executive Roundtable", "scene": "coach-modes" },
+    { "order": 8, "file": "app-store/screenshots/a-player-mode-08.png", "caption": "It shows you why it flagged it.", "note": "Included with Executive Roundtable", "scene": "radar-why" },
+    { "order": 9, "file": "app-store/screenshots/a-player-mode-09.png", "caption": "Birthdays, bills, travel. Off your mind.", "note": "Included with Executive Suite", "scene": "life-areas" },
+    { "order": 10, "file": "app-store/screenshots/a-player-mode-10.png", "caption": "It acts only inside rules you set.", "note": "Included with Autopilot · it never spends money", "scene": "autopilot" }
   ]
 }
