@@ -7,16 +7,20 @@
   "contactEmail": "support@aplayermode.com",
   "website": "https://aplayermode.com",
   "privacyPolicyUrl": "https://app.aplayermode.com/privacy",
- "termsOfUseUrl": "https://app.aplayermode.com/terms",
+  "termsOfUseUrl": "https://app.aplayermode.com/terms",
   "accountDeletionUrl": "https://app.aplayermode.com/delete-account",
   "graphics": {
     "icon": "google-play/icon-512.png",
     "featureGraphic": "google-play/feature-graphic.png",
     "phoneScreenshots": [
-      "google-play/screenshots/1-today.png",
-      "google-play/screenshots/2-radar.png",
-      "google-play/screenshots/3-goals.png",
-      "google-play/screenshots/4-coach.png"
+      "google-play/screenshots/01-executive-team.png",
+      "google-play/screenshots/02-today.png",
+      "google-play/screenshots/03-radar.png",
+      "google-play/screenshots/04-easy-start.png",
+      "google-play/screenshots/05-goals.png",
+      "google-play/screenshots/06-coach.png",
+      "google-play/screenshots/07-life-areas.png",
+      "google-play/screenshots/08-autopilot.png"
     ]
   },
   "forms": {
