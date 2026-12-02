@@ -1,0 +1,205 @@
+// THE DEVICE GATE's checks for A Player Mode (docs/device-gate.md):
+//   - store build (c.app / c.storeApp): clean Release build with NO EXPO_PUBLIC_APM_PREVIEW (first-open proves
+//     Welcome opens cleanly with zero "Preview only" text).
+//   - gate build (c.gateApp): Release build with EXPO_PUBLIC_APM_PREVIEW=1 (any email and any 6 digits signs in
+//     against the in-app preview server with zero secrets).
+// Every word checked comes from APM's own modules (src/content/sell.ts, src/content/consent.ts, src/preview/flag.ts,
+// @apm/policy PLAN_PRICES), never duplicated copy.
+import {
+  absent,
+  fail,
+  see,
+  waitScreen,
+  want,
+  type Check,
+  type Ctx,
+  type Layout,
+} from '@seq23/device-gate';
+import { PLAN_PRICES } from '@apm/policy';
+import { CTA_LABEL, HAVE_ACCOUNT_LABEL, HERO, PLAN_SCREEN } from '../../src/content/sell';
+import { AGE_GATE, HEALTH_CONSENT } from '../../src/content/consent';
+import { PREVIEW_COPY } from '../../src/preview/flag';
+
+export const LAYOUT: Layout = {
+  tabs: ['Today', 'Radar', 'Goals', 'Coach'],
+  header: /^(Back|Close|Cancel)$/,
+};
+
+/** Clean install of the clean store build (no EXPO_PUBLIC_APM_PREVIEW). */
+function openStore(c: Ctx) {
+  c.sim.freshInstall(c.storeApp);
+  c.sim.launch();
+  waitScreen(c, CTA_LABEL, 'Welcome', 90_000);
+}
+
+/** Clean install of the preview-mode gate build (EXPO_PUBLIC_APM_PREVIEW=1). */
+function openGate(c: Ctx) {
+  c.sim.freshInstall(c.gateApp);
+  c.sim.launch();
+  waitScreen(c, CTA_LABEL, 'Welcome (gate build)', 90_000);
+}
+
+/** Signs into the preview-mode gate build with any email + any 6 digits and lands on Today. */
+function signInToToday(c: Ctx, email = 'gate@example.com') {
+  openGate(c);
+  c.ui.tap(HAVE_ACCOUNT_LABEL);
+  waitScreen(c, 'Welcome back', 'Account sign-in');
+  c.ui.tap('Email me a 6-digit code');
+  waitScreen(c, 'Your email', 'Email step');
+  c.ui.type('Email address', email);
+  c.ui.tap('Email me a 6-digit code');
+  waitScreen(c, 'Verify and continue', '6-digit code step');
+  c.ui.type('6-digit code', '123456');
+  c.ui.tap('Verify and continue');
+  // Consent gate may appear once on a fresh install.
+  const landed = c.ui.waitFor(
+    (els) => els.find((e) => e.text === AGE_GATE.confirm || e.text === 'Today' || e.text === 'Today, current tab'),
+    30_000,
+    'Post-sign-in screen',
+    false,
+  );
+  if (!landed) { fail('Neither consent gate nor Today appeared after signing in'); return; }
+  if (landed.text === AGE_GATE.confirm) {
+    c.ui.tap(AGE_GATE.confirm);
+    waitScreen(c, HEALTH_CONSENT.decline, 'Health consent');
+    c.ui.tap(HEALTH_CONSENT.decline);
+  }
+  waitScreen(c, 'Settings', 'Today tab', 45_000);
+}
+
+export const CHECKS: Record<string, Check> = {
+  'first-open': {
+    min: 3,
+    run: (c) => {
+      openStore(c);
+      want(c, HERO.headline, 'Welcome headline');
+      want(c, HAVE_ACCOUNT_LABEL, 'Existing account link');
+      absent(c, /Preview only/i, 'Store build must never show Preview only copy');
+      absent(c, PREVIEW_COPY.signIn, 'Store build must never show preview sign-in notice');
+      return 'Store build opened Welcome cleanly with zero Preview only text';
+    },
+  },
+
+  'sign-in': {
+    min: 6,
+    run: (c) => {
+      openGate(c);
+      c.ui.tap(HAVE_ACCOUNT_LABEL);
+      waitScreen(c, 'Welcome back', 'Account sign-in');
+      want(c, 'Continue with Apple', 'Apple sign-in button');
+      c.ui.tap('Email me a 6-digit code');
+      waitScreen(c, 'Your email', 'Email entry');
+      c.ui.type('Email address', 'gate@example.com');
+      c.ui.tap('Email me a 6-digit code');
+      waitScreen(c, 'Verify and continue', 'Code entry');
+      c.ui.type('6-digit code', '123456');
+      c.ui.tap('Verify and continue');
+      waitScreen(c, 'Settings', 'Signed-in Today tab', 45_000);
+      return 'Signed in via 6-digit code flow and landed on Today';
+    },
+  },
+
+  'intake-to-today': {
+    min: 5,
+    run: (c) => {
+      openGate(c);
+      c.ui.tap(CTA_LABEL);
+      waitScreen(c, AGE_GATE.confirm, '18+ age gate');
+      c.ui.tap(AGE_GATE.confirm);
+      waitScreen(c, HEALTH_CONSENT.decline, 'Consumer health consent');
+      c.ui.tap(HEALTH_CONSENT.decline);
+      waitScreen(c, /Step|question|game|What/i, 'Intake start', 30_000);
+      return 'Walked Welcome → 18+ gate → Health consent → Intake';
+    },
+  },
+
+  'tabs-radar-goals-coach': {
+    min: 8,
+    run: (c) => {
+      signInToToday(c);
+      c.ui.tap('Radar');
+      waitScreen(c, 'What APM sees coming.', 'Radar tab');
+      c.ui.tap('Goals');
+      waitScreen(c, /Goals|90-day|No goal yet/i, 'Goals tab');
+      c.ui.tap('Coach');
+      waitScreen(c, /Coach|Operating mode|Ask APM/i, 'Coach tab');
+      c.ui.tap('Today');
+      waitScreen(c, 'Settings', 'Back to Today tab');
+      return 'Visited Today, Radar, Goals, and Coach tabs cleanly';
+    },
+  },
+
+  'report-this': {
+    min: 7,
+    run: (c) => {
+      signInToToday(c);
+      c.ui.tap('Radar');
+      waitScreen(c, 'What APM sees coming.', 'Radar tab');
+      see(c, 'Report this', 'Report this link on Radar');
+      c.ui.tap('Report this');
+      waitScreen(c, 'Wrong or misleading', 'Report reasons');
+      c.ui.tap('Wrong or misleading');
+      waitScreen(c, 'Reported. Thank you. A person reviews every report.', 'Report confirmation');
+      return 'Submitted Report this moderation feedback on Radar item';
+    },
+  },
+
+  'paywall-unpaid': {
+    min: 7,
+    run: (c) => {
+      signInToToday(c);
+      c.ui.tap('Settings');
+      waitScreen(c, 'Your A Player Mode.', 'Settings');
+      c.ui.tap(/See plans|Change plan/);
+      waitScreen(c, PLAN_SCREEN.title, 'Plan / Paywall');
+      want(c, PLAN_PRICES.chief_of_staff.displayName, 'Tier 1 Executive Roundtable');
+      want(c, PLAN_PRICES.life_os.displayName, 'Tier 2 Executive Suite');
+      want(c, PLAN_PRICES.autopilot.displayName, 'Tier 3 Autopilot');
+      want(c, 'Terms of Use', 'Terms of Use link');
+      want(c, 'Privacy Policy', 'Privacy Policy link');
+      return 'Plan screen displayed all 3 OS tiers and required legal disclosures';
+    },
+  },
+
+  'autopilot-settings': {
+    min: 6,
+    run: (c) => {
+      signInToToday(c);
+      c.ui.tap('Settings');
+      waitScreen(c, 'Your A Player Mode.', 'Settings');
+      c.ui.tap('Autopilot');
+      waitScreen(c, /Autopilot|standing|rules/i, 'Autopilot settings screen');
+      return 'Opened Settings → Autopilot cleanly';
+    },
+  },
+
+  'export-data': {
+    min: 7,
+    run: (c) => {
+      signInToToday(c);
+      c.ui.tap('Settings');
+      waitScreen(c, 'Your A Player Mode.', 'Settings');
+      c.ui.tap('Privacy & AI');
+      waitScreen(c, /Privacy|Export/i, 'Privacy & AI hub');
+      c.ui.tap(/Export or delete|Export my data/i);
+      waitScreen(c, 'Your data should not be trapped.', 'Export & Delete screen');
+      want(c, 'Generate export', 'Generate export button');
+      return 'Reached Settings → Privacy & AI → Export screen with Generate export';
+    },
+  },
+
+  'delete-account': {
+    min: 8,
+    run: (c) => {
+      signInToToday(c);
+      c.ui.tap('Settings');
+      waitScreen(c, 'Your A Player Mode.', 'Settings');
+      c.ui.tap('Delete my account');
+      waitScreen(c, 'Delete everything', 'Delete confirmation');
+      c.ui.tap('Delete everything');
+      waitScreen(c, CTA_LABEL, 'Signed out back to Welcome after deletion', 45_000);
+      want(c, 'Your account deletion is under way.', 'Deletion confirmation toast');
+      return 'Deleted account in two taps from Settings and returned signed out to Welcome';
+    },
+  },
+};

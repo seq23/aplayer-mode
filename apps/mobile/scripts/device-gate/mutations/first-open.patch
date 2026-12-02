@@ -1,0 +1,16 @@
+# check: first-open
+# build: store
+# breaks: Welcome leaks Preview only copy on the clean store build
+diff --git a/apps/mobile/app/welcome.tsx b/apps/mobile/app/welcome.tsx
+index c1b9c3e..2e92db6 100644
+--- a/apps/mobile/app/welcome.tsx
++++ b/apps/mobile/app/welcome.tsx
+@@ -87,7 +87,7 @@ export default function WelcomeScreen() {
+       <Logo />
+       <Stack gap="md">
+         <Eyebrow>{HERO.eyebrow}</Eyebrow>
+-        <Hero>{HERO.headline}</Hero>
++        <Hero>Preview only</Hero>
+         <Body muted>{HERO.sub}</Body>
+       </Stack>
+       <Card tone="accent">

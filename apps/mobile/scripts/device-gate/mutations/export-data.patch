@@ -1,0 +1,15 @@
+# check: export-data
+# breaks: Export & Delete screen omits the Generate export button
+diff --git a/apps/mobile/app/settings/privacy/export-delete.tsx b/apps/mobile/app/settings/privacy/export-delete.tsx
+index c1585d8..4a134bc 100644
+--- a/apps/mobile/app/settings/privacy/export-delete.tsx
++++ b/apps/mobile/app/settings/privacy/export-delete.tsx
+@@ -68,7 +68,7 @@ export default function ExportDeleteScreen() {
+       <Card>
+         <CardTitle>Export my APM data</CardTitle>
+         <Body muted>Everything APM knows about you and everything it did, made on the spot as one file you download or share. No support ticket.</Body>
+-        <Button label={busy === 'export' ? 'Generating…' : 'Generate export'} variant="secondary" onPress={() => void runExport()} />
++        {null}
+       </Card>
+ 
+       <SectionTitle>Connections</SectionTitle>
