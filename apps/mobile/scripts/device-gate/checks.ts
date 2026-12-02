@@ -8,12 +8,14 @@
 import {
   absent,
   fail,
+  find,
   see,
   waitScreen,
   want,
   type Check,
   type Ctx,
   type Layout,
+  type Match,
 } from '@seq23/device-gate';
 import { PLAN_PRICES } from '@apm/policy';
 import { CTA_LABEL, HAVE_ACCOUNT_LABEL, HERO, PLAN_SCREEN } from '../../src/content/sell';
@@ -39,10 +41,22 @@ function openGate(c: Ctx) {
   waitScreen(c, CTA_LABEL, 'Welcome (gate build)', 90_000);
 }
 
+/** Taps a visible button/link rendered in a sticky Screen footer outside ScrollArea (Welcome, Consent). */
+function tapSticky(c: Ctx, m: Match) {
+  const els = c.ui.tree();
+  const root = els[0]?.box ?? { x1: 0, y1: 0, x2: 402, y2: 874 };
+  const e = find(els, m);
+  if (!e || e.box.y1 < root.y1 || e.box.y2 > root.y2) {
+    fail(`"${String(m)}" is not visible on screen`);
+  }
+  c.ui.tapPoint(Math.round((e.box.x1 + e.box.x2) / 2), Math.round((e.box.y1 + e.box.y2) / 2), String(m));
+  c.ui.steps++;
+}
+
 /** Signs into the preview-mode gate build with any email + any 6 digits and lands on Today. */
 function signInToToday(c: Ctx, email = 'gate@example.com') {
   openGate(c);
-  c.ui.tap(HAVE_ACCOUNT_LABEL);
+  tapSticky(c, HAVE_ACCOUNT_LABEL);
   waitScreen(c, 'Welcome back', 'Account sign-in');
   c.ui.tap('Email me a 6-digit code');
   waitScreen(c, 'Your email', 'Email step');
@@ -60,9 +74,9 @@ function signInToToday(c: Ctx, email = 'gate@example.com') {
   );
   if (!landed) { fail('Neither consent gate nor Today appeared after signing in'); return; }
   if (landed.text === AGE_GATE.confirm) {
-    c.ui.tap(AGE_GATE.confirm);
+    tapSticky(c, AGE_GATE.confirm);
     waitScreen(c, HEALTH_CONSENT.decline, 'Health consent');
-    c.ui.tap(HEALTH_CONSENT.decline);
+    tapSticky(c, HEALTH_CONSENT.decline);
   }
   waitScreen(c, 'Settings', 'Today tab', 45_000);
 }
@@ -84,7 +98,7 @@ export const CHECKS: Record<string, Check> = {
     min: 6,
     run: (c) => {
       openGate(c);
-      c.ui.tap(HAVE_ACCOUNT_LABEL);
+      tapSticky(c, HAVE_ACCOUNT_LABEL);
       waitScreen(c, 'Welcome back', 'Account sign-in');
       want(c, 'Continue with Apple', 'Apple sign-in button');
       c.ui.tap('Email me a 6-digit code');
@@ -94,6 +108,18 @@ export const CHECKS: Record<string, Check> = {
       waitScreen(c, 'Verify and continue', 'Code entry');
       c.ui.type('6-digit code', '123456');
       c.ui.tap('Verify and continue');
+      const landed = c.ui.waitFor(
+        (els) => els.find((e) => e.text === AGE_GATE.confirm || e.text === 'Today' || e.text === 'Today, current tab'),
+        30_000,
+        'Post-sign-in screen',
+        false,
+      );
+      if (!landed) { fail('Neither consent gate nor Today appeared after signing in'); }
+      if (landed && landed.text === AGE_GATE.confirm) {
+        tapSticky(c, AGE_GATE.confirm);
+        waitScreen(c, HEALTH_CONSENT.decline, 'Health consent');
+        tapSticky(c, HEALTH_CONSENT.decline);
+      }
       waitScreen(c, 'Settings', 'Signed-in Today tab', 45_000);
       return 'Signed in via 6-digit code flow and landed on Today';
     },
@@ -103,11 +129,11 @@ export const CHECKS: Record<string, Check> = {
     min: 5,
     run: (c) => {
       openGate(c);
-      c.ui.tap(CTA_LABEL);
+      tapSticky(c, CTA_LABEL);
       waitScreen(c, AGE_GATE.confirm, '18+ age gate');
-      c.ui.tap(AGE_GATE.confirm);
+      tapSticky(c, AGE_GATE.confirm);
       waitScreen(c, HEALTH_CONSENT.decline, 'Consumer health consent');
-      c.ui.tap(HEALTH_CONSENT.decline);
+      tapSticky(c, HEALTH_CONSENT.decline);
       waitScreen(c, /Step|question|game|What/i, 'Intake start', 30_000);
       return 'Walked Welcome → 18+ gate → Health consent → Intake';
     },
@@ -117,13 +143,13 @@ export const CHECKS: Record<string, Check> = {
     min: 8,
     run: (c) => {
       signInToToday(c);
-      c.ui.tap('Radar');
+      c.ui.tab('Radar');
       waitScreen(c, 'What APM sees coming.', 'Radar tab');
-      c.ui.tap('Goals');
+      c.ui.tab('Goals');
       waitScreen(c, /Goals|90-day|No goal yet/i, 'Goals tab');
-      c.ui.tap('Coach');
+      c.ui.tab('Coach');
       waitScreen(c, /Coach|Operating mode|Ask APM/i, 'Coach tab');
-      c.ui.tap('Today');
+      c.ui.tab('Today');
       waitScreen(c, 'Settings', 'Back to Today tab');
       return 'Visited Today, Radar, Goals, and Coach tabs cleanly';
     },
@@ -133,7 +159,7 @@ export const CHECKS: Record<string, Check> = {
     min: 7,
     run: (c) => {
       signInToToday(c);
-      c.ui.tap('Radar');
+      c.ui.tab('Radar');
       waitScreen(c, 'What APM sees coming.', 'Radar tab');
       see(c, 'Report this', 'Report this link on Radar');
       c.ui.tap('Report this');
