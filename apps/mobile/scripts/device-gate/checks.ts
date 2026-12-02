@@ -81,6 +81,13 @@ function signInToToday(c: Ctx, email = 'gate@example.com') {
   waitScreen(c, 'Settings', 'Today tab', 45_000);
 }
 
+/** Scrolls to the bottom of Today and opens Settings reliably in 1–2 swipes. */
+function openSettings(c: Ctx) {
+  for (let i = 0; i < 4; i++) c.ui.swipeRaw(201, 660, 180, 0.25);
+  c.ui.tap('Settings');
+  waitScreen(c, 'Your A Player Mode.', 'Settings');
+}
+
 export const CHECKS: Record<string, Check> = {
   'first-open': {
     min: 3,
@@ -174,10 +181,10 @@ export const CHECKS: Record<string, Check> = {
     min: 7,
     run: (c) => {
       signInToToday(c);
-      c.ui.tap('Settings');
-      waitScreen(c, 'Your A Player Mode.', 'Settings');
+      openSettings(c);
       c.ui.tap(/See plans|Change plan/);
       waitScreen(c, PLAN_SCREEN.title, 'Plan / Paywall');
+      c.ui.waitFor((els) => !els.some((e) => /Loading your plan/i.test(e.text)), 20_000, 'Plan options finished loading', false);
       want(c, PLAN_PRICES.chief_of_staff.displayName, 'Tier 1 Executive Roundtable');
       want(c, PLAN_PRICES.life_os.displayName, 'Tier 2 Executive Suite');
       want(c, PLAN_PRICES.autopilot.displayName, 'Tier 3 Autopilot');
@@ -191,8 +198,7 @@ export const CHECKS: Record<string, Check> = {
     min: 6,
     run: (c) => {
       signInToToday(c);
-      c.ui.tap('Settings');
-      waitScreen(c, 'Your A Player Mode.', 'Settings');
+      openSettings(c);
       c.ui.tap('Autopilot');
       waitScreen(c, /Autopilot|standing|rules/i, 'Autopilot settings screen');
       return 'Opened Settings → Autopilot cleanly';
@@ -203,8 +209,7 @@ export const CHECKS: Record<string, Check> = {
     min: 7,
     run: (c) => {
       signInToToday(c);
-      c.ui.tap('Settings');
-      waitScreen(c, 'Your A Player Mode.', 'Settings');
+      openSettings(c);
       c.ui.tap('Privacy & AI');
       waitScreen(c, /Privacy|Export/i, 'Privacy & AI hub');
       c.ui.tap(/Export or delete|Export my data/i);
@@ -218,8 +223,7 @@ export const CHECKS: Record<string, Check> = {
     min: 8,
     run: (c) => {
       signInToToday(c);
-      c.ui.tap('Settings');
-      waitScreen(c, 'Your A Player Mode.', 'Settings');
+      openSettings(c);
       c.ui.tap('Delete my account');
       waitScreen(c, 'Delete everything', 'Delete confirmation');
       c.ui.tap('Delete everything');
