@@ -199,8 +199,8 @@ export const CHECKS: Record<string, Check> = {
     run: (c) => {
       signInToToday(c);
       openSettings(c);
-      c.ui.tap('Autopilot');
-      waitScreen(c, /Autopilot|standing|rules/i, 'Autopilot settings screen');
+      c.ui.tap(/^Autopilot$/);
+      waitScreen(c, 'Standing authority, inside your rules.', 'Autopilot settings screen');
       return 'Opened Settings → Autopilot cleanly';
     },
   },
@@ -211,8 +211,8 @@ export const CHECKS: Record<string, Check> = {
       signInToToday(c);
       openSettings(c);
       c.ui.tap('Privacy & AI');
-      waitScreen(c, /Privacy|Export/i, 'Privacy & AI hub');
-      c.ui.tap(/Export or delete|Export my data/i);
+      waitScreen(c, /Privacy|Your life is yours/i, 'Privacy & AI hub');
+      c.ui.tap(/Export & Delete/i);
       waitScreen(c, 'Your data should not be trapped.', 'Export & Delete screen');
       want(c, 'Generate export', 'Generate export button');
       return 'Reached Settings → Privacy & AI → Export screen with Generate export';
