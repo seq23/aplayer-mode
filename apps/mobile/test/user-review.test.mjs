@@ -57,7 +57,11 @@ test('#8: a person who never bought a plan reads "No plan yet", never "<plan> ·
   assert.equal(m.summary.planSummary({ hasPlan: false, displayName: 'No plan yet', status: 'expired' }), 'No plan yet');
   assert.equal(m.summary.planSummary({ hasPlan: true, displayName: 'Executive Roundtable', status: 'expired' }), 'Executive Roundtable · ended');
   const api = await readFile(join(appDir, '../../services/api/src/index.ts'), 'utf8');
-  assert.match(api, /hasPlan: Boolean\(entitlement\),\s*displayName: entitlement \? policy\.displayName : 'No plan yet'/, 'the live server says it at source');
+  assert.match(
+    api,
+    /hasPlan: Boolean\(entitlement\),\s*displayName: entitlement\s*\?\s*\(resolved\.plan === 'autopilot' && resolved\.includesVirtualCoach \? COACH_BUNDLE_PRICE\.displayName : policy\.displayName\)\s*:\s*'No plan yet'/,
+    'the live server says "No plan yet" when no entitlement exists and names the bundle or OS plan otherwise',
+  );
 });
 
 test('#9: an unsaved plan cannot be lost to one tap on Sign out', async () => {

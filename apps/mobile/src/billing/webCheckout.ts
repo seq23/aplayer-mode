@@ -13,10 +13,11 @@ export type WebCheckout =
   | { kind: 'not_configured' }
   | { kind: 'ready'; urlFor: (packageId: string, appUserId: string) => string | undefined };
 
-/** The Web Purchase Links, inlined at build time (EXPO_PUBLIC_RC_WEB_PURCHASE_URL[_FOUNDING]). */
+/** The Web Purchase Links, inlined at build time (EXPO_PUBLIC_RC_WEB_PURCHASE_URL[_FOUNDING|_COACH]). */
 export const WEB_PURCHASE_LINKS = {
   default: process.env.EXPO_PUBLIC_RC_WEB_PURCHASE_URL || undefined,
   founding: process.env.EXPO_PUBLIC_RC_WEB_PURCHASE_URL_FOUNDING || undefined,
+  coachAddon: process.env.EXPO_PUBLIC_RC_WEB_PURCHASE_URL_COACH || undefined,
 } as const;
 
 const LINK = /^https:\/\/[a-z0-9.-]+(\/[A-Za-z0-9_-]+)+\/?$/;
@@ -36,6 +37,14 @@ export function webPurchaseUrl(link: string | undefined, packageId: string, appU
 export function webCheckoutFor(distribution: Distribution, founding: boolean, links: { default?: string; founding?: string } = WEB_PURCHASE_LINKS): WebCheckout {
   if (!webCheckoutAllowed(distribution)) return { kind: 'unavailable' };
   const link = founding ? links.founding : links.default;
+  if (!link || !LINK.test(link)) return { kind: 'not_configured' };
+  return { kind: 'ready', urlFor: (packageId, appUserId) => webPurchaseUrl(link, packageId, appUserId) };
+}
+
+/** Card checkout for Group 2 Virtual AI Coach offering (`coach_addon`). Web + sideload only. */
+export function coachWebCheckoutFor(distribution: Distribution, links: { coachAddon?: string } = WEB_PURCHASE_LINKS): WebCheckout {
+  if (!webCheckoutAllowed(distribution)) return { kind: 'unavailable' };
+  const link = links.coachAddon;
   if (!link || !LINK.test(link)) return { kind: 'not_configured' };
   return { kind: 'ready', urlFor: (packageId, appUserId) => webPurchaseUrl(link, packageId, appUserId) };
 }

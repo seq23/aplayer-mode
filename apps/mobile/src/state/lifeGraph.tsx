@@ -4,6 +4,7 @@ import {
   completeLifeOsItem,
   createLifeOsItem,
   createLifeRelationship,
+  fetchProductPlan,
   fetchTodayState,
   isApmApiConfigured,
   persistActionCompletion,
@@ -12,10 +13,12 @@ import {
   updateLifeOsItem,
   updateLifeRelationship,
   type ApiIntakeInstallInput,
+  type CoachAccessView,
   type LifeAdminInput,
   type LifeRelationshipInput,
   type ModeChangeRequest,
   type ModeStateView,
+  type ProductPlanResponse,
   type TodayLoopView,
   type TodayState,
 } from '../api/apmApi';
@@ -65,10 +68,13 @@ interface LifeGraphContextValue {
   todayPlan?: DailyPlan;
   modeState?: ModeStateView;
   todayLoop?: TodayLoopView;
+  productPlan?: ProductPlanResponse;
+  coachAccess?: CoachAccessView;
   syncStatus: SyncStatus;
   syncError?: string;
   isDurable: boolean;
   refresh: () => Promise<void>;
+  refreshPlan: () => Promise<ProductPlanResponse | undefined>;
   /** The one install call of the first-run intake (idempotent by its key). */
   completeMethodologyIntake: (input: ApiIntakeInstallInput) => Promise<void>;
   setOperatingMode: (request: ModeChangeRequest) => Promise<void>;
@@ -91,6 +97,7 @@ export function LifeGraphProvider({ children }: { children: ReactNode }) {
   const [todayPlan, setTodayPlan] = useState<DailyPlan>();
   const [modeState, setModeState] = useState<ModeStateView>();
   const [todayLoop, setTodayLoop] = useState<TodayLoopView>();
+  const [productPlan, setProductPlan] = useState<ProductPlanResponse>();
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle');
   const [syncError, setSyncError] = useState<string>();
 
@@ -110,36 +117,67 @@ export function LifeGraphProvider({ children }: { children: ReactNode }) {
     setSyncStatus('ready');
   };
 
+  const refreshPlan = async () => {
+    if (sessionStatus !== 'signed_in' || !user || !accessToken || !isApmApiConfigured()) {
+      setProductPlan(undefined);
+      return undefined;
+    }
+    try {
+      const next = await fetchProductPlan(accessToken);
+      setProductPlan(next);
+      return next;
+    } catch {
+      return undefined;
+    }
+  };
+
   const refresh = async () => {
     if (sessionStatus !== 'signed_in' || !user || !accessToken) {
-      setGraph(emptyGraph()); setTodayPlan(undefined); setSyncStatus('ready'); return;
+      setGraph(emptyGraph()); setTodayPlan(undefined); setProductPlan(undefined); setSyncStatus('ready'); return;
     }
     if (!isApmApiConfigured()) {
       setSyncStatus('error'); setSyncError('The APM API is not configured for this build.'); return;
     }
     setSyncStatus('loading'); setSyncError(undefined);
-    try { applyServerState(await fetchTodayState(accessToken)); }
+    try {
+      const [state, plan] = await Promise.all([
+        fetchTodayState(accessToken),
+        fetchProductPlan(accessToken).catch(() => undefined),
+      ]);
+      if (plan) setProductPlan(plan);
+      applyServerState(state);
+    }
     catch (error) { setSyncStatus('error'); setSyncError(error instanceof Error ? error.message : 'Unable to load your APM'); throw error; }
   };
 
   useEffect(() => {
     if (sessionStatus === 'loading') return;
     if (sessionStatus !== 'signed_in' || !user || !accessToken) {
-      setGraph(emptyGraph()); setTodayPlan(undefined); setSyncStatus('ready'); setSyncError(undefined); return;
+      setGraph(emptyGraph()); setTodayPlan(undefined); setProductPlan(undefined); setSyncStatus('ready'); setSyncError(undefined); return;
     }
     if (!isApmApiConfigured()) {
-      setGraph(emptyGraph(user.id)); setTodayPlan(undefined); setSyncStatus('error'); setSyncError('The APM API is not configured for this build.'); return;
+      setGraph(emptyGraph(user.id)); setTodayPlan(undefined); setProductPlan(undefined); setSyncStatus('error'); setSyncError('The APM API is not configured for this build.'); return;
     }
     let active = true;
     setSyncStatus('loading'); setSyncError(undefined);
-    void fetchTodayState(accessToken)
-      .then((state) => { if (!active) return; setGraph(state.graph); setTodayPlan(state.plan); setModeState(state.mode); setTodayLoop(state.today); setSyncStatus('ready'); })
+    void Promise.all([
+      fetchTodayState(accessToken),
+      fetchProductPlan(accessToken).catch(() => undefined),
+    ])
+      .then(([state, plan]) => {
+        if (!active) return;
+        setGraph(state.graph); setTodayPlan(state.plan); setModeState(state.mode); setTodayLoop(state.today);
+        if (plan) setProductPlan(plan);
+        setSyncStatus('ready');
+      })
       .catch((error: unknown) => { if (!active) return; setSyncStatus('error'); setSyncError(error instanceof Error ? error.message : 'Unable to load your APM'); });
     return () => { active = false; };
   }, [accessToken, sessionStatus, user]);
 
+  const coachAccess = productPlan?.coachAccess;
+
   const value = useMemo<LifeGraphContextValue>(() => ({
-    graph, todayPlan, modeState, todayLoop, syncStatus, syncError, isDurable, refresh,
+    graph, todayPlan, modeState, todayLoop, productPlan, coachAccess, syncStatus, syncError, isDurable, refresh, refreshPlan,
     applyTodayState: (state) => applyServerState(state),
     perform: async (call) => {
       const { token } = requireDurableSession(); setSyncStatus('saving'); setSyncError(undefined);
@@ -186,7 +224,7 @@ export function LifeGraphProvider({ children }: { children: ReactNode }) {
       try { applyServerState(await completeLifeOsItem(itemId, token)); }
       catch (error) { setSyncStatus('error'); setSyncError(error instanceof Error ? error.message : 'Unable to complete this life-area item'); throw error; }
     },
-  }), [accessToken, graph, isDurable, modeState, todayLoop, sessionStatus, syncError, syncStatus, todayPlan, user]);
+  }), [accessToken, coachAccess, graph, isDurable, modeState, productPlan, todayLoop, sessionStatus, syncError, syncStatus, todayPlan, user]);
 
   return <LifeGraphContext.Provider value={value}>{children}</LifeGraphContext.Provider>;
 }

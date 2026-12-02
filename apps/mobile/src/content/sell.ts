@@ -5,7 +5,7 @@
 // display-name map, so this copy can never drift from what is sold.
 // Pure TS (no React Native imports) so apps/mobile/test can pin it in Node.
 import { TRACK_DISPLAY_NAMES, type ActiveTrackKey } from '@apm/domain';
-import { CHIEF_OF_STAFF_INTRO_OFFERS, DAILY_AI_LIMIT_LINE, PLAN_PRICES, formatUsdCents, type PaidPlan } from '@apm/policy';
+import { CHIEF_OF_STAFF_INTRO_OFFERS, COACH_AI_DISCLOSURE_LINE, DAILY_AI_LIMIT_LINE, PLAN_PRICES, formatUsdCents, type PaidPlan } from '@apm/policy';
 import { GAMES, questionPath, setupMinutes } from '@apm/planning';
 import { packageIdFor, type Prices } from '../billing/catalog';
 import type { Distribution } from '../billing/distribution';
@@ -316,6 +316,17 @@ export const PLAN_SCREEN = {
   autonomyLine: 'Buying a tier never grants autonomy: you switch on each permission yourself, and you can revoke it.',
   betaLine: 'Closed beta: the prices are shown, nothing is charged.',
   limitLine: DAILY_AI_LIMIT_LINE,
+} as const;
+
+/** Virtual AI Coach paywall copy (docs/39 §2, §8). Zero vendor names, zero placeholders. */
+export const VIRTUAL_COACH_COPY = {
+  sectionTitle: 'Virtual AI Coach',
+  sectionLead: 'Choose all 6 AI coaching personas with voice notes, personalized weekly debrief videos, and 60 live voice minutes a month — bundled with Autopilot or on its own.',
+  disclosure: COACH_AI_DISCLOSURE_LINE,
+  bundleSummary: 'Everything in Autopilot plus all 6 AI coaching personas, daily voice notes, weekly debrief video recaps, and 60 live voice minutes a month.',
+  bundleUpgradeWarning: 'Already subscribed to Virtual AI Coach separately? After upgrading to this bundle, cancel the separate Virtual AI Coach add-on in your store subscription settings so you are not billed twice.',
+  standaloneSummary: 'All 6 AI coaching personas with voice notes, weekly debrief video recaps, and 60 live voice minutes a month. Works on its own without an Executive OS plan, or stacked with Executive Roundtable or Executive Suite.',
+  cindyIncludedLine: 'Autopilot includes Cindy Mercer (AI persona) with 15 live voice minutes a month. Upgrade to the bundle for all 6 coaches and 60 minutes a month.',
 } as const;
 
 /** Recommended tier: most parents start with Executive Suite; everyone else with Executive Roundtable. */

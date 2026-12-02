@@ -30,6 +30,15 @@ const CODE_COPY: Record<string, string> = {
   age_confirmation_required: 'A Player Mode is for adults. Confirm you are 18 or older to continue.',
   health_data_consent_required: 'This needs your consent to health data. Turn it on in Settings → Privacy → Consumer health data.',
   policy_version_outdated: 'The health data policy changed. Read the current version, then agree again.',
+  coach_access_required: 'Virtual AI Coach features require Autopilot or Virtual AI Coach. See Settings → Your plan.',
+  coach_persona_not_entitled: 'Unlock all 6 AI coaches with Virtual AI Coach or the Autopilot + Virtual AI Coach bundle.',
+  live_voice_minutes_depleted: 'You have used this month’s live voice minutes. Text coaching keeps working, and live minutes reset next month.',
+  live_voice_not_configured: 'Live voice coaching is unavailable right now. Text coaching keeps working.',
+  voice_notes_daily_cap: 'You reached today’s voice-note limit. Text coaching keeps working, and voice notes reset tomorrow.',
+  dynamic_clips_monthly_cap: 'You reached this month’s video recap limit. Your written weekly debrief is ready below.',
+  coach_media_monthly_cap: 'You reached this month’s voice and video allowance. Text coaching keeps working.',
+  coach_media_disabled: 'Voice and video coaching is paused right now. Text coaching keeps working.',
+  safety_stop_blocks_media: 'Coaching media paused so you can focus on support right now.',
 };
 
 export const OFFLINE_COPY = 'You seem to be offline. Check your connection and try again.';

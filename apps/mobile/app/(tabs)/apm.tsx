@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { router } from 'expo-router';
 import { View } from 'react-native';
 import type { OperatingModeKey } from '@apm/domain';
 import { COACHING_TONE_LABELS } from '@apm/planning';
+import { CINDY_PERSONA_ID, COACH_AI_DISCLOSURE_LINE, type CoachPersonaId } from '@apm/policy';
 import {
   AnswerCard,
   Body,
@@ -25,10 +26,29 @@ import {
   TextField,
   uiStyles,
 } from '../../src/components/ui';
-import { closeCoachSession, reportCoachReply, sendCoachMessage, type CoachChoice, type CoachReplyView, type ModeChangeRequest } from '../../src/api/apmApi';
+import {
+  closeCoachSession,
+  fetchCoachPersonas,
+  reportCoachReply,
+  reportContent,
+  sendCoachMessage,
+  setCoachPersona,
+  type CoachChoice,
+  type CoachPersonaRosterItem,
+  type CoachPersonasResponse,
+  type CoachReplyView,
+  type ModeChangeRequest,
+} from '../../src/api/apmApi';
 import { plainError } from '../../src/api/errors';
 import { openExternal } from '../../src/links/external';
 import { ReportThis } from '../../src/components/ReportThis';
+import { CoachRosterGrid } from '../../src/components/coach/CoachRosterGrid';
+import { CoachClipPlayer } from '../../src/components/coach/CoachClipPlayer';
+import { VoiceInControl, VoiceNoteBar } from '../../src/components/coach/VoiceNotePlayer';
+import { LiveVoiceSession } from '../../src/components/coach/LiveVoiceSession';
+import { visibleRosterForTier } from '../../src/components/coach/roster';
+import { formatRemainingMinutes } from '../../src/media/liveVoiceClient';
+import { coachAccessTier } from '../../src/billing/access';
 import { useLifeGraph } from '../../src/state/lifeGraph';
 import { useSession } from '../../src/state/session';
 import { coachEngineLine } from '../../src/content/coachEngine';
@@ -40,7 +60,13 @@ const MODE_LABEL: Record<OperatingModeKey, string> = {
 const SPRINT_DAYS = [3, 7, 14];
 const BLOCK_MINUTES = [25, 50, 90, 120];
 
-type ChatTurn = { role: 'user' | 'apm'; text: string; turnId?: string };
+type ChatTurn = {
+  role: 'user' | 'apm';
+  text: string;
+  turnId?: string;
+  personaId?: CoachPersonaId;
+  voiceNoteUrl?: string | null;
+};
 
 function formatWhen(value?: string): string {
   if (!value) return '';
@@ -49,7 +75,7 @@ function formatWhen(value?: string): string {
 }
 
 export default function ApmScreen() {
-  const { graph, todayPlan, todayLoop, modeState, setOperatingMode, applyTodayState, isDurable } = useLifeGraph();
+  const { graph, todayPlan, todayLoop, modeState, coachAccess, setOperatingMode, applyTodayState, isDurable } = useLifeGraph();
   const { accessToken } = useSession();
   const [busyMode, setBusyMode] = useState<string>();
   const [error, setError] = useState<string>();
@@ -60,13 +86,58 @@ export default function ApmScreen() {
   const [coachingBusy, setCoachingBusy] = useState(false);
   const [pending, setPending] = useState<'sprint' | 'deep_work'>();
   const [focus, setFocus] = useState('');
+  const [roster, setRoster] = useState<CoachPersonasResponse>();
+  const [busyPersonaId, setBusyPersonaId] = useState<CoachPersonaId>();
+  const [activePersonaId, setActivePersonaId] = useState<CoachPersonaId | null>(null);
+  const [voiceAutoplay, setVoiceAutoplay] = useState(true);
+  const [liveVoiceSeconds, setLiveVoiceSeconds] = useState<number>(0);
+  const [showLiveVoice, setShowLiveVoice] = useState(false);
+  const [previewClip, setPreviewClip] = useState<{ title: string; coachName: string; videoUrl: string | null; posterUrl: string | null; transcript: string; clipRef: string }>();
+
   // Deep Work: APM names the one task (today's priority); the person only confirms or edits it.
   const suggestedFocus = todayLoop?.agenda.firstHour.priority?.title ?? todayLoop?.agenda.foregroundPriority?.label ?? todayPlan?.numberOneMove?.title ?? '';
 
   const activeMode: OperatingModeKey = modeState?.mode ?? graph.personalOS?.activeMode ?? todayPlan?.mode ?? 'standard';
   const definition = modeState?.definition;
 
-  const resetCoach = () => { setSessionId(undefined); setTurns([]); setLast(undefined); };
+  const tier = roster?.tier ?? coachAccessTier({ entitlement: graph.entitlement, coachAccess });
+  const hasVoiceCoach = tier === 'cindy_only' || tier === 'full_coach';
+  const visiblePersonas = visibleRosterForTier(tier, roster?.personas);
+  const currentPersona: CoachPersonaRosterItem | undefined = hasVoiceCoach
+    ? (visiblePersonas.find((p) => p.id === (activePersonaId ?? roster?.activePersonaId ?? coachAccess?.activePersonaId ?? CINDY_PERSONA_ID)) ?? visiblePersonas[0])
+    : undefined;
+
+  useEffect(() => {
+    if (!accessToken || !hasVoiceCoach) {
+      setRoster(undefined);
+      setShowLiveVoice(false);
+      setPreviewClip(undefined);
+      return;
+    }
+    let active = true;
+    void fetchCoachPersonas(accessToken)
+      .then((res) => {
+        if (!active) return;
+        setRoster(res);
+        setActivePersonaId(res.activePersonaId);
+        setVoiceAutoplay(res.voiceAutoplay);
+        setLiveVoiceSeconds(res.quotas.liveVoiceSecondsRemaining);
+      })
+      .catch(() => {
+        // Degrade cleanly to text coaching if persona metadata cannot load.
+      });
+    return () => { active = false; };
+  }, [accessToken, hasVoiceCoach]);
+
+  useEffect(() => {
+    if (coachAccess && !roster) {
+      setActivePersonaId(coachAccess.activePersonaId);
+      setVoiceAutoplay(coachAccess.voiceAutoplay);
+      setLiveVoiceSeconds(coachAccess.liveVoiceSecondsRemaining);
+    }
+  }, [coachAccess, roster]);
+
+  const resetCoach = useCallback(() => { setSessionId(undefined); setTurns([]); setLast(undefined); }, []);
 
   const changeMode = async (request: ModeChangeRequest, key: string) => {
     if (!isDurable || busyMode) return;
@@ -80,6 +151,54 @@ export default function ApmScreen() {
     } finally { setBusyMode(undefined); }
   };
 
+  const selectPersona = async (personaId: CoachPersonaId) => {
+    if (!accessToken || !hasVoiceCoach || busyPersonaId) return;
+    setBusyPersonaId(personaId);
+    setError(undefined);
+    try {
+      const saved = await setCoachPersona({ personaId, voiceAutoplay }, accessToken);
+      setActivePersonaId(saved.personaId);
+      setVoiceAutoplay(saved.voiceAutoplay);
+      resetCoach();
+      setPreviewClip(undefined);
+    } catch (cause) {
+      setError(plainError(cause, 'Could not switch coaches right now. Try again.'));
+    } finally {
+      setBusyPersonaId(undefined);
+    }
+  };
+
+  const toggleAutoplay = async (next: boolean) => {
+    setVoiceAutoplay(next);
+    if (!accessToken || !currentPersona) return;
+    await setCoachPersona({ personaId: currentPersona.id, voiceAutoplay: next }, accessToken).catch(() => undefined);
+  };
+
+  const openIntroClip = (persona: CoachPersonaRosterItem) => {
+    setPreviewClip({
+      title: `Meet ${persona.displayName}`,
+      coachName: persona.displayName,
+      videoUrl: persona.clips?.introUrl ?? null,
+      posterUrl: persona.clips?.portraitUrl ?? null,
+      transcript: `${persona.displayName}: ${persona.coachingEdge}`,
+      clipRef: `intro:${persona.id}`,
+    });
+  };
+
+  const openModeClip = () => {
+    if (!currentPersona) return;
+    const modeUrl = currentPersona.clips?.modes?.[activeMode] ?? null;
+    if (!modeUrl) return;
+    setPreviewClip({
+      title: `${MODE_LABEL[activeMode]} briefing`,
+      coachName: currentPersona.displayName,
+      videoUrl: modeUrl,
+      posterUrl: currentPersona.clips?.portraitUrl ?? null,
+      transcript: definition?.purpose ?? `${MODE_LABEL[activeMode]} coaching mode.`,
+      clipRef: `mode:${currentPersona.id}:${activeMode}`,
+    });
+  };
+
   const send = async (input: { message?: string; choice?: CoachChoice }, label?: string) => {
     if (!accessToken || coachingBusy) return;
     if (input.choice === 'open_today') { resetCoach(); router.navigate('/(tabs)/today'); return; }
@@ -87,10 +206,26 @@ export default function ApmScreen() {
     const shown = input.message ?? label;
     if (shown) setTurns((current) => [...current, { role: 'user', text: shown }]);
     try {
-      const result = await sendCoachMessage({ ...input, sessionId }, accessToken);
+      const result = await sendCoachMessage(
+        {
+          ...input,
+          sessionId,
+          ...(hasVoiceCoach && currentPersona ? { personaId: currentPersona.id, voiceNote: true } : {}),
+        },
+        accessToken,
+      );
       setSessionId(result.sessionId);
       setLast(result);
-      setTurns((current) => [...current, { role: 'apm', text: [result.reply, result.prompt.kind === 'question' && !result.prompt.options.length ? result.prompt.text : ''].filter(Boolean).join('\n'), ...(result.turnId ? { turnId: result.turnId } : {}) }]);
+      setTurns((current) => [
+        ...current,
+        {
+          role: 'apm',
+          text: [result.reply, result.prompt.kind === 'question' && !result.prompt.options.length ? result.prompt.text : ''].filter(Boolean).join('\n'),
+          ...(result.turnId ? { turnId: result.turnId } : {}),
+          ...(result.personaId ? { personaId: result.personaId } : {}),
+          ...(result.voiceNoteUrl !== undefined ? { voiceNoteUrl: result.voiceNoteUrl } : {}),
+        },
+      ]);
       if (result.today) applyTodayState(result.today);
     } catch (cause) {
       // A failed send never eats what she typed: the words go back in the box (docs/35 E9).
@@ -116,14 +251,59 @@ export default function ApmScreen() {
 
   const safety = last?.phase === 'safety_stop' ? last.safety : undefined;
   const awaitingOptions = last?.prompt.options.length ? last.prompt : undefined;
+  const activeModeClipUrl = hasVoiceCoach ? currentPersona?.clips?.modes?.[activeMode] ?? null : null;
 
   return (
     <Screen eyebrow="Coach" title="Stuck? Talk it through." subtitle="One question at a time. APM ends a session with the one thing to do next.">
+      {/* Strict tier gating (docs/39 §2.2):
+          - tier === 'none' (Tier 1 / Tier 2): ZERO talking photos, ZERO coach previews, ZERO voice controls.
+          - tier === 'cindy_only' (Tier 3 Autopilot): Cindy Mercer ONLY + 15 min/mo live voice + Cindy voice notes.
+          - tier === 'full_coach' (Virtual AI Coach / Bundle): 2x3 6-coach roster + all 4 media layers + 60 min/mo live voice. */}
+      {hasVoiceCoach ? (
+        <CoachRosterGrid
+          tier={tier}
+          personas={roster?.personas}
+          activePersonaId={currentPersona?.id ?? null}
+          busyPersonaId={busyPersonaId}
+          onSelectPersona={(id) => void selectPersona(id)}
+          onPreviewIntro={openIntroClip}
+          onExploreBundle={tier === 'cindy_only' ? () => router.push('/settings/plan') : undefined}
+        />
+      ) : null}
+
+      {hasVoiceCoach && previewClip ? (
+        <CoachClipPlayer
+          title={previewClip.title}
+          coachName={previewClip.coachName}
+          videoUrl={previewClip.videoUrl}
+          posterUrl={previewClip.posterUrl}
+          transcript={previewClip.transcript}
+          aiDisclosureLine={COACH_AI_DISCLOSURE_LINE}
+          onReport={accessToken ? (reason) => reportContent({ kind: 'plan_item', ref: previewClip.clipRef, reason }, accessToken) : undefined}
+          onClose={() => setPreviewClip(undefined)}
+        />
+      ) : null}
+
+      {hasVoiceCoach && showLiveVoice && currentPersona && accessToken ? (
+        <LiveVoiceSession
+          tier={tier}
+          persona={currentPersona}
+          accessToken={accessToken}
+          liveVoiceSecondsRemaining={liveVoiceSeconds}
+          onBalanceChange={setLiveVoiceSeconds}
+          onUpgradeToBundle={tier === 'cindy_only' ? () => router.push('/settings/plan') : undefined}
+          onClose={() => setShowLiveVoice(false)}
+        />
+      ) : null}
+
       {/* One clear primary (docs/35 U8): the current mode and one way into coaching. Everything else is tucked below. */}
       <Card tone="feature">
-        <Row justify="space-between" gap="xs">
-          <Label tone="accent">Current mode</Label>
+        <Row justify="space-between" wrap gap="xs">
+          <Label tone="accent">{hasVoiceCoach && currentPersona ? `Coaching with ${currentPersona.displayName}` : 'Current mode'}</Label>
           {modeState?.recoveryLocked ? <Pill tone="warning">Mandatory recovery day</Pill> : null}
+          {hasVoiceCoach ? (
+            <Pill tone={liveVoiceSeconds > 0 ? 'accent' : 'warning'}>{formatRemainingMinutes(liveVoiceSeconds)}</Pill>
+          ) : null}
         </Row>
         <Heading>{definition?.name ?? MODE_LABEL[activeMode]}</Heading>
         {definition ? <Body muted>{definition.purpose}</Body> : null}
@@ -138,14 +318,40 @@ export default function ApmScreen() {
             <Button label={coachingBusy ? 'Starting…' : activeMode === 'executive_review' ? 'Run Executive Review' : 'Start coaching'} large icon="message-circle" busy={coachingBusy} onPress={() => send({})} />
           </>
         ) : null}
+        {hasVoiceCoach && currentPersona ? (
+          <Row wrap gap="xs">
+            <Button
+              label={showLiveVoice ? 'Hide live voice' : liveVoiceSeconds > 0 ? `Live voice call (${Math.floor(liveVoiceSeconds / 60)} min)` : 'Live voice minutes used'}
+              icon="phone"
+              variant="secondary"
+              onPress={() => setShowLiveVoice((v) => !v)}
+            />
+            {activeModeClipUrl ? (
+              <Button label="Watch mode briefing" icon="play-circle" variant="ghost" onPress={openModeClip} />
+            ) : null}
+          </Row>
+        ) : null}
       </Card>
 
       {turns.length ? (
         <Card>
           {turns.map((turn, index) => (
             <View key={`${turn.role}-${index}`} style={uiStyles.stackSm}>
-              <Label tone={turn.role === 'apm' ? 'accent' : 'inkMuted'}>{turn.role === 'apm' ? 'APM' : 'You'}</Label>
+              <Label tone={turn.role === 'apm' ? 'accent' : 'inkMuted'}>
+                {turn.role === 'apm' ? (hasVoiceCoach && currentPersona ? `${currentPersona.displayName} (AI)` : 'APM') : 'You'}
+              </Label>
               <Body>{turn.text}</Body>
+              {hasVoiceCoach && turn.role === 'apm' && turn.voiceNoteUrl && turn.turnId && accessToken ? (
+                <VoiceNoteBar
+                  voiceNoteUrl={turn.voiceNoteUrl}
+                  turnId={turn.turnId}
+                  personaId={turn.personaId ?? currentPersona?.id}
+                  accessToken={accessToken}
+                  autoplay={voiceAutoplay}
+                  isLatest={index === turns.length - 1}
+                  onToggleAutoplay={(next) => void toggleAutoplay(next)}
+                />
+              ) : null}
               {turn.role === 'apm' && turn.turnId && accessToken ? <ReportThis what="reply" send={(reason) => reportCoachReply({ turnId: turn.turnId!, reason }, accessToken)} /> : null}
               {index < turns.length - 1 ? <Divider /> : null}
             </View>
@@ -178,6 +384,9 @@ export default function ApmScreen() {
           {last?.phase !== 'safety_stop' && last?.phase !== 'closed' ? (
             <>
               <TextField value={message} onChangeText={setMessage} accessibilityLabel="Your reply to APM" placeholder={last?.phase === 'morning_sequence' ? 'Tell APM when you are done…' : 'Answer APM…'} multiline />
+              {hasVoiceCoach ? (
+                <VoiceInControl disabled={coachingBusy} onTranscript={(spoken) => setMessage(spoken)} />
+              ) : null}
               <Button label={coachingBusy ? 'Thinking…' : 'Send'} icon="send" busy={coachingBusy} disabled={!message.trim() && !coachingBusy} disabledReason={coachingBusy ? undefined : 'Type a reply first.'} onPress={submitMessage} />
             </>
           ) : null}
@@ -187,6 +396,11 @@ export default function ApmScreen() {
       ) : null}
 
       {error ? <ErrorState message={error} /> : null}
+
+      {/* Tier 1 / Tier 2 opt-in link only: zero talking photos, zero previews, zero voice controls. */}
+      {tier === 'none' ? (
+        <LinkButton label="Add a Virtual AI Coach →" onPress={() => router.push('/settings/plan')} />
+      ) : null}
 
       <Disclosure icon="sliders" title="Other modes" summary="Sprint, Deep Work, Recovery and more. You switch; APM never does it behind your back.">
         <Body muted>You choose the mode. APM never turns up the pressure on its own.</Body>

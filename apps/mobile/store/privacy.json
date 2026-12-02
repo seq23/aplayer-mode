@@ -1,0 +1,210 @@
+{
+  "schemaVersion": "1.1.0",
+  "updatedAt": "2026-12-02",
+  "privacyPolicyUrl": "https://app.aplayermode.com/privacy",
+  "tracking": false,
+  "appleAppPrivacy": {
+    "dataLinkedToYou": [
+      {
+        "category": "Contact Info",
+        "type": "Name",
+        "purposes": ["App Functionality"],
+        "tracking": false,
+        "source": "PUT /v1/profile/name"
+      },
+      {
+        "category": "Contact Info",
+        "type": "Email Address",
+        "purposes": ["App Functionality"],
+        "tracking": false,
+        "source": "Supabase sign-in and annual renewal reminders"
+      },
+      {
+        "category": "Health & Fitness",
+        "type": "Health",
+        "purposes": ["App Functionality"],
+        "tracking": false,
+        "source": "Optional body and energy check-in data after separate consumer health consent"
+      },
+      {
+        "category": "Health & Fitness",
+        "type": "Fitness",
+        "purposes": ["App Functionality"],
+        "tracking": false,
+        "source": "Optional movement habits after consumer health consent"
+      },
+      {
+        "category": "Sensitive Info",
+        "type": "Sensitive Info",
+        "purposes": ["App Functionality"],
+        "tracking": false,
+        "source": "Optional pregnancy safety check after consumer health consent"
+      },
+      {
+        "category": "User Content",
+        "type": "Emails or Text Messages",
+        "purposes": ["App Functionality"],
+        "tracking": false,
+        "source": "Optional connected Outlook Mail signals"
+      },
+      {
+        "category": "User Content",
+        "type": "Audio Data",
+        "purposes": ["App Functionality"],
+        "tracking": false,
+        "source": "Optional Virtual AI Coach voice-in dictation (on-device) and live voice coaching sessions (ElevenLabs zero-retention, no training)"
+      },
+      {
+        "category": "User Content",
+        "type": "Other User Content",
+        "purposes": ["App Functionality"],
+        "tracking": false,
+        "source": "Goals, plans, coaching chats, diary entries, weekly reviews, dynamic debrief clips (auto-deleted after 30 days), and selected calendar events"
+      },
+      {
+        "category": "Identifiers",
+        "type": "User ID",
+        "purposes": ["App Functionality"],
+        "tracking": false,
+        "source": "Supabase user ID and RevenueCat appUserID"
+      },
+      {
+        "category": "Purchases",
+        "type": "Purchase History",
+        "purposes": ["App Functionality", "Analytics"],
+        "tracking": false,
+        "source": "RevenueCat subscription and Virtual AI Coach entitlement verification"
+      },
+      {
+        "category": "Usage Data",
+        "type": "Product Interaction",
+        "purposes": ["App Functionality", "Analytics"],
+        "tracking": false,
+        "source": "POST /v1/analytics/event (IDs and timings only)"
+      }
+    ],
+    "dataNotCollected": [
+      "Location",
+      "Contacts",
+      "Browsing History",
+      "Search History",
+      "Advertising Data",
+      "Crash Data"
+    ]
+  },
+  "googlePlayDataSafety": {
+    "collectsOrSharesData": true,
+    "encryptedInTransit": true,
+    "supportsAccountDeletion": true,
+    "accountDeletionUrl": "https://app.aplayermode.com/delete-account",
+    "dataTypes": [
+      {
+        "category": "Personal info",
+        "type": "Name",
+        "collected": true,
+        "shared": false,
+        "optional": true,
+        "purposes": ["App functionality"]
+      },
+      {
+        "category": "Personal info",
+        "type": "Email address",
+        "collected": true,
+        "shared": false,
+        "optional": false,
+        "purposes": ["App functionality", "Account management"]
+      },
+      {
+        "category": "Personal info",
+        "type": "User IDs",
+        "collected": true,
+        "shared": false,
+        "optional": false,
+        "purposes": ["App functionality", "Account management"]
+      },
+      {
+        "category": "Audio",
+        "type": "Voice or sound recordings",
+        "collected": true,
+        "shared": false,
+        "optional": true,
+        "purposes": ["App functionality"],
+        "notes": "Used only when a subscribed member starts a live Virtual AI Coach voice session; processed under zero-retention, no-training settings and never used for ads or model training."
+      },
+      {
+        "category": "Health and fitness",
+        "type": "Health info",
+        "collected": true,
+        "shared": false,
+        "optional": true,
+        "purposes": ["App functionality"]
+      },
+      {
+        "category": "Health and fitness",
+        "type": "Fitness info",
+        "collected": true,
+        "shared": false,
+        "optional": true,
+        "purposes": ["App functionality"]
+      },
+      {
+        "category": "Calendar",
+        "type": "Calendar events",
+        "collected": true,
+        "shared": false,
+        "optional": true,
+        "purposes": ["App functionality"]
+      },
+      {
+        "category": "Messages",
+        "type": "Emails",
+        "collected": true,
+        "shared": false,
+        "optional": true,
+        "purposes": ["App functionality"]
+      },
+      {
+        "category": "Financial info",
+        "type": "Purchase history",
+        "collected": true,
+        "shared": false,
+        "optional": true,
+        "purposes": ["App functionality", "Account management"]
+      },
+      {
+        "category": "App activity",
+        "type": "App interactions",
+        "collected": true,
+        "shared": false,
+        "optional": false,
+        "purposes": ["App functionality", "Analytics"]
+      }
+    ]
+  },
+  "mediaSubprocessors": [
+    {
+      "providerId": "elevenlabs",
+      "displayName": "ElevenLabs",
+      "purposes": ["voice_note_tts", "live_voice_coaching"],
+      "trainingAllowed": false,
+      "retention": "zero_retention",
+      "notes": "Voice notes and live voice coaching sessions run with zero-data-retention and no model training. Voice notes are cached locally on your device for replay."
+    },
+    {
+      "providerId": "d_id",
+      "displayName": "D-ID",
+      "purposes": ["dynamic_talking_photo_clips"],
+      "trainingAllowed": false,
+      "retention": "ephemeral_render_only",
+      "notes": "Primary renderer for async Weekly Debrief and milestone clips. Rendered MP4s are stored in your private account storage with a 30-day auto-expiry and wiped immediately on account deletion."
+    },
+    {
+      "providerId": "heygen",
+      "displayName": "HeyGen",
+      "purposes": ["dynamic_talking_photo_clips_fallback"],
+      "trainingAllowed": false,
+      "retention": "ephemeral_render_only",
+      "notes": "Fallback renderer for async Weekly Debrief and milestone clips under no-training terms. Rendered MP4s expire automatically after 30 days and are wiped immediately on account deletion."
+    }
+  ]
+}

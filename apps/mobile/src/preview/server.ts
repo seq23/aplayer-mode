@@ -20,8 +20,9 @@ import {
   type DailyAgenda, type GoalPlan, type IntakeInstallPayload, type PlanEntry,
 } from '@apm/planning';
 import {
-  PLAN_PRICES, REVENUECAT_CONFIG, autonomyLabels, capabilitiesForPlan, forbiddenStandingActions, formatUsdCents, maxAutonomyForPlan,
-  productPlanPolicies, standingActionClasses, type PaidPlan, type ProductPlan,
+  CINDY_PERSONA_ID, COACH_AI_DISCLOSURE_LINE, COACH_BUNDLE_PRICE, COACH_MEDIA_LIMITS, COACH_PERSONAS, COACH_REVENUECAT_CONFIG,
+  PLAN_PRICES, REVENUECAT_CONFIG, VIRTUAL_COACH_ADDON_PRICE, autonomyLabels, capabilitiesForPlan, forbiddenStandingActions, formatUsdCents,
+  isCoachPersonaId, maxAutonomyForPlan, productPlanPolicies, standingActionClasses, type CoachPersonaId, type PaidPlan, type ProductPlan,
 } from '@apm/policy';
 import { applyModeToPlan, modeView, transitionMode, type ModeRequest, type ModeState } from '../../../../services/api/src/coach/modes';
 import { decideTurn, type CoachSessionState } from '../../../../services/api/src/coach/machine';
@@ -41,6 +42,8 @@ interface State {
   graph: LifeGraphSnapshot;
   mode: ModeState;
   coach?: { id: string; session: CoachSessionState; messages: string[] };
+  coachPersonaId?: CoachPersonaId;
+  coachVoiceAutoplay?: boolean;
   prefs: NotificationPreferences;
   household: boolean;
   autopilotPaused: boolean;
@@ -334,8 +337,34 @@ function planResponse() {
   const usable = raw.status === 'active' || raw.status === 'trialing';
   const policy = productPlanPolicies[raw.plan];
   const level = usable ? maxAutonomyForPlan(raw.plan, 'calendar') : 0;
+  const coachTier: 'none' | 'cindy_only' | 'full_coach' = usable && raw.plan === 'autopilot' ? (raw.includesVirtualCoach ? 'full_coach' : 'cindy_only') : 'none';
   return {
     entitlement: { ...raw, hasPlan: Boolean(s.graph.entitlement), displayName: s.graph.entitlement ? policy.displayName : 'No plan yet', promise: policy.promise, capabilities: usable ? capabilitiesForPlan(raw.plan) : [], maxAutonomyLevel: level, maxAutonomyLabel: autonomyLabels[level] },
+    coachAccess: {
+      tier: coachTier,
+      standalone: false,
+      duplicateWarning: false,
+      liveVoiceSecondsRemaining: coachTier === 'none' ? 0 : COACH_MEDIA_LIMITS.liveVoiceSecondsPerMonth[coachTier],
+      dynamicClipsRemaining: coachTier === 'none' ? 0 : COACH_MEDIA_LIMITS.dynamicClipsPerMonth[coachTier],
+      voiceNotesRemainingToday: coachTier === 'none' ? 0 : COACH_MEDIA_LIMITS.voiceNotesPerDay[coachTier],
+      activePersonaId: coachTier === 'none' ? null : (coachTier === 'cindy_only' ? CINDY_PERSONA_ID : (s.coachPersonaId ?? CINDY_PERSONA_ID)),
+      voiceAutoplay: s.coachVoiceAutoplay ?? true,
+      coachAddon: null,
+    },
+    coachPlans: [
+      {
+        plan: COACH_BUNDLE_PRICE.plan, displayName: COACH_BUNDLE_PRICE.displayName, tagline: COACH_BUNDLE_PRICE.tagline,
+        subscriptionGroup: COACH_BUNDLE_PRICE.subscriptionGroup, monthlyUsdCents: COACH_BUNDLE_PRICE.monthlyUsdCents, annualUsdCents: COACH_BUNDLE_PRICE.annualUsdCents,
+        monthlyPriceLabel: `${formatUsdCents(COACH_BUNDLE_PRICE.monthlyUsdCents)}/month`, annualPriceLabel: `${formatUsdCents(COACH_BUNDLE_PRICE.annualUsdCents)}/year`,
+        packages: COACH_REVENUECAT_CONFIG.bundlePackages,
+      },
+      {
+        plan: VIRTUAL_COACH_ADDON_PRICE.plan, displayName: VIRTUAL_COACH_ADDON_PRICE.displayName, tagline: VIRTUAL_COACH_ADDON_PRICE.tagline,
+        subscriptionGroup: VIRTUAL_COACH_ADDON_PRICE.subscriptionGroup, monthlyUsdCents: VIRTUAL_COACH_ADDON_PRICE.monthlyUsdCents, annualUsdCents: VIRTUAL_COACH_ADDON_PRICE.annualUsdCents,
+        monthlyPriceLabel: `${formatUsdCents(VIRTUAL_COACH_ADDON_PRICE.monthlyUsdCents)}/month`, annualPriceLabel: `${formatUsdCents(VIRTUAL_COACH_ADDON_PRICE.annualUsdCents)}/year`,
+        offeringId: COACH_REVENUECAT_CONFIG.coachOffering, packages: COACH_REVENUECAT_CONFIG.coachPackages,
+      },
+    ],
     billing: raw.provider === 'app_store' ? { store: 'app_store', period: raw.billingPeriod ?? null, founding: false, periodEnd: null, renews: usable, cancelAtPeriodEnd: false, billingIssue: false, pendingPlan: null } : null,
     plans: (Object.keys(productPlanPolicies) as ProductPlan[]).map((plan) => {
       const item = productPlanPolicies[plan];
@@ -446,7 +475,7 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
 
   // Plan and billing: nothing is ever bought here
   if (is('GET', 'product/plan')) return planResponse();
-  if (is('GET', 'billing/offering')) return { offering: 'founding', offeringId: REVENUECAT_CONFIG.foundingOffering, founding: true, reservedUntil: null, appUserId: USER, spotsLeft: null };
+  if (is('GET', 'billing/offering')) return { offering: 'founding', offeringId: REVENUECAT_CONFIG.foundingOffering, coachOfferingId: COACH_REVENUECAT_CONFIG.coachOffering, founding: true, reservedUntil: null, appUserId: USER, spotsLeft: null };
   if (is('POST', 'billing/reconcile')) { graph({ entitlement: SAMPLE_PLAN }); return { reconciled: true, outcomes: ['preview_sample_plan'] }; }
   if (is('GET', 'billing/web/portal')) return { url: null, reason: 'not_configured' };
   if (is('GET', 'product/household-interest')) return { interested: s.household };
@@ -539,6 +568,45 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
   }
 
   // Coach
+  if (is('GET', 'apm/coach/personas')) {
+    const plan = planResponse();
+    const tier = plan.coachAccess.tier;
+    return {
+      tier,
+      standalone: plan.coachAccess.standalone,
+      duplicateWarning: plan.coachAccess.duplicateWarning,
+      activePersonaId: plan.coachAccess.activePersonaId,
+      voiceAutoplay: plan.coachAccess.voiceAutoplay,
+      aiDisclosureLine: COACH_AI_DISCLOSURE_LINE,
+      quotas: {
+        liveVoiceSecondsRemaining: plan.coachAccess.liveVoiceSecondsRemaining,
+        dynamicClipsRemaining: plan.coachAccess.dynamicClipsRemaining,
+        voiceNotesRemainingToday: plan.coachAccess.voiceNotesRemainingToday,
+        limits: tier === 'none' ? null : {
+          voiceNotesPerDay: COACH_MEDIA_LIMITS.voiceNotesPerDay[tier],
+          voiceNoteMaxChars: COACH_MEDIA_LIMITS.voiceNoteMaxChars,
+          dynamicClipsPerMonth: COACH_MEDIA_LIMITS.dynamicClipsPerMonth[tier],
+          liveVoiceMinutesPerMonth: COACH_MEDIA_LIMITS.liveVoiceMinutesPerMonth[tier],
+          liveVoiceMaxCallSeconds: COACH_MEDIA_LIMITS.liveVoiceMaxCallSeconds[tier],
+        },
+      },
+      personas: COACH_PERSONAS.map((p) => ({
+        id: p.id, displayName: p.displayName, tagline: p.tagline, coachingEdge: p.coachingEdge,
+        tierAvailability: p.tierAvailability,
+        allowed: tier === 'full_coach' || (tier === 'cindy_only' && p.id === CINDY_PERSONA_ID),
+        aiDisclosureLine: COACH_AI_DISCLOSURE_LINE,
+        clips: null,
+      })),
+    };
+  }
+  if (is('PUT', 'apm/coach/persona')) {
+    const personaId = isCoachPersonaId(body.personaId) ? body.personaId : CINDY_PERSONA_ID;
+    s.coachPersonaId = personaId;
+    if (typeof body.voiceAutoplay === 'boolean') s.coachVoiceAutoplay = body.voiceAutoplay;
+    return { personaId, voiceAutoplay: s.coachVoiceAutoplay ?? true, updatedAt: stamp(), aiDisclosureLine: COACH_AI_DISCLOSURE_LINE };
+  }
+  if (is('POST', 'apm/coach/clips') || is('POST', 'apm/coach/live/start')) throw new ApiError(503, OFF);
+  if (is('POST', 'apm/coach/live/*/end')) return { callId: seg[3], settled: true, replayed: false, chargedSeconds: 0, refundedSeconds: 0, remainingSeconds: 0 };
   if (is('POST', 'apm/coach')) return coachTurn(body as never);
   if (is('POST', 'apm/coach/report')) return { reportId: id() };
   if (is('POST', 'apm/content/report')) return { reportId: id() };
@@ -603,6 +671,15 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
   }
   if (seg[0] === 'push') return { ok: true, queued: 0, sent: 0, suppressed: 0 };
   if (is('GET', 'trust/model-routes')) return { routes: [] };
+  if (is('GET', 'trust/media-providers')) {
+    return {
+      providers: [
+        { provider_id: 'elevenlabs', display_name: 'ElevenLabs', purposes: ['voice_note_tts', 'live_voice_coaching'], data_classes_allowed: ['coaching_script', 'live_voice_audio'], training_allowed: false, retention: 'zero_retention', policy_notes: 'Zero-data-retention and no-training settings enabled.', last_policy_reviewed_at: '2026-12-02' },
+        { provider_id: 'd_id', display_name: 'D-ID', purposes: ['dynamic_talking_photo_clips'], data_classes_allowed: ['coaching_script'], training_allowed: false, retention: 'ephemeral_render_only', policy_notes: 'Rendered clips stored privately with 30-day auto-expiry.', last_policy_reviewed_at: '2026-12-02' },
+        { provider_id: 'heygen', display_name: 'HeyGen', purposes: ['dynamic_talking_photo_clips_fallback'], data_classes_allowed: ['coaching_script'], training_allowed: false, retention: 'ephemeral_render_only', policy_notes: 'Fallback renderer under no-training terms with 30-day auto-expiry.', last_policy_reviewed_at: '2026-12-02' },
+      ],
+    };
+  }
   if (is('GET', 'trust/activity')) return { events: s.graph.personalOS ? ACTIVITY.map(([event_type, actor_type, summary], index) => ({ id: `sample-${index}`, event_type, actor_type, metadata: { summary, sample: true }, created_at: stamp() })) : [] };
   if (is('POST', 'privacy/export')) return { job: { id: id(), status: 'complete' }, export: { generatedAt: stamp(), lifeGraph: userState().graph, activity: [] } };
   if (is('POST', 'privacy/delete')) { removeSync(KEY); s = fresh(); return { job: { id: 'preview', status: 'complete' }, status: 'deleted', note: 'Sample data cleared from this browser.' }; }

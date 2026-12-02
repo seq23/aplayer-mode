@@ -3,14 +3,16 @@ import { Body, Button, Card, CardTitle, LoadingState, Screen } from '../src/comp
 import { useLifeGraph } from '../src/state/lifeGraph';
 import { useSession } from '../src/state/session';
 import { useIntake } from '../src/intake/store';
+import { landingRouteFor } from '../src/billing/access';
 
 /**
- * Where the app opens: an installed OS → Today; an unfinished setup → the next unanswered
- * question ("Welcome back. Your answers are saved."); otherwise the welcome page.
+ * Where the app opens: an installed OS → Today; a standalone Virtual AI Coach
+ * subscriber → Coach (bypassing OS intake & OS paywall); an unfinished setup →
+ * the next unanswered question; otherwise the welcome page.
  */
 export default function Index() {
   const { status } = useSession();
-  const { graph, syncStatus, syncError, refresh } = useLifeGraph();
+  const { graph, coachAccess, syncStatus, syncError, refresh } = useLifeGraph();
   const { draft } = useIntake();
   const started = Object.keys(draft.answers).length > 0;
   // An OS installed from this phone: setup is finished, so an outage must never reopen it (docs/35 E1).
@@ -32,7 +34,12 @@ export default function Index() {
     );
   }
 
-  if (status === 'signed_in' && graph.personalOS) return <Redirect href="/(tabs)/today" />;
-  if (started || status === 'signed_in') return <Redirect href="/intake" />;
-  return <Redirect href="/welcome" />;
+  const target = landingRouteFor({
+    signedIn: status === 'signed_in',
+    hasPersonalOS: Boolean(graph.personalOS),
+    startedIntake: started,
+    entitlement: graph.entitlement,
+    coachAccess,
+  });
+  return <Redirect href={target} />;
 }

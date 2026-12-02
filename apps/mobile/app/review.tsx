@@ -1,22 +1,54 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { router } from 'expo-router';
-import { Body, Button, Card, CardTitle, ErrorState, KeyValue, Label, LoadingState, Screen, SectionTitle, TextField } from '../src/components/ui';
-import { completeWeeklyReview, fetchWeeklyDebrief, type WeeklyDebriefView } from '../src/api/apmApi';
+import { CINDY_PERSONA_ID, COACH_AI_DISCLOSURE_LINE, coachPersonaById } from '@apm/policy';
+import { Body, Button, Card, CardTitle, ErrorState, KeyValue, Label, LoadingState, Muted, Screen, SectionTitle, TextField } from '../src/components/ui';
+import {
+  completeWeeklyReview,
+  fetchCoachClipStatus,
+  fetchWeeklyDebrief,
+  reportContent,
+  requestCoachClip,
+  resolveApiMediaUrl,
+  type DynamicClipStatusResponse,
+  type WeeklyDebriefView,
+} from '../src/api/apmApi';
+import { CoachClipPlayer } from '../src/components/coach/CoachClipPlayer';
+import { coachAccessTier } from '../src/billing/access';
 import { useLifeGraph } from '../src/state/lifeGraph';
 import { useSession } from '../src/state/session';
 import { plainError } from '../src/api/errors';
 import { shortDate } from '../src/content/words';
 
+const MAX_CLIP_POLLS = 15;
+const CLIP_POLL_MS = 2500;
+
 /** BHPC Prompt #7: Execution Score, Foreground Focus, Friction Analysis, One Adjustment. */
 export default function WeeklyReviewScreen() {
   const { accessToken } = useSession();
-  const { perform } = useLifeGraph();
+  const { graph, coachAccess, perform } = useLifeGraph();
   const [debrief, setDebrief] = useState<WeeklyDebriefView>();
   const [adjustment, setAdjustment] = useState('');
   const [done, setDone] = useState(false);
   const [error, setError] = useState<string>();
   const [loadFailed, setLoadFailed] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [clipState, setClipState] = useState<'idle' | 'rendering' | 'ready' | 'fallback'>('idle');
+  const [clip, setClip] = useState<DynamicClipStatusResponse>();
+  const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mountedRef = useRef(true);
+
+  const tier = coachAccessTier({ entitlement: graph.entitlement, coachAccess });
+  const canWatchDebrief = tier === 'full_coach' || tier === 'cindy_only';
+  const clipsRemaining = coachAccess?.dynamicClipsRemaining ?? (canWatchDebrief ? 1 : 0);
+  const activePersona = coachPersonaById(coachAccess?.activePersonaId ?? CINDY_PERSONA_ID) ?? coachPersonaById(CINDY_PERSONA_ID)!;
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (pollTimerRef.current) clearTimeout(pollTimerRef.current);
+    };
+  }, []);
 
   const load = useCallback(() => {
     if (!accessToken) return;
@@ -24,6 +56,58 @@ export default function WeeklyReviewScreen() {
     void fetchWeeklyDebrief(accessToken).then((result) => { setDebrief(result.debrief); setAdjustment((current) => current || result.debrief.suggestedAdjustment?.text || ''); }).catch((cause: unknown) => { setLoadFailed(true); setError(plainError(cause, 'The debrief did not load.')); });
   }, [accessToken]);
   useEffect(() => { load(); }, [load]);
+
+  const startWeeklyClip = async () => {
+    if (!accessToken || !debrief || !canWatchDebrief || clipState === 'rendering') return;
+    if (clipsRemaining <= 0) {
+      setClipState('fallback');
+      return;
+    }
+    setClipState('rendering');
+    const summaryText = [
+      `This week ${debrief.executionScore.counted} of 7 days counted (${debrief.executionScore.percent}%).`,
+      debrief.foregroundFocus.label ? `Main goal: ${debrief.foregroundFocus.label}, completed on ${debrief.foregroundFocus.daysWithForegroundDone} of 7 days.` : undefined,
+      debrief.friction[0] ? `Key friction: ${debrief.friction[0]}.` : undefined,
+    ].filter(Boolean).join(' ');
+
+    try {
+      const started = await requestCoachClip(
+        {
+          kind: 'weekly_debrief',
+          personaId: activePersona.id,
+          summaryText,
+          nextAdjustment: adjustment.trim() || debrief.suggestedAdjustment?.text || undefined,
+        },
+        accessToken,
+      );
+
+      let attempts = 0;
+      const poll = async () => {
+        if (!mountedRef.current) return;
+        attempts += 1;
+        try {
+          const status = await fetchCoachClipStatus(started.clipId, accessToken);
+          if (!mountedRef.current) return;
+          if (status.status === 'ready') {
+            setClip(status);
+            setClipState('ready');
+            return;
+          }
+          if (status.status === 'failed' || attempts >= MAX_CLIP_POLLS) {
+            setClipState('fallback');
+            return;
+          }
+          pollTimerRef.current = setTimeout(() => { void poll(); }, CLIP_POLL_MS);
+        } catch {
+          if (mountedRef.current) setClipState('fallback');
+        }
+      };
+
+      pollTimerRef.current = setTimeout(() => { void poll(); }, CLIP_POLL_MS);
+    } catch {
+      if (mountedRef.current) setClipState('fallback');
+    }
+  };
 
   // One record per tap: a second tap while saving, or after it is recorded, does nothing (docs/35 E11).
   const finish = async () => {
@@ -39,6 +123,43 @@ export default function WeeklyReviewScreen() {
       {error ? <ErrorState message={error} /> : null}
       {debrief ? (
         <>
+          {canWatchDebrief ? (
+            clipState === 'ready' && clip ? (
+              <CoachClipPlayer
+                title="Your Weekly Debrief"
+                coachName={coachPersonaById(clip.personaId)?.displayName ?? activePersona.displayName}
+                videoUrl={resolveApiMediaUrl(clip.mediaUrl)}
+                accessToken={accessToken ?? undefined}
+                transcript={clip.transcript}
+                aiDisclosureLine={clip.aiDisclosureLine || COACH_AI_DISCLOSURE_LINE}
+                onReport={accessToken ? (reason) => reportContent({ kind: 'plan_item', ref: `clip:${clip.clipId}`, reason }, accessToken) : undefined}
+                onClose={() => { setClipState('idle'); setClip(undefined); }}
+              />
+            ) : (
+              <Card tone="feature">
+                <Label tone="accent">Virtual AI Coach</Label>
+                <CardTitle>Watch your Weekly Debrief</CardTitle>
+                <Body muted>
+                  {clipState === 'rendering'
+                    ? `${activePersona.displayName} is preparing your personalized video recap. You can read the written debrief below while it renders.`
+                    : clipState === 'fallback'
+                      ? 'Video recap is unavailable right now. Your full written debrief is ready below.'
+                      : `${activePersona.displayName} walks through your week's score, main goal, and next adjustment in a short video recap.`}
+                </Body>
+                {clipState !== 'fallback' && clipsRemaining > 0 ? (
+                  <Button
+                    label={clipState === 'rendering' ? 'Preparing video recap…' : 'Watch your Weekly Debrief'}
+                    icon="video"
+                    variant="accent"
+                    busy={clipState === 'rendering'}
+                    disabled={clipState === 'rendering'}
+                    onPress={() => void startWeeklyClip()}
+                  />
+                ) : null}
+                <Muted>{COACH_AI_DISCLOSURE_LINE}</Muted>
+              </Card>
+            )
+          ) : null}
           <Card tone="accent">
             <Label>{`How the week went · ${shortDate(debrief.weekStart)} to ${shortDate(debrief.weekEnd)}`}</Label>
             <CardTitle>{`${debrief.executionScore.counted} of 7 days counted (${debrief.executionScore.percent}%)`}</CardTitle>

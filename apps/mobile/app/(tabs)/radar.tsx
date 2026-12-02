@@ -4,6 +4,7 @@ import {
   Button,
   Card,
   CardTitle,
+  Label,
   Pill,
   Screen,
   Row,
@@ -15,12 +16,15 @@ import { radarTag } from '../../src/content/words';
 import { ReportThis } from '../../src/components/ReportThis';
 import { reportContent } from '../../src/api/apmApi';
 import { useSession } from '../../src/state/session';
+import { isStandaloneCoachUser, standaloneOsOptInCopy } from '../../src/billing/access';
 
 export default function RadarScreen() {
-  const { graph } = useLifeGraph();
+  const { graph, coachAccess } = useLifeGraph();
   const { accessToken } = useSession();
   const items = graph.radarItems.filter((item) => item.status === 'open');
   const highAttention = items.filter((item) => item.severity === 'critical' || item.severity === 'high');
+  const standaloneCoach = !graph.personalOS && isStandaloneCoachUser({ entitlement: graph.entitlement, coachAccess });
+  const standaloneCopy = standaloneOsOptInCopy('radar');
 
   return (
     <Screen
@@ -28,6 +32,16 @@ export default function RadarScreen() {
       title="What APM sees coming."
       subtitle="Promises, deadlines and replies that are about to slip. APM only shows what it can explain."
     >
+      {standaloneCoach ? (
+        <Card tone="accent">
+          <Label tone="accent">Virtual AI Coach</Label>
+          <CardTitle>{standaloneCopy.title}</CardTitle>
+          <Body muted>{standaloneCopy.body}</Body>
+          <Button label={standaloneCopy.primaryAction} onPress={() => router.navigate('/(tabs)/apm')} />
+          <Button label={standaloneCopy.secondaryAction} variant="secondary" onPress={() => router.push('/settings/plan')} />
+        </Card>
+      ) : null}
+
       {items.length ? (
         <Row wrap gap="xs">
           {highAttention.length ? <Pill tone="warning">{`${highAttention.length} important`}</Pill> : null}
