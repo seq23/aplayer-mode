@@ -1,0 +1,336 @@
+// Virtual AI Coach Batch 4 tests (docs/39-VIRTUAL-AI-COACH-PLAN.md):
+//   * coachAccess tier gating: Tier 1/2 = 'none', Tier 3 Autopilot = 'cindy_only',
+//     Virtual AI Coach Standalone/Stacked & Autopilot + Coach Bundle = 'full_coach';
+//   * standalone Virtual AI Coach landing route bypasses /intake -> /(tabs)/apm;
+//   * roster filtering: 'none' -> 0, 'cindy_only' -> Cindy Mercer ONLY, 'full_coach' -> all 6 with R-PRF-02;
+//   * Bundle ($149.99/mo · $1,499.99/yr) vs. Virtual AI Coach ($99.99/mo · $999.99/yr) catalog,
+//     store-native pricing isolation, duplicate-billing warning, and zero Phase 2 "coming soon" stubs;
+//   * screen wiring, zero hardcoded https:// R2 URLs, and privacy/app.json declarations.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { build } from 'esbuild';
+
+const appDir = fileURLToPath(new URL('../', import.meta.url));
+const src = (rel) => readFile(join(appDir, rel), 'utf8');
+
+let outDir;
+let access;
+let catalog;
+let sell;
+let roster;
+let liveVoice;
+let policy;
+
+test.before(async () => {
+  outDir = await mkdtemp(join(tmpdir(), 'apm-virtual-coach-'));
+  await build({
+    entryPoints: {
+      access: join(appDir, 'src/billing/access.ts'),
+      catalog: join(appDir, 'src/billing/catalog.ts'),
+      sell: join(appDir, 'src/content/sell.ts'),
+      roster: join(appDir, 'src/components/coach/roster.ts'),
+      liveVoice: join(appDir, 'src/media/liveVoiceClient.ts'),
+      policy: fileURLToPath(new URL('../../../packages/policy/src/index.ts', import.meta.url)),
+    },
+    bundle: true,
+    format: 'esm',
+    platform: 'neutral',
+    outdir: outDir,
+    logLevel: 'silent',
+  });
+  access = await import(pathToFileURL(join(outDir, 'access.js')).href);
+  catalog = await import(pathToFileURL(join(outDir, 'catalog.js')).href);
+  sell = await import(pathToFileURL(join(outDir, 'sell.js')).href);
+  roster = await import(pathToFileURL(join(outDir, 'roster.js')).href);
+  liveVoice = await import(pathToFileURL(join(outDir, 'liveVoice.js')).href);
+  policy = await import(pathToFileURL(join(outDir, 'policy.js')).href);
+});
+
+test.after(async () => {
+  if (outDir) await rm(outDir, { recursive: true, force: true });
+});
+
+const now = new Date('2026-12-02T12:00:00Z');
+const futureIso = '2027-01-02T12:00:00Z';
+const pastIso = '2026-11-01T12:00:00Z';
+
+function addon(status = 'active', periodEnd = futureIso) {
+  return {
+    status,
+    store: 'app_store',
+    period: 'monthly',
+    periodEnd,
+    renews: status === 'active',
+    cancelAtPeriodEnd: false,
+    billingIssue: false,
+  };
+}
+
+test('coachAccess tier gating: Tier 1/2 = none, Tier 3 = cindy_only, Standalone/Stacked/Bundle = full_coach', () => {
+  // No plan
+  assert.equal(access.coachAccessTier({ entitlement: undefined, coachAccess: null }, now), 'none');
+  assert.equal(access.isStandaloneCoachUser({ entitlement: undefined, coachAccess: null }, now), false);
+  assert.equal(access.hasAnyAppAccess({ entitlement: undefined, coachAccess: null }, now), false);
+
+  // Tier 1 Executive Roundtable & Tier 2 Executive Suite -> 'none'
+  for (const plan of ['chief_of_staff', 'life_os']) {
+    const subject = { entitlement: { userId: 'u1', plan, status: 'active' } };
+    assert.equal(access.coachAccessTier(subject, now), 'none', `${plan} has no voice/avatar tier`);
+    assert.equal(access.isStandaloneCoachUser(subject, now), false);
+    assert.equal(access.hasAnyAppAccess(subject, now), true);
+  }
+
+  // Tier 3 Autopilot only -> 'cindy_only'
+  const autopilot = { entitlement: { userId: 'u1', plan: 'autopilot', status: 'active' } };
+  assert.equal(access.coachAccessTier(autopilot, now), 'cindy_only');
+  assert.equal(access.isStandaloneCoachUser(autopilot, now), false);
+  assert.equal(access.hasAnyAppAccess(autopilot, now), true);
+
+  // Standalone Virtual AI Coach (Group 2 active, no OS tier) -> 'full_coach' + standalone: true
+  const standalone = {
+    entitlement: { userId: 'u1', plan: 'beta', status: 'expired' },
+    coachAccess: {
+      tier: 'full_coach',
+      standalone: true,
+      duplicateWarning: false,
+      liveVoiceSecondsRemaining: 3600,
+      dynamicClipsRemaining: 16,
+      voiceNotesRemainingToday: 25,
+      activePersonaId: 'cindy_mercer',
+      voiceAutoplay: true,
+      coachAddon: addon('active', futureIso),
+    },
+  };
+  assert.equal(access.hasCoachAddonAccess(standalone.coachAccess, now), true);
+  assert.equal(access.coachAccessTier(standalone, now), 'full_coach');
+  assert.equal(access.isStandaloneCoachUser(standalone, now), true);
+  assert.equal(access.hasAnyAppAccess(standalone, now), true);
+
+  // Stacked Virtual AI Coach (Group 2 active + Tier 2 Executive Suite) -> 'full_coach' + standalone: false
+  const stacked = {
+    entitlement: { userId: 'u1', plan: 'life_os', status: 'active' },
+    coachAccess: { ...standalone.coachAccess, standalone: false },
+  };
+  assert.equal(access.coachAccessTier(stacked, now), 'full_coach');
+  assert.equal(access.isStandaloneCoachUser(stacked, now), false);
+  assert.equal(access.hasAnyAppAccess(stacked, now), true);
+
+  // Group 1 Autopilot + Virtual AI Coach Bundle -> 'full_coach' + standalone: false
+  const bundle = {
+    entitlement: { userId: 'u1', plan: 'autopilot', status: 'active', includesVirtualCoach: true },
+  };
+  assert.equal(access.coachAccessTier(bundle, now), 'full_coach');
+  assert.equal(access.isStandaloneCoachUser(bundle, now), false);
+  assert.equal(access.hasAnyAppAccess(bundle, now), true);
+
+  // Expired add-on -> no access
+  assert.equal(access.hasCoachAddonAccess({ ...standalone.coachAccess, coachAddon: addon('active', pastIso) }, now), false);
+  assert.equal(access.hasCoachAddonAccess({ ...standalone.coachAccess, coachAddon: addon('expired', futureIso) }, now), false);
+});
+
+test('standalone Virtual AI Coach lands directly on /(tabs)/apm, bypassing /intake and OS paywall', () => {
+  const standaloneCoach = {
+    tier: 'full_coach',
+    standalone: true,
+    duplicateWarning: false,
+    liveVoiceSecondsRemaining: 3600,
+    dynamicClipsRemaining: 16,
+    voiceNotesRemainingToday: 25,
+    activePersonaId: 'cindy_mercer',
+    voiceAutoplay: true,
+    coachAddon: addon('active', futureIso),
+  };
+
+  assert.equal(
+    access.landingRouteFor({ signedIn: true, hasPersonalOS: false, startedIntake: false, coachAccess: standaloneCoach }, now),
+    '/(tabs)/apm',
+  );
+  assert.equal(
+    access.landingRouteFor({ signedIn: true, hasPersonalOS: true, startedIntake: false, coachAccess: standaloneCoach }, now),
+    '/(tabs)/today',
+  );
+  assert.equal(
+    access.landingRouteFor({ signedIn: true, hasPersonalOS: false, startedIntake: false }, now),
+    '/intake',
+  );
+  assert.equal(
+    access.landingRouteFor({ signedIn: false, hasPersonalOS: false, startedIntake: false }, now),
+    '/welcome',
+  );
+
+  for (const surface of ['today', 'radar', 'goals']) {
+    const copy = access.standaloneOsOptInCopy(surface);
+    assert.match(copy.title, /Coach/i);
+    assert.match(copy.body, /Executive OS/i);
+    assert.equal(copy.primaryAction, 'Open Coach');
+  }
+});
+
+test('roster filtering: none = 0, cindy_only = Cindy Mercer ONLY, full_coach = all 6 with R-PRF-02 disclosure', () => {
+  assert.deepEqual(roster.visibleRosterForTier('none'), []);
+
+  const cindyOnly = roster.visibleRosterForTier('cindy_only');
+  assert.equal(cindyOnly.length, 1);
+  assert.equal(cindyOnly[0].id, 'cindy_mercer');
+  assert.equal(cindyOnly[0].displayName, 'Cindy Mercer');
+  assert.equal(cindyOnly[0].aiDisclosureLine, policy.COACH_AI_DISCLOSURE_LINE);
+
+  const full = roster.visibleRosterForTier('full_coach');
+  assert.equal(full.length, 6);
+  assert.deepEqual(
+    full.map((p) => p.id),
+    ['cindy_mercer', 'monique_grant', 'darius_brooks', 'grant_whitaker', 'mei_ling_chen', 'kenji_sato'],
+  );
+  for (const persona of full) {
+    assert.equal(persona.aiDisclosureLine, policy.COACH_AI_DISCLOSURE_LINE);
+    assert.ok(persona.aiDisclosureLine.includes('AI coaching persona'));
+  }
+
+  // 2x3 grid rows
+  const rows = roster.coachRosterRows(full);
+  assert.equal(rows.length, 3);
+  assert.deepEqual(rows.map((r) => r.length), [2, 2, 2]);
+
+  assert.equal(liveVoice.formatRemainingMinutes(3600), '60 min left this month');
+  assert.equal(liveVoice.formatRemainingMinutes(900), '15 min left this month');
+  assert.equal(liveVoice.formatRemainingMinutes(0), '0 min left this month');
+  assert.equal(liveVoice.formatCallClock(65), '01:05');
+});
+
+test('Bundle ($149.99/mo · $1,499.99/yr) vs. Virtual AI Coach ($99.99/mo · $999.99/yr) catalog & store-native isolation', () => {
+  // Base 3 OS tiers remain strictly unchanged
+  assert.deepEqual(catalog.PAID_PLANS, ['chief_of_staff', 'life_os', 'autopilot']);
+
+  // Card checkout prices match @apm/policy exactly
+  const card = catalog.cardPrices(false);
+  const monthly = catalog.coachOffers('monthly', card);
+  assert.deepEqual(
+    monthly.map((o) => [o.plan, o.priceLabel, o.packageId, o.subscriptionGroup]),
+    [
+      ['autopilot_coach', '$149.99/month', 'autopilot_coach_monthly', 'group_1_os'],
+      ['virtual_coach', '$99.99/month', 'coach_monthly', 'group_2_coach'],
+    ],
+  );
+  assert.match(monthly[0].note, /Save \$30\/month/);
+  assert.match(monthly[1].note, /Works on its own/);
+
+  const annual = catalog.coachOffers('annual', card);
+  assert.deepEqual(
+    annual.map((o) => [o.plan, o.priceLabel, o.packageId]),
+    [
+      ['autopilot_coach', '$1499.99/year', 'autopilot_coach_annual'],
+      ['virtual_coach', '$999.99/year', 'coach_annual'],
+    ],
+  );
+  assert.match(annual[0].note, /2 months free/);
+  assert.match(annual[1].note, /2 months free/);
+
+  // Store build in EUR shows ONLY store-native strings (no USD fallback!)
+  const eurPkg = (identifier, priceString) => ({ identifier, product: { priceString, introPrice: null } });
+  const eurStore = catalog.storePrices({
+    availablePackages: [
+      eurPkg('autopilot_monthly', '79,99 €'),
+      eurPkg('autopilot_coach_monthly', '149,99 €'),
+      eurPkg('coach_monthly', '99,99 €'),
+    ],
+    standardPackages: [
+      eurPkg('autopilot_monthly', '79,99 €'),
+      eurPkg('autopilot_coach_monthly', '149,99 €'),
+      eurPkg('coach_monthly', '99,99 €'),
+    ],
+  });
+  const eurMonthly = catalog.coachOffers('monthly', eurStore);
+  assert.deepEqual(eurMonthly.map((o) => o.priceLabel), ['149,99 €/month', '99,99 €/month']);
+  for (const offer of eurMonthly) {
+    assert.doesNotMatch(`${offer.priceLabel} ${offer.note ?? ''}`, /\$\d/, 'no USD figure beside EUR store prices');
+  }
+
+  // Unknown store prices -> no fallback USD anywhere
+  for (const offer of catalog.coachOffers('monthly', catalog.NO_PRICES)) {
+    assert.equal(offer.priceLabel, undefined);
+    const disclosure = catalog.coachSubscriptionDisclosure('app_store', offer).join(' ');
+    assert.doesNotMatch(disclosure, /\$\d/);
+    assert.match(disclosure, /no free trial/i);
+    assert.match(disclosure, /auto-renewing subscription/);
+  }
+
+  // Anti-double-billing copy
+  const dup = catalog.coachDuplicateBillingCopy('app_store');
+  assert.match(dup.title, /two active Virtual AI Coach/i);
+  assert.match(dup.body, /not billed twice/i);
+  assert.equal(dup.action, 'Manage duplicate subscription');
+
+  // R-PRF-02 disclosure in sell.ts copy
+  assert.equal(sell.VIRTUAL_COACH_COPY.disclosure, policy.COACH_AI_DISCLOSURE_LINE);
+  assert.match(sell.VIRTUAL_COACH_COPY.standaloneSummary, /Works on its own/);
+  assert.match(sell.VIRTUAL_COACH_COPY.bundleUpgradeWarning, /not billed twice/);
+});
+
+test('screen wiring, privacy declarations, app.json permissions, and zero Phase 2 stubs or hardcoded R2 URLs', async () => {
+  const indexSrc = await src('app/index.tsx');
+  assert.match(indexSrc, /landingRouteFor\(/);
+
+  const apmSrc = await src('app/(tabs)/apm.tsx');
+  assert.match(apmSrc, /tier === 'none' \? \(\s*<LinkButton label="Add a Virtual AI Coach →"/);
+  assert.match(apmSrc, /hasVoiceCoach \? \(\s*<CoachRosterGrid/);
+  assert.match(apmSrc, /hasVoiceCoach && showLiveVoice && currentPersona && accessToken \?/);
+  assert.match(apmSrc, /hasVoiceCoach && turn\.role === 'apm' && turn\.voiceNoteUrl/);
+
+  const reviewSrc = await src('app/review.tsx');
+  assert.match(reviewSrc, /Watch your Weekly Debrief/);
+  assert.match(reviewSrc, /requestCoachClip\(/);
+  assert.match(reviewSrc, /kind: 'weekly_debrief'/);
+  assert.match(reviewSrc, /fetchCoachClipStatus\(/);
+
+  const planSrc = await src('app/settings/plan.tsx');
+  assert.match(planSrc, /coachAccess\?\.duplicateWarning/);
+  assert.match(planSrc, /Live voice minutes left this month/);
+  assert.match(planSrc, /Dynamic video recaps left this month/);
+
+  const providersSrc = await src('app/settings/privacy/providers.tsx');
+  assert.match(providersSrc, /fetchMediaProviders\(accessToken\)/);
+  assert.match(providersSrc, /Voice & video coaching providers/);
+
+  const privacyJson = JSON.parse(await src('store/privacy.json'));
+  assert.equal(privacyJson.tracking, false);
+  assert.ok(privacyJson.appleAppPrivacy.dataLinkedToYou.some((d) => d.type === 'Audio Data'));
+  assert.ok(privacyJson.googlePlayDataSafety.dataTypes.some((d) => d.category === 'Audio'));
+  assert.deepEqual(
+    privacyJson.mediaSubprocessors.map((p) => p.providerId),
+    ['elevenlabs', 'd_id', 'heygen'],
+  );
+  for (const sub of privacyJson.mediaSubprocessors) {
+    assert.equal(sub.trainingAllowed, false, `${sub.providerId} must forbid model training`);
+  }
+
+  const appJson = JSON.parse(await src('app.json'));
+  assert.equal(appJson.expo.ios.supportsTablet, false);
+  assert.ok(appJson.expo.ios.infoPlist.NSMicrophoneUsageDescription.length > 20);
+  assert.ok(appJson.expo.ios.infoPlist.NSSpeechRecognitionUsageDescription.length > 20);
+  assert.ok(appJson.expo.android.permissions.includes('RECORD_AUDIO'));
+
+  // Zero Phase 2 consumable voice-pack stubs, zero "coming soon", zero hardcoded media.aplayermode.com R2 URLs.
+  async function walk(dir) {
+    const out = [];
+    for (const entry of await readdir(dir, { withFileTypes: true })) {
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (entry.name !== 'node_modules' && entry.name !== 'dist') out.push(...await walk(full));
+      } else if (/\.(ts|tsx|json)$/.test(entry.name)) {
+        out.push(full);
+      }
+    }
+    return out;
+  }
+  const files = [...await walk(join(appDir, 'app')), ...await walk(join(appDir, 'src'))];
+  for (const file of files) {
+    const text = await readFile(file, 'utf8');
+    assert.doesNotMatch(text, /voice_pack_30|voice_pack_60|voice_packs/i, `${file} must not contain Phase 2 voice pack stubs`);
+    assert.doesNotMatch(text, /coming\s+soon/i, `${file} must not contain "coming soon"`);
+    assert.doesNotMatch(text, /https?:\/\/media\.aplayermode\.com/i, `${file} must not hardcode R2 media URLs`);
+  }
+});

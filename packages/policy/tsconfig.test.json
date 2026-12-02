@@ -11,5 +11,5 @@
     "declaration": false,
     "sourceMap": false
   },
-  "include": ["src/index.ts"]
+  "include": ["src/**/*.ts"]
 }

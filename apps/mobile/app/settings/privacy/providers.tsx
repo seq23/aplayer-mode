@@ -11,7 +11,7 @@ import {
   SectionTitle,
   uiStyles,
 } from '../../../src/components/ui';
-import { fetchModelRoutes } from '../../../src/api/apmApi';
+import { fetchMediaProviders, fetchModelRoutes, type MediaProviderPolicyView } from '../../../src/api/apmApi';
 import { useSession } from '../../../src/state/session';
 import { plainError } from '../../../src/api/errors';
 
@@ -33,14 +33,20 @@ interface RouteView {
 export default function ProvidersScreen() {
   const { accessToken } = useSession();
   const [routes, setRoutes] = useState<RouteView[]>([]);
+  const [mediaProviders, setMediaProviders] = useState<MediaProviderPolicyView[]>([]);
   const [error, setError] = useState<string>();
 
   useEffect(() => {
     if (!accessToken) return;
     let active = true;
-    void fetchModelRoutes(accessToken)
-      .then((result) => {
-        if (active) setRoutes(result.routes as RouteView[]);
+    void Promise.all([
+      fetchModelRoutes(accessToken),
+      fetchMediaProviders(accessToken).catch(() => ({ providers: [] })),
+    ])
+      .then(([routeResult, mediaResult]) => {
+        if (!active) return;
+        setRoutes(routeResult.routes as RouteView[]);
+        setMediaProviders(mediaResult.providers);
       })
       .catch((cause: unknown) => {
         if (active) setError(plainError(cause, 'Unable to load the current model registry.'));
@@ -51,7 +57,7 @@ export default function ProvidersScreen() {
   return (
     <Screen
       title="Current AI processing routes."
-      subtitle="This page is backed by APM's server model registry. Candidate and restricted routes are shown for transparency but cannot process private data unless they are explicitly approved."
+      subtitle="This page is backed by APM's server model and media provider registry. Candidate and restricted routes are shown for transparency but cannot process private data unless they are explicitly approved."
     >
       <Card tone="accent">
         <View style={uiStyles.row}><Pill tone="success">Private-data rule</Pill></View>
@@ -60,6 +66,26 @@ export default function ProvidersScreen() {
       </Card>
 
       {error ? <ErrorState message={error} /> : null}
+
+      <SectionTitle>Voice & video coaching providers</SectionTitle>
+      <View style={uiStyles.stack}>
+        {mediaProviders.length ? mediaProviders.map((provider) => (
+          <Card key={provider.provider_id}>
+            <View style={uiStyles.row}>
+              <CardTitle>{provider.display_name}</CardTitle>
+              <Pill tone={provider.training_allowed ? 'warning' : 'success'}>
+                {provider.training_allowed ? 'Training allowed' : 'No training'}
+              </Pill>
+            </View>
+            <KeyValue label="Purposes" value={(provider.purposes ?? []).join(', ') || 'Not recorded'} />
+            <KeyValue label="Data classes" value={(provider.data_classes_allowed ?? []).join(', ') || 'None'} />
+            <KeyValue label="Public-model training permitted" value={provider.training_allowed ? 'Yes' : 'No'} />
+            <KeyValue label="Retention" value={provider.retention || 'Unknown'} />
+            <KeyValue label="Last privacy review" value={provider.last_policy_reviewed_at || 'Not recorded'} />
+            {provider.policy_notes ? <Body muted>{provider.policy_notes}</Body> : null}
+          </Card>
+        )) : <Card><Body muted>Voice and video coaching providers run under zero-retention, no-training policies when enabled on your plan.</Body></Card>}
+      </View>
 
       <SectionTitle>Live model registry</SectionTitle>
       <View style={uiStyles.stack}>

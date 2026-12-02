@@ -19,6 +19,7 @@ import type {
   ActiveTrackKey,
 } from '@apm/domain';
 import type { DailyAgenda, IntakeInstallPayload } from '@apm/planning';
+import type { BillingChannel, BillingPeriod, CoachAccessTier, CoachBillingPlan, CoachPersonaAvailability, CoachPersonaId } from '@apm/policy';
 import { ApiError, networkError } from './errors';
 import { PREVIEW } from '../preview/flag';
 import { previewRequest } from '../preview/server';
@@ -133,6 +134,12 @@ export interface CoachReplyView {
   modeState?: ModeStateView;
   /** Present when the turn changed the mode: the rebuilt server Today state. */
   today?: TodayState;
+  /** Active Virtual AI Coach persona for this reply (when entitled). */
+  personaId?: CoachPersonaId;
+  /** Required R-PRF-02 AI persona disclosure line. */
+  aiDisclosureLine?: string;
+  /** Relative Worker path to stream Layer 2 voice-note MP3 when voiceNote: true. */
+  voiceNoteUrl?: string | null;
 }
 
 export interface ProductPlanCard {
@@ -180,6 +187,39 @@ export interface LifeAdminInput {
   details?: Record<string, unknown>;
 }
 
+export interface CoachAccessView {
+  tier: CoachAccessTier;
+  standalone: boolean;
+  duplicateWarning: boolean;
+  liveVoiceSecondsRemaining: number;
+  dynamicClipsRemaining: number;
+  voiceNotesRemainingToday: number;
+  activePersonaId: CoachPersonaId | null;
+  voiceAutoplay: boolean;
+  coachAddon: {
+    status: 'active' | 'trialing' | 'past_due' | 'cancelled' | 'expired';
+    store: 'app_store' | 'google_play' | 'web' | null;
+    period: 'monthly' | 'annual' | null;
+    periodEnd: string | null;
+    renews: boolean;
+    cancelAtPeriodEnd: boolean;
+    billingIssue: boolean;
+  } | null;
+}
+
+export interface CoachPlanCard {
+  plan: CoachBillingPlan;
+  displayName: string;
+  tagline: string;
+  subscriptionGroup: 'group_1_os' | 'group_2_coach';
+  monthlyUsdCents: number;
+  annualUsdCents: number;
+  monthlyPriceLabel: string;
+  annualPriceLabel: string;
+  offeringId?: string;
+  packages: { monthly: string; annual: string };
+}
+
 export interface ProductPlanResponse {
   entitlement: {
     userId: string;
@@ -189,6 +229,8 @@ export interface ProductPlanResponse {
     currentPeriodEnd?: string;
     /** false = she never had a plan (displayName is then "No plan yet"). Absent on an older server. */
     hasPlan?: boolean;
+    /** True when Group 1 holds the Autopilot + Virtual AI Coach bundle (migration 0110). */
+    includesVirtualCoach?: boolean;
     displayName: string;
     promise: string;
     capabilities: string[];
@@ -196,6 +238,10 @@ export interface ProductPlanResponse {
     maxAutonomyLabel: string;
     storeProductId?: string;
   };
+  /** Server-computed Virtual AI Coach access & remaining quotas. */
+  coachAccess?: CoachAccessView;
+  /** Group 1 Bundle + Group 2 Virtual AI Coach offerings. */
+  coachPlans?: CoachPlanCard[];
   /** Store or web (card) subscription state as the verified RevenueCat webhook last wrote it; null when not billed. */
   billing: {
     store: 'app_store' | 'google_play' | 'web';
@@ -205,7 +251,7 @@ export interface ProductPlanResponse {
     renews: boolean;
     cancelAtPeriodEnd: boolean;
     billingIssue: boolean;
-    pendingPlan: 'chief_of_staff' | 'life_os' | 'autopilot' | null;
+    pendingPlan: 'chief_of_staff' | 'life_os' | 'autopilot' | 'autopilot_coach' | null;
   } | null;
   plans: ProductPlanCard[];
 }
@@ -214,11 +260,116 @@ export interface ProductPlanResponse {
 export interface BillingOfferingResponse {
   offering: 'default' | 'founding';
   offeringId: string;
+  /** Group 2 Virtual AI Coach offering id (`coach_addon`). */
+  coachOfferingId?: string;
   founding: boolean;
   reservedUntil: string | null;
   appUserId: string;
   /** Live Founding 100 count from the server (0062); null when unknown. Never invented. */
   spotsLeft?: number | null;
+  coachProducts?: Array<{
+    productId: string;
+    store: BillingChannel;
+    plan: CoachBillingPlan;
+    period: BillingPeriod;
+    offer: 'standard';
+    entitlementScope: 'os_tier' | 'coach_addon';
+  }>;
+}
+
+export interface CoachPersonaClipsView {
+  introUrl: string | null;
+  portraitUrl: string | null;
+  modes: Record<OperatingModeKey, string | null>;
+  milestones: { day1: string | null; day7: string | null; day30: string | null };
+}
+
+export interface CoachPersonaRosterItem {
+  id: CoachPersonaId;
+  displayName: string;
+  tagline: string;
+  coachingEdge: string;
+  tierAvailability: CoachPersonaAvailability;
+  allowed: boolean;
+  aiDisclosureLine: string;
+  clips: CoachPersonaClipsView | null;
+}
+
+export interface CoachPersonasResponse {
+  tier: CoachAccessTier;
+  standalone: boolean;
+  duplicateWarning: boolean;
+  activePersonaId: CoachPersonaId | null;
+  voiceAutoplay: boolean;
+  aiDisclosureLine: string;
+  quotas: {
+    liveVoiceSecondsRemaining: number;
+    dynamicClipsRemaining: number;
+    voiceNotesRemainingToday: number;
+    limits: {
+      voiceNotesPerDay: number;
+      voiceNoteMaxChars: number;
+      dynamicClipsPerMonth: number;
+      liveVoiceMinutesPerMonth: number;
+      liveVoiceMaxCallSeconds: number;
+    } | null;
+  };
+  personas: CoachPersonaRosterItem[];
+}
+
+export type DynamicClipKind = 'weekly_debrief' | 'milestone';
+export type DynamicClipStatus = 'queued' | 'rendering' | 'ready' | 'failed';
+
+export interface DynamicClipStartResponse {
+  clipId: string;
+  status: DynamicClipStatus;
+  provider: 'd_id' | 'heygen';
+  personaId: CoachPersonaId;
+  expiresAt: string;
+  aiDisclosureLine: string;
+}
+
+export interface DynamicClipStatusResponse {
+  clipId: string;
+  personaId: CoachPersonaId;
+  kind: DynamicClipKind;
+  status: DynamicClipStatus;
+  provider: 'd_id' | 'heygen';
+  transcript: string;
+  mediaUrl: string | null;
+  expiresAt: string;
+  createdAt: string;
+  aiDisclosureLine: string;
+}
+
+export interface LiveVoiceStartResponse {
+  callId: string;
+  signedUrl: string;
+  personaId: CoachPersonaId;
+  maxDurationSeconds: number;
+  balanceAfterReserveSeconds: number;
+  aiDisclosureLine: string;
+  systemPrompt: string;
+}
+
+export interface LiveVoiceEndResponse {
+  callId: string;
+  settled: boolean;
+  replayed: boolean;
+  chargedSeconds: number;
+  refundedSeconds: number;
+  remainingSeconds: number;
+}
+
+export interface MediaProviderPolicyView {
+  provider_id: string;
+  display_name: string;
+  purposes: string[];
+  data_classes_allowed: string[];
+  training_allowed: boolean;
+  retention: string;
+  policy_notes: string;
+  last_policy_reviewed_at: string;
 }
 
 export interface ApiIntakeDraft {
@@ -470,8 +621,58 @@ export async function recordClinicianClearance(accessToken: string) {
   return request<TodayState>('/v1/body/clearance', accessToken, { method: 'POST', body: JSON.stringify({ confirm: true }) });
 }
 
-export async function sendCoachMessage(input: { message?: string; choice?: CoachChoice; sessionId?: string }, accessToken: string): Promise<CoachReplyView> {
+export async function sendCoachMessage(
+  input: { message?: string; choice?: CoachChoice; sessionId?: string; personaId?: CoachPersonaId; voiceNote?: boolean },
+  accessToken: string,
+): Promise<CoachReplyView> {
   return request<CoachReplyView>('/v1/apm/coach', accessToken, { method: 'POST', body: JSON.stringify(input) });
+}
+export async function fetchCoachPersonas(accessToken: string): Promise<CoachPersonasResponse> {
+  return request<CoachPersonasResponse>('/v1/apm/coach/personas', accessToken);
+}
+export async function setCoachPersona(
+  input: { personaId: CoachPersonaId; voiceAutoplay?: boolean },
+  accessToken: string,
+): Promise<{ personaId: CoachPersonaId; voiceAutoplay: boolean; updatedAt: string; aiDisclosureLine: string }> {
+  return request('/v1/apm/coach/persona', accessToken, { method: 'PUT', body: JSON.stringify(input) });
+}
+/** Resolves an authenticated Layer 2 voice-note stream URL against the configured API origin. */
+export function coachTurnAudioUrl(turnId: string, personaId?: CoachPersonaId): string | undefined {
+  if (!baseUrl) return undefined;
+  const query = personaId ? `?personaId=${encodeURIComponent(personaId)}` : '';
+  return `${baseUrl}/v1/apm/coach/turns/${encodeURIComponent(turnId)}/audio${query}`;
+}
+/** Resolves a server-returned relative media path (e.g. /v1/apm/coach/turns/.../audio) against the API origin. */
+export function resolveApiMediaUrl(pathOrUrl: string | null | undefined): string | undefined {
+  if (!pathOrUrl) return undefined;
+  if (pathOrUrl.startsWith('/')) return baseUrl ? `${baseUrl}${pathOrUrl}` : undefined;
+  return pathOrUrl;
+}
+export async function requestCoachClip(
+  input: { kind: DynamicClipKind; personaId?: CoachPersonaId; scriptText?: string; summaryText?: string; nextAdjustment?: string },
+  accessToken: string,
+): Promise<DynamicClipStartResponse> {
+  return request<DynamicClipStartResponse>('/v1/apm/coach/clips', accessToken, { method: 'POST', body: JSON.stringify(input) });
+}
+export async function fetchCoachClipStatus(clipId: string, accessToken: string): Promise<DynamicClipStatusResponse> {
+  return request<DynamicClipStatusResponse>(`/v1/apm/coach/clips/${encodeURIComponent(clipId)}`, accessToken);
+}
+export function coachClipMediaUrl(clipId: string): string | undefined {
+  if (!baseUrl) return undefined;
+  return `${baseUrl}/v1/apm/coach/clips/${encodeURIComponent(clipId)}/media`;
+}
+export async function startLiveVoiceCall(
+  input: { personaId?: CoachPersonaId },
+  accessToken: string,
+): Promise<LiveVoiceStartResponse> {
+  return request<LiveVoiceStartResponse>('/v1/apm/coach/live/start', accessToken, { method: 'POST', body: JSON.stringify(input) });
+}
+export async function endLiveVoiceCall(
+  callId: string,
+  input: { actualSeconds: number; safetyTriggered?: boolean },
+  accessToken: string,
+): Promise<LiveVoiceEndResponse> {
+  return request<LiveVoiceEndResponse>(`/v1/apm/coach/live/${encodeURIComponent(callId)}/end`, accessToken, { method: 'POST', body: JSON.stringify(input) });
 }
 export type CoachReportReason = 'harmful' | 'wrong' | 'inappropriate' | 'other';
 /** "Report this" on a coach reply: stored server-side with an audit row (migration 0066). */
@@ -558,6 +759,9 @@ export async function evaluateProactivePush(accessToken: string) {
 
 export async function fetchModelRoutes(accessToken: string) {
   return request<{ routes: Array<Record<string, unknown>> }>('/v1/trust/model-routes', accessToken);
+}
+export async function fetchMediaProviders(accessToken: string): Promise<{ providers: MediaProviderPolicyView[] }> {
+  return request<{ providers: MediaProviderPolicyView[] }>('/v1/trust/media-providers', accessToken);
 }
 export async function fetchActivity(accessToken: string) {
   return request<{ events: Array<{ id: string; event_type: string; actor_type: string; object_type?: string; object_id?: string; metadata: Record<string, unknown>; created_at: string }> }>('/v1/trust/activity', accessToken);

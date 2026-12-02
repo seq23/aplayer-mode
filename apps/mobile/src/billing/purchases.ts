@@ -81,6 +81,17 @@ export async function loadOffering(offeringId: string): Promise<StoreOffering | 
   return { availablePackages: offering.availablePackages, standardPackages: offerings.all[REVENUECAT_CONFIG.defaultOffering]?.availablePackages ?? [] };
 }
 
+/** Group 2 Virtual AI Coach offering (`coach_addon`), loaded independently from Group 1 OS tiers. */
+export async function loadCoachAddonPackages(coachOfferingId: string): Promise<PurchasesPackage[]> {
+  if (!coachOfferingId) return [];
+  try {
+    const offerings = await Purchases.getOfferings();
+    return offerings.all[coachOfferingId]?.availablePackages ?? [];
+  } catch {
+    return [];
+  }
+}
+
 export type PurchaseOutcome = 'purchased' | 'cancelled';
 
 export async function buyPackage(pkg: PurchasesPackage): Promise<PurchaseOutcome> {

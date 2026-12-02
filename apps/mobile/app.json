@@ -31,13 +31,16 @@
       "bundleIdentifier": "com.aplayermode.app",
       "usesAppleSignIn": true,
       "infoPlist": {
-        "ITSAppUsesNonExemptEncryption": false
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSMicrophoneUsageDescription": "A Player Mode uses the microphone only when you choose to speak to your Virtual AI Coach or start a live voice coaching call.",
+        "NSSpeechRecognitionUsageDescription": "A Player Mode uses on-device speech recognition when you tap the microphone to dictate a message to your Virtual AI Coach."
       }
     },
     "android": {
       "package": "com.aplayermode.app",
       "permissions": [
-        "READ_CALENDAR"
+        "READ_CALENDAR",
+        "RECORD_AUDIO"
       ],
       "blockedPermissions": [
         "android.permission.SYSTEM_ALERT_WINDOW",

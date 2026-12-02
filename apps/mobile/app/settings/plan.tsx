@@ -1,9 +1,15 @@
 import { useCallback, useState } from 'react';
-import { Body, Card, CardTitle, KeyValue, Screen } from '../../src/components/ui';
-import { type ProductPlanResponse } from '../../src/api/apmApi';
+import { Body, Button, Card, CardTitle, KeyValue, Label, Muted, Screen } from '../../src/components/ui';
+import { fetchWebBillingPortal, type ProductPlanResponse } from '../../src/api/apmApi';
 import { PlanChoice } from '../../src/billing/PlanChoice';
+import { coachDuplicateBillingCopy, storeManageUrl } from '../../src/billing/catalog';
+import { appDistribution, billingAvailability, managementUrl } from '../../src/billing/purchases';
+import { webCheckoutAllowed } from '../../src/billing/distribution';
+import { openExternal } from '../../src/links/external';
 import { PLAN_SCREEN } from '../../src/content/sell';
 import { PLAN_STATUS_WORDS as STATUS_WORDS } from '../../src/billing/planSummary';
+import { useSession } from '../../src/state/session';
+import { COACH_AI_DISCLOSURE_LINE } from '@apm/policy';
 
 function formatDate(iso: string | null | undefined): string {
   if (!iso) return '—';
@@ -11,16 +17,42 @@ function formatDate(iso: string | null | undefined): string {
   return Number.isNaN(date.getTime()) ? '—' : date.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
 }
 
-/** Settings → Your plan: the current plan and the shared plan choice (src/billing/PlanChoice). No placeholder products (App Review 2.1). */
+/** Settings → Your plan: the current plan, Virtual AI Coach allowance, and the shared plan choice (src/billing/PlanChoice). No placeholder products (App Review 2.1). */
 export default function PlanScreen() {
+  const { accessToken } = useSession();
   const [product, setProduct] = useState<ProductPlanResponse>();
   const onProduct = useCallback((next: ProductPlanResponse) => setProduct(next), []);
 
   const entitlement = product?.entitlement;
   const billing = product?.billing ?? null;
+  const coachAccess = product?.coachAccess;
+  const duplicateCopy = coachDuplicateBillingCopy(coachAccess?.coachAddon?.store ?? billing?.store);
+
+  const openManageSubscriptions = async () => {
+    const channel = coachAccess?.coachAddon?.store ?? billing?.store;
+    if (channel === 'web') {
+      if (!webCheckoutAllowed(appDistribution())) return;
+      const portal = accessToken ? await fetchWebBillingPortal(accessToken).catch(() => undefined) : undefined;
+      if (portal?.url) await openExternal({ kind: 'web', url: portal.url });
+      return;
+    }
+    const availability = billingAvailability();
+    const target = (availability.available ? await managementUrl() : undefined)
+      ?? storeManageUrl(channel === 'google_play' ? 'google_play' : 'app_store');
+    await openExternal({ kind: 'web', url: target });
+  };
 
   return (
     <Screen title={PLAN_SCREEN.title} subtitle={PLAN_SCREEN.plate}>
+      {coachAccess?.duplicateWarning ? (
+        <Card tone="warning">
+          <Label tone="warning">Action recommended</Label>
+          <CardTitle>{duplicateCopy.title}</CardTitle>
+          <Body>{duplicateCopy.body}</Body>
+          <Button label={duplicateCopy.action} variant="secondary" onPress={() => void openManageSubscriptions()} />
+        </Card>
+      ) : null}
+
       <Card tone="accent">
         <CardTitle>{entitlement?.displayName ?? 'Loading your plan…'}</CardTitle>
         {entitlement ? (
@@ -32,7 +64,7 @@ export default function PlanScreen() {
                 <KeyValue label={billing.renews ? 'Renews' : 'Access until'} value={formatDate(billing.periodEnd)} />
                 {billing.cancelAtPeriodEnd ? <Body muted>Auto-renew is off. You keep access until the end of the period you paid for.</Body> : null}
                 {billing.billingIssue ? <Body>The payment could not renew your subscription. Update your payment method in {billing.store === 'app_store' ? 'your App Store account' : billing.store === 'google_play' ? 'Google Play' : 'Manage subscription'} to keep access.</Body> : null}
-                {billing.pendingPlan ? <Body muted>Changes to {product?.plans.find((plan) => plan.plan === billing.pendingPlan)?.displayName ?? billing.pendingPlan} at your next renewal.</Body> : null}
+                {billing.pendingPlan ? <Body muted>Changes to {product?.plans.find((plan) => plan.plan === billing.pendingPlan)?.displayName ?? product?.coachPlans?.find((plan) => plan.plan === billing.pendingPlan)?.displayName ?? billing.pendingPlan} at your next renewal.</Body> : null}
               </>
             ) : null}
             <KeyValue label="The most APM may do on its own" value={entitlement.maxAutonomyLabel} />
@@ -40,6 +72,42 @@ export default function PlanScreen() {
           </>
         ) : null}
       </Card>
+
+      {coachAccess && coachAccess.tier !== 'none' ? (
+        <Card>
+          <Label tone="accent">Virtual AI Coach</Label>
+          <CardTitle>
+            {coachAccess.tier === 'full_coach'
+              ? (coachAccess.standalone ? 'Virtual AI Coach (Standalone)' : 'All 6 AI coaches active')
+              : 'Cindy Mercer (included with Autopilot)'}
+          </CardTitle>
+          <KeyValue
+            label="Live voice minutes left this month"
+            value={`${Math.floor(Math.max(0, coachAccess.liveVoiceSecondsRemaining) / 60)} min`}
+          />
+          <KeyValue
+            label="Dynamic video recaps left this month"
+            value={`${Math.max(0, coachAccess.dynamicClipsRemaining)} clips`}
+          />
+          <KeyValue
+            label="Voice notes left today"
+            value={`${Math.max(0, coachAccess.voiceNotesRemainingToday)} turns`}
+          />
+          {coachAccess.coachAddon ? (
+            <>
+              <KeyValue
+                label="Coach add-on billing"
+                value={`${coachAccess.coachAddon.period === 'annual' ? 'Annual' : 'Monthly'} · ${coachAccess.coachAddon.store === 'app_store' ? 'App Store' : coachAccess.coachAddon.store === 'google_play' ? 'Google Play' : 'Card'}`}
+              />
+              <KeyValue
+                label={coachAccess.coachAddon.renews ? 'Coach add-on renews' : 'Coach add-on until'}
+                value={formatDate(coachAccess.coachAddon.periodEnd)}
+              />
+            </>
+          ) : null}
+          <Muted>{COACH_AI_DISCLOSURE_LINE}</Muted>
+        </Card>
+      ) : null}
 
       <PlanChoice onProduct={onProduct} />
 

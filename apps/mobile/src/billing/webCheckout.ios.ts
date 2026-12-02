@@ -6,11 +6,15 @@ import type { Distribution } from './distribution';
 
 export type WebCheckout = { kind: 'unavailable' };
 
-export const WEB_PURCHASE_LINKS = { default: undefined, founding: undefined } as const;
+export const WEB_PURCHASE_LINKS = { default: undefined, founding: undefined, coachAddon: undefined } as const;
 
 export function webPurchaseUrl(): undefined { return undefined; }
 
 export function webCheckoutFor(_distribution: Distribution, _founding: boolean): WebCheckout {
+  return { kind: 'unavailable' };
+}
+
+export function coachWebCheckoutFor(_distribution: Distribution): WebCheckout {
   return { kind: 'unavailable' };
 }
 

@@ -1,6 +1,18 @@
 import { z } from 'zod';
+import type { SubscriptionEntitlement } from '@apm/domain';
+import {
+  CINDY_PERSONA_ID,
+  COACH_MEDIA_LIMITS,
+  coachBillingProductFor,
+  isCoachPersonaId,
+  type CoachAccessTier,
+  type CoachPersonaId,
+} from '@apm/policy';
 import type { ApiEnv } from './env';
 import { SERVICE_ROLE_TOKEN, SupabaseRestError, supabaseRest } from './db';
+import { entitlementIsUsable } from './entitlement';
+import { coachDynamicClipCount, coachMediaUsageCount, utcDayStart, utcMonthStart } from './paidCalls';
+import { ensureMonthlyLiveAllowance } from './voice';
 
 /**
  * Phase D billing (docs/33-BILLING-PHASE-D.md). RevenueCat is the receipt verifier for
@@ -301,9 +313,11 @@ const ACCESS_STATUSES = new Set(['active', 'trialing', 'in_grace_period']);
 /**
  * Turns the customer's RevenueCat v2 subscriptions into webhook-shaped events for the SAME
  * database writer the webhook uses (apm_billing_apply_event): one grant (RENEWAL) for the newest
- * subscription that gives access now, plus a CANCELLATION when auto-renew is off. Event ids are
- * derived from the subscription id and its current period, so a repeated reconcile is a replay,
- * and event times are the period start, so a later real webhook event is newer and still lands.
+ * live subscription per entitlement scope (`os_tier` for Group 1, `coach_addon` for Group 2) so
+ * stacked OS + Virtual AI Coach subscribers never lose either subscription on reconcile, plus a
+ * CANCELLATION when auto-renew is off. Event ids are derived from the subscription id and its
+ * current period, so a repeated reconcile is a replay, and event times are the period start, so a
+ * later real webhook event is newer and still lands.
  * A lapsed, expired, unmapped or other-customer subscription yields nothing: reconcile can only
  * ever grant what RevenueCat says is paid for now, and never takes access away (the webhook and
  * the expiry sweep do that).
@@ -316,19 +330,27 @@ export function reconcileEventsFor(userId: string, subscriptions: readonly Reven
     && Boolean(REVENUECAT_V2_PRODUCT_IDS[String(sub.product_id)]) && Boolean(V2_STORE_TO_WEBHOOK[String(sub.store)])
     && (sub.environment === 'production' || sub.environment === 'sandbox'))
     .sort((a, b) => (b.current_period_starts_at ?? 0) - (a.current_period_starts_at ?? 0));
-  const sub = live[0];
-  if (!sub) return [];
-  const startsAt = sub.current_period_starts_at as number;
-  const base = {
-    app_user_id: userId,
-    product_id: REVENUECAT_V2_PRODUCT_IDS[sub.product_id as string]!,
-    store: V2_STORE_TO_WEBHOOK[sub.store as string]!,
-    environment: sub.environment === 'sandbox' ? 'SANDBOX' : 'PRODUCTION',
-    expiration_at_ms: sub.current_period_ends_at as number,
-  };
-  const events: SanitizedBillingEvent[] = [{ ...base, id: `reconcile:${sub.id}:${startsAt}`, type: 'RENEWAL', event_timestamp_ms: startsAt }];
-  if (sub.auto_renewal_status === 'will_not_renew') {
-    events.push({ ...base, id: `reconcile-cancel:${sub.id}:${startsAt}`, type: 'CANCELLATION', cancel_reason: 'UNSUBSCRIBE', event_timestamp_ms: startsAt + 1 });
+  const pickedByScope = new Map<'os_tier' | 'coach_addon', RevenueCatV2Subscription>();
+  for (const sub of live) {
+    const storeProductId = REVENUECAT_V2_PRODUCT_IDS[sub.product_id as string]!;
+    const coachProduct = coachBillingProductFor(storeProductId);
+    const scope: 'os_tier' | 'coach_addon' = coachProduct?.entitlementScope === 'coach_addon' ? 'coach_addon' : 'os_tier';
+    if (!pickedByScope.has(scope)) pickedByScope.set(scope, sub);
+  }
+  const events: SanitizedBillingEvent[] = [];
+  for (const sub of pickedByScope.values()) {
+    const startsAt = sub.current_period_starts_at as number;
+    const base = {
+      app_user_id: userId,
+      product_id: REVENUECAT_V2_PRODUCT_IDS[sub.product_id as string]!,
+      store: V2_STORE_TO_WEBHOOK[sub.store as string]!,
+      environment: sub.environment === 'sandbox' ? 'SANDBOX' : 'PRODUCTION',
+      expiration_at_ms: sub.current_period_ends_at as number,
+    };
+    events.push({ ...base, id: `reconcile:${sub.id}:${startsAt}`, type: 'RENEWAL', event_timestamp_ms: startsAt });
+    if (sub.auto_renewal_status === 'will_not_renew') {
+      events.push({ ...base, id: `reconcile-cancel:${sub.id}:${startsAt}`, type: 'CANCELLATION', cancel_reason: 'UNSUBSCRIBE', event_timestamp_ms: startsAt + 1 });
+    }
   }
   return events;
 }
@@ -531,4 +553,138 @@ export async function attachPrecheckout(env: ApiEnv, user: { id: string; email?:
   } catch {
     return { status: 502, body: { error: 'unavailable' } };
   }
+}
+
+// ---------------------------------------------------------------------------
+// Virtual AI Coach entitlement & quota summary (docs/39 §2.2, §6.3)
+// Computed strictly server-side from subscription_entitlements (Group 1) +
+// coach_addon_entitlements (Group 2) + user_coach_preferences + minute ledger.
+// ---------------------------------------------------------------------------
+
+export interface CoachAddonRow {
+  user_id: string;
+  plan: 'virtual_coach';
+  status: 'active' | 'trialing' | 'past_due' | 'cancelled' | 'expired';
+  provider: 'app_store' | 'google_play' | 'web' | null;
+  billing_period: 'monthly' | 'annual' | null;
+  store_product_id: string | null;
+  current_period_end: string | null;
+  cancel_at_period_end: boolean;
+  billing_issue_at: string | null;
+}
+
+export interface CoachPreferenceRow {
+  user_id: string;
+  persona_id: string;
+  voice_autoplay: boolean;
+}
+
+export interface CoachAccessSummary {
+  tier: CoachAccessTier;
+  standalone: boolean;
+  duplicateWarning: boolean;
+  liveVoiceSecondsRemaining: number;
+  dynamicClipsRemaining: number;
+  voiceNotesRemainingToday: number;
+  activePersonaId: CoachPersonaId | null;
+  voiceAutoplay: boolean;
+  coachAddon: {
+    status: CoachAddonRow['status'];
+    store: CoachAddonRow['provider'];
+    period: CoachAddonRow['billing_period'];
+    periodEnd: string | null;
+    renews: boolean;
+    cancelAtPeriodEnd: boolean;
+    billingIssue: boolean;
+  } | null;
+}
+
+export function coachAddonIsUsable(row: CoachAddonRow | undefined, now: Date = new Date()): boolean {
+  if (!row || (row.status !== 'active' && row.status !== 'trialing')) return false;
+  if (row.current_period_end && Date.parse(row.current_period_end) <= now.getTime()) return false;
+  return true;
+}
+
+export function computeCoachAccessTier(
+  osEntitlement: SubscriptionEntitlement | undefined,
+  coachAddon: CoachAddonRow | undefined,
+  now: Date = new Date(),
+): { tier: CoachAccessTier; standalone: boolean; duplicateWarning: boolean } {
+  const osUsable = entitlementIsUsable(osEntitlement, now);
+  const osBundle = osUsable && osEntitlement?.plan === 'autopilot' && Boolean(osEntitlement.includesVirtualCoach);
+  const osAutopilot = osUsable && osEntitlement?.plan === 'autopilot';
+  const addonActive = coachAddonIsUsable(coachAddon, now);
+
+  const tier: CoachAccessTier = addonActive || osBundle ? 'full_coach' : osAutopilot ? 'cindy_only' : 'none';
+  const standalone = addonActive && !osUsable;
+  const duplicateWarning = addonActive && osBundle;
+  return { tier, standalone, duplicateWarning };
+}
+
+export async function fetchCoachAccessSummary(
+  env: ApiEnv,
+  accessToken: string,
+  userId: string,
+  osEntitlement: SubscriptionEntitlement | undefined,
+  now: Date = new Date(),
+): Promise<CoachAccessSummary> {
+  const filter = `user_id=eq.${encodeURIComponent(userId)}`;
+  const [addonRows, prefRows] = await Promise.all([
+    supabaseRest<CoachAddonRow[]>(
+      env,
+      accessToken,
+      `/rest/v1/coach_addon_entitlements?${filter}&select=user_id,plan,status,provider,billing_period,store_product_id,current_period_end,cancel_at_period_end,billing_issue_at&limit=1`,
+    ).catch(() => []),
+    supabaseRest<CoachPreferenceRow[]>(
+      env,
+      accessToken,
+      `/rest/v1/user_coach_preferences?${filter}&select=user_id,persona_id,voice_autoplay&limit=1`,
+    ).catch(() => []),
+  ]);
+
+  const addon = addonRows[0];
+  const pref = prefRows[0];
+  const { tier, standalone, duplicateWarning } = computeCoachAccessTier(osEntitlement, addon, now);
+
+  const preferredId = pref && isCoachPersonaId(pref.persona_id) ? pref.persona_id : CINDY_PERSONA_ID;
+  const activePersonaId: CoachPersonaId | null =
+    tier === 'none' ? null : tier === 'cindy_only' ? CINDY_PERSONA_ID : preferredId;
+  const voiceAutoplay = pref?.voice_autoplay ?? true;
+
+  let liveVoiceSecondsRemaining = 0;
+  let dynamicClipsRemaining = 0;
+  let voiceNotesRemainingToday = 0;
+
+  if (tier !== 'none' && env.SUPABASE_SECRET_KEY) {
+    const [liveBalance, clipsUsed, voiceUsed] = await Promise.all([
+      ensureMonthlyLiveAllowance(env, userId, tier, now).catch(() => 0),
+      coachDynamicClipCount(env, userId, utcMonthStart(now)).catch(() => COACH_MEDIA_LIMITS.dynamicClipsPerMonth[tier]),
+      coachMediaUsageCount(env, userId, 'voice_note', utcDayStart(now)).catch(() => COACH_MEDIA_LIMITS.voiceNotesPerDay[tier]),
+    ]);
+    liveVoiceSecondsRemaining = Math.max(0, liveBalance);
+    dynamicClipsRemaining = Math.max(0, COACH_MEDIA_LIMITS.dynamicClipsPerMonth[tier] - clipsUsed);
+    voiceNotesRemainingToday = Math.max(0, COACH_MEDIA_LIMITS.voiceNotesPerDay[tier] - voiceUsed);
+  }
+
+  return {
+    tier,
+    standalone,
+    duplicateWarning,
+    liveVoiceSecondsRemaining,
+    dynamicClipsRemaining,
+    voiceNotesRemainingToday,
+    activePersonaId,
+    voiceAutoplay,
+    coachAddon: addon && addon.provider
+      ? {
+          status: addon.status,
+          store: addon.provider,
+          period: addon.billing_period,
+          periodEnd: addon.current_period_end,
+          renews: coachAddonIsUsable(addon, now) && !addon.cancel_at_period_end,
+          cancelAtPeriodEnd: Boolean(addon.cancel_at_period_end),
+          billingIssue: Boolean(addon.billing_issue_at),
+        }
+      : null,
+  };
 }

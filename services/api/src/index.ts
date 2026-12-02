@@ -6,14 +6,14 @@ import { z } from 'zod';
 import { buildDailyPlan, reprintAgenda, weeklyDebrief, carryForwardProblem, continuityView, dayInsight, midDayReplanDecision, scoreAgendaDay, selectForeground } from '@apm/planning';
 import { buildRadarItems } from '@apm/radar';
 import { AREA_KEYS, toAreaKey, type ActionRecord, type AutonomyLevel, type OperatingModeKey, type SubscriptionEntitlement } from '@apm/domain';
-import { autonomyLabels, BILLING_PRODUCTS, capabilitiesForPlan, formatUsdCents, PLAN_PRICES, REVENUECAT_CONFIG, type PaidPlan, forbiddenStandingActions, localMoment, maxAutonomyForPlan, planHasCapability, planPriceLabels, productPlanPolicies, standingActionClasses, STANDING_RULE_MAX_DAYS, validateStandingConstraints, type ActionDomain, type ProductPlan } from '@apm/policy';
+import { autonomyLabels, BILLING_PRODUCTS, capabilitiesForPlan, COACH_AI_DISCLOSURE_LINE, COACH_BILLING_PRODUCTS, COACH_BUNDLE_PRICE, COACH_MEDIA_LIMITS, COACH_PERSONA_IDS, COACH_REVENUECAT_CONFIG, formatUsdCents, PLAN_PRICES, REVENUECAT_CONFIG, VIRTUAL_COACH_ADDON_PRICE, type CoachPersonaId, type PaidPlan, forbiddenStandingActions, localMoment, maxAutonomyForPlan, planHasCapability, planPriceLabels, productPlanPolicies, standingActionClasses, STANDING_RULE_MAX_DAYS, validateStandingConstraints, type ActionDomain, type ProductPlan } from '@apm/policy';
 import { authenticateRequest, devBypassMisconfigured, verifyAccessToken } from './auth';
 import { claimIntakeInstall, deleteAuthUser, finishIntakeInstall, getIntakeDraft, hasServiceCredential, mergeAnonymousDraft, saveIntakeDraft } from './intakeRepository';
 import { synthesizeIntake } from './intakeSynthesis';
 import { AGE_GATE_OPEN_ROUTES, AGE_REQUIRED_BODY, AgeConfirmationRequired, ageConfirmed, carryConsents, CONSUMER_HEALTH_POLICY_VERSION, getConsentState, HEALTH_REQUIRED_BODY, healthConsentActive, recordConsent, withoutHealthData } from './consent';
 import type { ApiEnv } from './env';
 import { restErrorMessage, serviceRpc, SERVICE_ROLE_TOKEN, SupabaseRestError, supabaseRest } from './db';
-import { claimPrecheckout, attachPrecheckout, billingOfferingFor, foundingPlaces, foundingPlacesFrom, handleRevenueCatWebhook, reconcileBillingFor, webCustomerPortalFor } from './billing';
+import { claimPrecheckout, attachPrecheckout, billingOfferingFor, fetchCoachAccessSummary, foundingPlaces, foundingPlacesFrom, handleRevenueCatWebhook, reconcileBillingFor, webCustomerPortalFor, type CoachAccessSummary } from './billing';
 import {
   completeNextAction,
   getLifeGraph,
@@ -26,6 +26,7 @@ import {
   getAuditEvents,
   getHouseholdInterest,
   getLifeOsExportState,
+  listMediaProviderPolicies,
   listModelRoutes,
   recordAnalyticsEvent,
   registerPushSubscription,
@@ -49,11 +50,14 @@ import { completeConnectorFlow, connectorCallback, connectorConfigStop, connecto
 import { clearDeviceCalendar, syncCloudCalendar, syncDeviceCalendar } from './connectors/calendar';
 import { syncEmailSignals } from './connectors/email';
 import { closeCoachingSession, coach } from './coaching';
+import { createDynamicClip, getDynamicClipForUser, handleAvatarWebhook, serializeDynamicClip } from './avatar';
+import { endLiveVoiceSession, startLiveVoiceSession, synthesizeVoiceNote } from './voice';
 import { reviewLogin } from './reviewLogin';
-import { limiterAllows, PaidCallRefused, paidRefusal, paidRouteAllowed } from './paidCalls';
+import { CoachMediaRefused, coachMediaRefusalResponse, limiterAllows, PaidCallRefused, paidRefusal, paidRouteAllowed } from './paidCalls';
 import { LAUNCH_UPDATES_ORIGINS, launchUpdatesSignup } from './launchUpdates';
 import { COACH_CHOICES } from './coach/machine';
 import { applyModeToPlan, modeView, reconcileModeState, transitionMode, type ModeEvent, type ModeRequest, type ModeState } from './coach/modes';
+import { personaRosterPayload, resolvePersonaForUser } from './coach/personas';
 import { ACTIVE_TRACK_KEYS } from './coach/tracks';
 import { getModeState, saveModeState } from './modeRepository';
 import { actionErrorResponse, authorizeAction, approveAndMaybeExecuteAction, prepareAction } from './actionEngine';
@@ -218,7 +222,7 @@ function hasLifeOsAccess(entitlement: SubscriptionEntitlement | undefined): bool
   );
 }
 
-function planResponse(entitlement: SubscriptionEntitlement | undefined, userId: string) {
+function planResponse(entitlement: SubscriptionEntitlement | undefined, userId: string, coachAccess?: CoachAccessSummary) {
   // No entitlement row means no plan: never an implicit active beta.
   const raw: SubscriptionEntitlement = entitlement ?? { userId, plan: 'beta', status: 'expired' };
   const resolved: SubscriptionEntitlement = raw.plan === 'household' ? { ...raw, plan: 'autopilot' } : raw;
@@ -230,12 +234,40 @@ function planResponse(entitlement: SubscriptionEntitlement | undefined, userId: 
       ...resolved,
       // Never bought anything: say so, never "Executive Roundtable Beta · ended" (owner review 14 Nov 2026).
       hasPlan: Boolean(entitlement),
-      displayName: entitlement ? policy.displayName : 'No plan yet',
+      displayName: entitlement
+        ? (resolved.plan === 'autopilot' && resolved.includesVirtualCoach ? COACH_BUNDLE_PRICE.displayName : policy.displayName)
+        : 'No plan yet',
       promise: policy.promise,
       capabilities: usable ? capabilitiesForPlan(resolved.plan) : [],
       maxAutonomyLevel,
       maxAutonomyLabel: autonomyLabels[maxAutonomyLevel],
     },
+    ...(coachAccess ? { coachAccess } : {}),
+    coachPlans: [
+      {
+        plan: COACH_BUNDLE_PRICE.plan,
+        displayName: COACH_BUNDLE_PRICE.displayName,
+        tagline: COACH_BUNDLE_PRICE.tagline,
+        subscriptionGroup: COACH_BUNDLE_PRICE.subscriptionGroup,
+        monthlyUsdCents: COACH_BUNDLE_PRICE.monthlyUsdCents,
+        annualUsdCents: COACH_BUNDLE_PRICE.annualUsdCents,
+        monthlyPriceLabel: `${formatUsdCents(COACH_BUNDLE_PRICE.monthlyUsdCents)}/month`,
+        annualPriceLabel: `${formatUsdCents(COACH_BUNDLE_PRICE.annualUsdCents)}/year`,
+        packages: COACH_REVENUECAT_CONFIG.bundlePackages,
+      },
+      {
+        plan: VIRTUAL_COACH_ADDON_PRICE.plan,
+        displayName: VIRTUAL_COACH_ADDON_PRICE.displayName,
+        tagline: VIRTUAL_COACH_ADDON_PRICE.tagline,
+        subscriptionGroup: VIRTUAL_COACH_ADDON_PRICE.subscriptionGroup,
+        monthlyUsdCents: VIRTUAL_COACH_ADDON_PRICE.monthlyUsdCents,
+        annualUsdCents: VIRTUAL_COACH_ADDON_PRICE.annualUsdCents,
+        monthlyPriceLabel: `${formatUsdCents(VIRTUAL_COACH_ADDON_PRICE.monthlyUsdCents)}/month`,
+        annualPriceLabel: `${formatUsdCents(VIRTUAL_COACH_ADDON_PRICE.annualUsdCents)}/year`,
+        offeringId: COACH_REVENUECAT_CONFIG.coachOffering,
+        packages: COACH_REVENUECAT_CONFIG.coachPackages,
+      },
+    ],
     // Store or web (card) subscription state, as the verified RevenueCat webhook last wrote it (docs/33).
     billing: resolved.provider === 'app_store' || resolved.provider === 'google_play' || resolved.provider === 'web'
       ? {
@@ -682,13 +714,21 @@ app.get('/v1/me/today', async (c) => {
 app.get('/v1/product/plan', async (c) => {
   const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
   const { graph } = await buildUserState(c.env, user.accessToken, user.id);
-  return c.json(planResponse(graph.entitlement, user.id));
+  const coachAccess = await fetchCoachAccessSummary(c.env, user.accessToken, user.id, graph.entitlement);
+  return c.json(planResponse(graph.entitlement, user.id, coachAccess));
 });
 
 // RevenueCat webhook (docs/33). No user session: the shared Authorization secret is the
 // credential, checked in constant time before anything is parsed.
 app.post(REVENUECAT_CONFIG.webhookPath, async (c) => {
   const result = await handleRevenueCatWebhook(c.env, c.req.raw);
+  return c.json(result.body, result.status);
+});
+
+// D-ID / HeyGen dynamic talking-photo completion webhook (docs/39 §6.3).
+// No user session: verified in constant time against AVATAR_WEBHOOK_SECRET.
+app.post('/v1/webhooks/avatar', async (c) => {
+  const result = await handleAvatarWebhook(c.env, c.req.raw);
   return c.json(result.body, result.status);
 });
 
@@ -704,8 +744,10 @@ app.get('/v1/billing/offering', async (c) => {
     ...offering,
     spotsLeft,
     offeringId: offering.offering === 'founding' ? REVENUECAT_CONFIG.foundingOffering : REVENUECAT_CONFIG.defaultOffering,
+    coachOfferingId: COACH_REVENUECAT_CONFIG.coachOffering,
     appUserId: user.id,
     products: BILLING_PRODUCTS.filter((item) => offering.offering === 'founding' || item.offer === 'standard').map(({ productId, store, plan, period, offer }) => ({ productId, store, plan, period, offer })),
+    coachProducts: COACH_BILLING_PRODUCTS.map(({ productId, store, plan, period, offer, entitlementScope }) => ({ productId, store, plan, period, offer, entitlementScope })),
   });
 });
 
@@ -1418,6 +1460,89 @@ app.post('/v1/next-actions/:id/complete', async (c) => {
   return c.json({ ...result, ...(await buildUserState(c.env, user.accessToken, user.id)) });
 });
 
+app.get('/v1/apm/coach/personas', async (c) => {
+  const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
+  const { graph } = await buildUserState(c.env, user.accessToken, user.id);
+  const coachAccess = await fetchCoachAccessSummary(c.env, user.accessToken, user.id, graph.entitlement);
+  return c.json({
+    tier: coachAccess.tier,
+    standalone: coachAccess.standalone,
+    duplicateWarning: coachAccess.duplicateWarning,
+    activePersonaId: coachAccess.activePersonaId,
+    voiceAutoplay: coachAccess.voiceAutoplay,
+    aiDisclosureLine: COACH_AI_DISCLOSURE_LINE,
+    quotas: {
+      liveVoiceSecondsRemaining: coachAccess.liveVoiceSecondsRemaining,
+      dynamicClipsRemaining: coachAccess.dynamicClipsRemaining,
+      voiceNotesRemainingToday: coachAccess.voiceNotesRemainingToday,
+      limits: coachAccess.tier === 'none'
+        ? null
+        : {
+            voiceNotesPerDay: COACH_MEDIA_LIMITS.voiceNotesPerDay[coachAccess.tier],
+            voiceNoteMaxChars: COACH_MEDIA_LIMITS.voiceNoteMaxChars,
+            dynamicClipsPerMonth: COACH_MEDIA_LIMITS.dynamicClipsPerMonth[coachAccess.tier],
+            liveVoiceMinutesPerMonth: COACH_MEDIA_LIMITS.liveVoiceMinutesPerMonth[coachAccess.tier],
+            liveVoiceMaxCallSeconds: COACH_MEDIA_LIMITS.liveVoiceMaxCallSeconds[coachAccess.tier],
+          },
+    },
+    personas: personaRosterPayload(c.env, coachAccess.tier),
+  });
+});
+
+app.put('/v1/apm/coach/persona', async (c) => {
+  const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
+  const parsed = z.object({
+    personaId: z.enum(COACH_PERSONA_IDS as [CoachPersonaId, ...CoachPersonaId[]]),
+    voiceAutoplay: z.boolean().optional(),
+  }).strict().safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: 'invalid_request' }, 400);
+
+  const { graph } = await buildUserState(c.env, user.accessToken, user.id);
+  const coachAccess = await fetchCoachAccessSummary(c.env, user.accessToken, user.id, graph.entitlement);
+  const resolved = resolvePersonaForUser(coachAccess.tier, parsed.data.personaId, coachAccess.activePersonaId);
+  if (!resolved.ok) {
+    return c.json({
+      error: resolved.error,
+      message: resolved.error === 'coach_persona_not_entitled'
+        ? 'Unlock all 6 coaches with Virtual AI Coach or the Autopilot + Virtual AI Coach bundle.'
+        : 'Choosing an AI coaching persona requires Autopilot or Virtual AI Coach.',
+    }, 403);
+  }
+
+  try {
+    const saved = await supabaseRest<{ personaId: CoachPersonaId; voiceAutoplay: boolean; updatedAt: string }>(
+      c.env,
+      user.accessToken,
+      '/rest/v1/rpc/apm_set_coach_preference',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          p_persona_id: resolved.persona.id,
+          p_voice_autoplay: parsed.data.voiceAutoplay ?? null,
+        }),
+      },
+    );
+    // Close any open coaching session cleanly when switching personas so conversation state stays coherent.
+    if (coachAccess.activePersonaId && coachAccess.activePersonaId !== resolved.persona.id) {
+      const nowIso = new Date().toISOString();
+      await supabaseRest(
+        c.env,
+        user.accessToken,
+        `/rest/v1/coaching_sessions?user_id=eq.${encodeURIComponent(user.id)}&status=eq.open`,
+        { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ status: 'closed', phase: 'closed', closed_at: nowIso, updated_at: nowIso }) },
+      ).catch(() => undefined);
+    }
+    return c.json({ ...saved, aiDisclosureLine: COACH_AI_DISCLOSURE_LINE });
+  } catch (error) {
+    const message = restErrorMessage(error) ?? '';
+    if (/coach_access_required|coach_persona_not_entitled/.test(message)) {
+      return c.json({ error: message, message: 'That coach is not included on your current plan.' }, 403);
+    }
+    if (/coach_invalid_persona/.test(message)) return c.json({ error: 'invalid_request' }, 400);
+    throw error;
+  }
+});
+
 app.post('/v1/apm/coach', async (c) => {
   const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
   if (!(await paidRouteAllowed(c.env, user.id))) return c.json(PAID_RATE_LIMITED, 429);
@@ -1425,13 +1550,38 @@ app.post('/v1/apm/coach', async (c) => {
     message: z.string().trim().max(8000).optional(),
     choice: z.enum(COACH_CHOICES as [string, ...string[]]).optional(),
     sessionId: z.string().uuid().optional(),
+    personaId: z.enum(COACH_PERSONA_IDS as [CoachPersonaId, ...CoachPersonaId[]]).optional(),
+    voiceNote: z.boolean().optional(),
   }).safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: 'invalid_request' }, 400);
   const state = await buildUserState(c.env, user.accessToken, user.id);
+  const coachAccess = await fetchCoachAccessSummary(c.env, user.accessToken, user.id, state.graph.entitlement);
+
+  let effectivePersonaId: CoachPersonaId | undefined;
+  if (parsed.data.personaId) {
+    const resolved = resolvePersonaForUser(coachAccess.tier, parsed.data.personaId, coachAccess.activePersonaId);
+    if (!resolved.ok) {
+      return c.json({
+        error: resolved.error,
+        message: resolved.error === 'coach_persona_not_entitled'
+          ? 'That coach is available on Virtual AI Coach or the Autopilot + Virtual AI Coach bundle.'
+          : 'AI coaching personas require Autopilot or Virtual AI Coach.',
+      }, 403);
+    }
+    effectivePersonaId = resolved.persona.id;
+  } else if (coachAccess.tier !== 'none' && coachAccess.activePersonaId) {
+    effectivePersonaId = coachAccess.activePersonaId;
+  }
+
+  if (parsed.data.voiceNote && coachAccess.tier === 'none') {
+    return c.json({ error: 'coach_access_required', message: 'Voice coaching requires Autopilot or Virtual AI Coach.' }, 403);
+  }
+
   const modeState: ModeState = state.mode;
   const { reply, turn } = await coach({
     env: c.env, accessToken: user.accessToken, userId: user.id, graph: state.graph, plan: state.plan, modeState,
     message: parsed.data.message, choice: parsed.data.choice as never, sessionId: parsed.data.sessionId,
+    personaId: effectivePersonaId,
   });
   let today: Awaited<ReturnType<typeof buildUserState>> | undefined;
   if (turn.modeRequest) {
@@ -1441,7 +1591,212 @@ app.post('/v1/apm/coach', async (c) => {
     if (changed.ok) today = await stateWithPlanProposals(c.env, user.accessToken, user.id);
   }
   await recordAnalyticsEvent(c.env, user.accessToken, user.id, 'coaching_turn', { mode: reply.mode, phase: reply.phase, engine: reply.engine, step: reply.step });
-  return c.json({ ...reply, modeState: today?.mode ?? state.mode, ...(today ? { today } : {}) });
+  const voiceNoteUrl = parsed.data.voiceNote && reply.step !== 'safety_stop' && reply.turnId && effectivePersonaId
+    ? `/v1/apm/coach/turns/${reply.turnId}/audio?personaId=${encodeURIComponent(effectivePersonaId)}`
+    : null;
+  return c.json({
+    ...reply,
+    ...(parsed.data.voiceNote !== undefined ? { voiceNoteUrl } : {}),
+    ...(effectivePersonaId ? { aiDisclosureLine: COACH_AI_DISCLOSURE_LINE } : {}),
+    modeState: today?.mode ?? state.mode,
+    ...(today ? { today } : {}),
+  });
+});
+
+app.get('/v1/apm/coach/turns/:turnId/audio', async (c) => {
+  const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
+  const turnId = c.req.param('turnId');
+  if (!z.string().uuid().safeParse(turnId).success) return c.json({ error: 'invalid_request' }, 400);
+
+  const { graph } = await buildUserState(c.env, user.accessToken, user.id);
+  const coachAccess = await fetchCoachAccessSummary(c.env, user.accessToken, user.id, graph.entitlement);
+  if (coachAccess.tier === 'none') {
+    return c.json({ error: 'coach_access_required', message: 'Voice notes require Autopilot or Virtual AI Coach.' }, 403);
+  }
+
+  const turns = await supabaseRest<Array<{ id: string; role: string; content: string }>>(
+    c.env,
+    user.accessToken,
+    `/rest/v1/coaching_turns?id=eq.${encodeURIComponent(turnId)}&user_id=eq.${encodeURIComponent(user.id)}&role=eq.assistant&select=id,role,content&limit=1`,
+  );
+  const turn = turns[0];
+  if (!turn) return c.json({ error: 'not_found' }, 404);
+
+  try {
+    const result = await synthesizeVoiceNote({
+      env: c.env,
+      userId: user.id,
+      accessTier: coachAccess.tier,
+      requestedPersonaId: c.req.query('personaId') ?? null,
+      preferredPersonaId: coachAccess.activePersonaId,
+      text: turn.content,
+      turnId: turn.id,
+    });
+    if (!result.ok) return c.json({ error: result.error, message: result.message }, result.status);
+    return new Response(result.audio, {
+      status: 200,
+      headers: {
+        'content-type': result.contentType,
+        'cache-control': 'private, max-age=86400',
+        'x-apm-coach-persona': result.personaId,
+        'x-apm-voice-chars': String(result.spokenChars),
+        'x-apm-voice-truncated': result.truncated ? 'true' : 'false',
+      },
+    });
+  } catch (error) {
+    if (error instanceof CoachMediaRefused) {
+      const mapped = coachMediaRefusalResponse(error.reason);
+      return c.json(mapped.body, mapped.status);
+    }
+    throw error;
+  }
+});
+
+app.post('/v1/apm/coach/clips', async (c) => {
+  const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
+  const parsed = z.object({
+    kind: z.enum(['weekly_debrief', 'milestone']),
+    personaId: z.enum(COACH_PERSONA_IDS as [CoachPersonaId, ...CoachPersonaId[]]).optional(),
+    scriptText: z.string().trim().max(1200).optional(),
+    summaryText: z.string().trim().max(1200).optional(),
+    nextAdjustment: z.string().trim().max(400).optional(),
+  }).strict().safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: 'invalid_request' }, 400);
+
+  const { graph } = await buildUserState(c.env, user.accessToken, user.id);
+  const coachAccess = await fetchCoachAccessSummary(c.env, user.accessToken, user.id, graph.entitlement);
+  try {
+    const created = await createDynamicClip({
+      env: c.env,
+      userId: user.id,
+      accessTier: coachAccess.tier,
+      requestedPersonaId: parsed.data.personaId,
+      preferredPersonaId: coachAccess.activePersonaId,
+      kind: parsed.data.kind,
+      scriptText: parsed.data.scriptText,
+      summaryText: parsed.data.summaryText,
+      nextAdjustment: parsed.data.nextAdjustment,
+      requestUrl: c.req.url,
+    });
+    if (!created.ok) return c.json({ error: created.error, message: created.message }, created.status);
+    return c.json({
+      clipId: created.clipId,
+      status: created.status,
+      provider: created.provider,
+      personaId: created.personaId,
+      expiresAt: created.expiresAt,
+      aiDisclosureLine: created.aiDisclosureLine,
+    }, 202);
+  } catch (error) {
+    if (error instanceof CoachMediaRefused) {
+      const mapped = coachMediaRefusalResponse(error.reason);
+      return c.json(mapped.body, mapped.status);
+    }
+    throw error;
+  }
+});
+
+app.get('/v1/apm/coach/clips/:id', async (c) => {
+  const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
+  const clipId = c.req.param('id');
+  if (!z.string().uuid().safeParse(clipId).success) return c.json({ error: 'invalid_request' }, 400);
+  const row = await getDynamicClipForUser({ env: c.env, accessToken: user.accessToken, userId: user.id, clipId });
+  if (!row) return c.json({ error: 'not_found' }, 404);
+  return c.json(serializeDynamicClip(row));
+});
+
+app.get('/v1/apm/coach/clips/:id/media', async (c) => {
+  const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
+  const clipId = c.req.param('id');
+  if (!z.string().uuid().safeParse(clipId).success) return c.json({ error: 'invalid_request' }, 400);
+  const row = await getDynamicClipForUser({ env: c.env, accessToken: user.accessToken, userId: user.id, clipId });
+  if (!row) return c.json({ error: 'not_found' }, 404);
+  if (row.status !== 'ready' || !row.r2_key || !row.r2_key.startsWith(`clips/${user.id}/`)) {
+    return c.json({ error: 'clip_not_ready', status: row.status }, 409);
+  }
+  if (Date.parse(row.expires_at) <= Date.now()) {
+    return c.json({ error: 'clip_expired' }, 410);
+  }
+  if (!c.env.COACH_MEDIA_BUCKET) {
+    return c.json({ error: 'media_storage_unavailable' }, 503);
+  }
+  const object = await c.env.COACH_MEDIA_BUCKET.get(row.r2_key);
+  if (!object || !object.body) return c.json({ error: 'not_found' }, 404);
+  return new Response(object.body, {
+    status: 200,
+    headers: {
+      'content-type': object.httpMetadata?.contentType ?? 'video/mp4',
+      'cache-control': 'private, max-age=3600',
+    },
+  });
+});
+
+app.post('/v1/apm/coach/live/start', async (c) => {
+  const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
+  const parsed = z.object({
+    personaId: z.enum(COACH_PERSONA_IDS as [CoachPersonaId, ...CoachPersonaId[]]).optional(),
+  }).strict().safeParse((await c.req.json().catch(() => ({}))) ?? {});
+  if (!parsed.success) return c.json({ error: 'invalid_request' }, 400);
+
+  const state = await buildUserState(c.env, user.accessToken, user.id);
+  const coachAccess = await fetchCoachAccessSummary(c.env, user.accessToken, user.id, state.graph.entitlement);
+  try {
+    const started = await startLiveVoiceSession({
+      env: c.env,
+      userId: user.id,
+      accessTier: coachAccess.tier,
+      requestedPersonaId: parsed.data.personaId,
+      preferredPersonaId: coachAccess.activePersonaId,
+      mode: state.mode.mode,
+      graph: state.graph,
+    });
+    if (!started.ok) {
+      return c.json({
+        error: started.error,
+        message: started.message,
+        ...(started.remainingSeconds !== undefined ? { remainingSeconds: started.remainingSeconds } : {}),
+      }, started.status);
+    }
+    return c.json({
+      callId: started.callId,
+      signedUrl: started.signedUrl,
+      personaId: started.personaId,
+      maxDurationSeconds: started.maxDurationSeconds,
+      balanceAfterReserveSeconds: started.balanceAfterReserveSeconds,
+      aiDisclosureLine: started.aiDisclosureLine,
+      systemPrompt: started.systemPrompt,
+    });
+  } catch (error) {
+    if (error instanceof CoachMediaRefused) {
+      const mapped = coachMediaRefusalResponse(error.reason);
+      return c.json(mapped.body, mapped.status);
+    }
+    throw error;
+  }
+});
+
+app.post('/v1/apm/coach/live/:callId/end', async (c) => {
+  const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
+  const callId = c.req.param('callId');
+  if (!z.string().uuid().safeParse(callId).success) return c.json({ error: 'invalid_request' }, 400);
+  const parsed = z.object({
+    actualSeconds: z.number().int().min(0).max(900),
+    safetyTriggered: z.boolean().optional(),
+  }).strict().safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: 'invalid_request' }, 400);
+  try {
+    const settled = await endLiveVoiceSession({
+      env: c.env,
+      userId: user.id,
+      callId,
+      actualSeconds: parsed.data.actualSeconds,
+      safetyTriggered: parsed.data.safetyTriggered,
+    });
+    return c.json(settled);
+  } catch (error) {
+    if (/coach_call_not_found/.test(restErrorMessage(error) ?? '')) return c.json({ error: 'not_found' }, 404);
+    throw error;
+  }
 });
 // "Report this" on a coach reply (App Review; migration 0066): stored with an audit row.
 app.post('/v1/apm/coach/report', async (c) => {
@@ -1987,6 +2342,10 @@ app.put('/v1/notifications/preferences', async (c) => {
 app.get('/v1/trust/model-routes', async (c) => {
   const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
   return c.json({ routes: await listModelRoutes(c.env, user.accessToken) });
+});
+app.get('/v1/trust/media-providers', async (c) => {
+  const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
+  return c.json({ providers: await listMediaProviderPolicies(c.env, user.accessToken) });
 });
 app.get('/v1/trust/activity', async (c) => {
   const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);

@@ -107,6 +107,7 @@ interface EntitlementRow {
   user_id: string; plan: SubscriptionEntitlement['plan']; status: SubscriptionEntitlement['status']; provider: string | null; current_period_end: string | null;
   billing_period?: 'monthly' | 'annual' | null; store_product_id?: string | null; offer?: 'standard' | 'founding' | null;
   cancel_at_period_end?: boolean | null; billing_issue_at?: string | null; pending_plan?: SubscriptionEntitlement['pendingPlan'] | null;
+  includes_virtual_coach?: boolean | null;
 }
 interface ProductInterestRow { interest: 'household'; status: 'interested' | 'withdrawn'; source: string; created_at: string; updated_at: string; }
 interface HouseholdRow { id: string; created_by: string; name: string; created_at: string; }
@@ -145,6 +146,7 @@ export function entitlementFromRow(userId: string, row: EntitlementRow): Subscri
     userId, plan: row.plan, status: row.status, provider: row.provider ?? undefined, currentPeriodEnd: row.current_period_end ?? undefined,
     billingPeriod: row.billing_period ?? undefined, storeProductId: row.store_product_id ?? undefined, offer: row.offer ?? undefined,
     cancelAtPeriodEnd: row.cancel_at_period_end ?? undefined, billingIssueAt: row.billing_issue_at ?? undefined, pendingPlan: row.pending_plan ?? undefined,
+    ...(row.includes_virtual_coach ? { includesVirtualCoach: true } : {}),
   };
 }
 
@@ -170,7 +172,7 @@ export async function getPlatformState(env: ApiEnv, accessToken: string, userId:
     supabaseRest<PermissionRow[]>(env, accessToken, `/rest/v1/permissions?${filter}&select=*&order=domain.asc,action_type.asc`),
     supabaseRest<ActionRow[]>(env, accessToken, `/rest/v1/actions?${filter}&select=*&order=created_at.desc&limit=250`),
     supabaseRest<DayRow[]>(env, accessToken, `/rest/v1/day_records?${filter}&select=*&order=day.desc&limit=30`),
-    supabaseRest<EntitlementRow[]>(env, accessToken, `/rest/v1/subscription_entitlements?${filter}&select=user_id,plan,status,provider,current_period_end,billing_period,store_product_id,offer,cancel_at_period_end,billing_issue_at,pending_plan&limit=1`),
+    supabaseRest<EntitlementRow[]>(env, accessToken, `/rest/v1/subscription_entitlements?${filter}&select=user_id,plan,status,provider,current_period_end,billing_period,store_product_id,offer,cancel_at_period_end,billing_issue_at,pending_plan,includes_virtual_coach&limit=1`),
     supabaseRest<GoalPlanRow[]>(env, accessToken, `/rest/v1/goal_plans?${filter}&status=neq.superseded&select=*&order=created_at.asc`),
     supabaseRest<CompletionRow[]>(env, accessToken, `/rest/v1/plan_action_completions?${filter}&day=gte.${qs(completionsSince)}&select=*&order=day.asc,created_at.asc`),
     supabaseRest<DiaryRow[]>(env, accessToken, `/rest/v1/diary_entries?${filter}&select=*&order=created_at.desc&limit=60`),
@@ -328,6 +330,14 @@ export async function getAuditEvents(env: ApiEnv, accessToken: string, userId: s
 
 export async function listModelRoutes(env: ApiEnv, accessToken: string) {
   return supabaseRest<Array<{ route_id: string; model_id: string; provider_id: string; status: string; cost_class: string; capabilities: string[]; data_classes_allowed: string[]; training_allowed: boolean; retention: string; policy_notes: string | null; last_policy_reviewed_at: string; last_eval_run_at: string | null }>>(env, accessToken, '/rest/v1/model_routes?select=route_id,model_id,provider_id,status,cost_class,capabilities,data_classes_allowed,training_allowed,retention,policy_notes,last_policy_reviewed_at,last_eval_run_at&order=cost_class.asc,route_id.asc');
+}
+
+export async function listMediaProviderPolicies(env: ApiEnv, accessToken: string) {
+  return supabaseRest<Array<{ provider_id: string; display_name: string; purposes: string[]; data_classes_allowed: string[]; training_allowed: boolean; retention: string; policy_notes: string; last_policy_reviewed_at: string }>>(
+    env,
+    accessToken,
+    '/rest/v1/media_provider_policies?select=provider_id,display_name,purposes,data_classes_allowed,training_allowed,retention,policy_notes,last_policy_reviewed_at&order=provider_id.asc',
+  ).catch(() => []);
 }
 
 export async function closeDay(env: ApiEnv, accessToken: string, verdict: 'full_day' | 'mvd' | 'miss', note?: string) {

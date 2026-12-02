@@ -2,6 +2,7 @@ import type { ApiEnv } from './env';
 import { requireSupabaseConfig } from './env';
 import { serviceRpc } from './db';
 import { decryptConnectorCredential } from './crypto';
+import { deleteUserClipsFromR2 } from './avatar';
 
 /**
  * The privileged erasure processor (right to deletion). Runs on the Cron Trigger with
@@ -59,7 +60,8 @@ export async function runDataRightsErasures(env: ApiEnv): Promise<{ status: 'ok'
     try {
       const connectors: Record<string, string> = {};
       for (const connection of job.connections) connectors[connection.id] = await revokeConnector(env, connection);
-      await serviceRpc(env, 'apm_service_data_rights_purge', { p_job_id: job.jobId, p_steps: { connectors, purgedAt: new Date().toISOString() } });
+      const r2ClipsDeleted = await deleteUserClipsFromR2(env, job.userId);
+      await serviceRpc(env, 'apm_service_data_rights_purge', { p_job_id: job.jobId, p_steps: { connectors, r2ClipsDeleted, purgedAt: new Date().toISOString() } });
       await deleteAuthUser(env, job.userId);
       await serviceRpc(env, 'apm_service_data_rights_finish', { p_job_id: job.jobId, p_steps: { identityDeletedAt: new Date().toISOString() } });
       erased += 1;

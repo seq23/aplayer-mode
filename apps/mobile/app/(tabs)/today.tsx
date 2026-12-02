@@ -55,7 +55,7 @@ import { BedRoutineToday, CoachingModeChips, PillarRollUpLine, PracticesToday, Q
 import { useSession } from '../../src/state/session';
 import { useConsent } from '../../src/state/consent';
 import { sourceAccountLabel } from '../../src/integrations/accounts';
-import { hasDailyLoopAccess, noPlanCopy } from '../../src/billing/access';
+import { hasDailyLoopAccess, isStandaloneCoachUser, noPlanCopy, standaloneOsOptInCopy } from '../../src/billing/access';
 import { appDistribution, billingAvailability } from '../../src/billing/purchases';
 import { webCheckoutAllowed } from '../../src/billing/distribution';
 import { plainError } from '../../src/api/errors';
@@ -69,7 +69,7 @@ function timeLabel(value?: string) {
 }
 
 export default function TodayScreen() {
-  const { graph, todayPlan, modeState, todayLoop, completeNextAction, isDurable, syncStatus, refresh, perform } = useLifeGraph();
+  const { graph, todayPlan, modeState, todayLoop, coachAccess, completeNextAction, isDurable, syncStatus, refresh, perform } = useLifeGraph();
   const { accessToken } = useSession();
   const [busy, setBusy] = useState(false);
   const [busyActionId, setBusyActionId] = useState<string>();
@@ -135,6 +135,8 @@ export default function TodayScreen() {
   }, token)));
   // No plan yet (or a lapsed one): Today offers the plan, never a check-in the server refuses (docs/35 E5).
   const loopOpen = hasDailyLoopAccess(graph.entitlement);
+  const standaloneCoach = !graph.personalOS && isStandaloneCoachUser({ entitlement: graph.entitlement, coachAccess });
+  const standaloneCopy = standaloneOsOptInCopy('today');
   // Web app and sideload APK pay by card here: never told to use a store app.
   const planCopy = noPlanCopy(PREVIEW || billingAvailability().available || webCheckoutAllowed(appDistribution()));
 
@@ -276,7 +278,15 @@ export default function TodayScreen() {
 
       {recovery ? <Card tone="warning"><Label>Minimum Viable Day</Label><CardTitle>One useful thing. No catch-up debt.</CardTitle><Body muted>Continuity beats intensity today. Completing the smallest critical move is enough.</Body></Card> : null}
 
-      {!graph.personalOS && syncStatus === 'ready' ? (
+      {standaloneCoach && syncStatus === 'ready' ? (
+        <Card tone="feature">
+          <Label tone="accent">Virtual AI Coach</Label>
+          <Heading>{standaloneCopy.title}</Heading>
+          <Body muted>{standaloneCopy.body}</Body>
+          <Button label={standaloneCopy.primaryAction} large icon="message-circle" onPress={() => router.navigate('/(tabs)/apm')} />
+          <Button label={standaloneCopy.secondaryAction} variant="secondary" onPress={() => router.push('/settings/plan')} />
+        </Card>
+      ) : !graph.personalOS && syncStatus === 'ready' ? (
         <Card tone="feature">
           <Label tone="accent">Start here</Label>
           <Heading>{TODAY_COPY.noOsTitle}</Heading>

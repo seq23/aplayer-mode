@@ -22,6 +22,7 @@ import {
 } from '../../src/components/ui';
 import { createGoal, setForegroundGoal, type CreatedGoalState } from '../../src/api/apmApi';
 import { useLifeGraph } from '../../src/state/lifeGraph';
+import { isStandaloneCoachUser, standaloneOsOptInCopy } from '../../src/billing/access';
 import { plainError } from '../../src/api/errors';
 import { GATE_WORDS, GOAL_HEALTH_WORDS, GOAL_STATUS_WORDS, TARGET_HORIZONS, shortDate, targetDateFor } from '../../src/content/words';
 
@@ -61,7 +62,9 @@ function PlanView({ stored, today }: { stored: StoredGoalPlan<GoalPlan>; today: 
 }
 
 export default function GoalsScreen() {
-  const { graph, todayLoop, perform } = useLifeGraph();
+  const { graph, todayLoop, coachAccess, perform } = useLifeGraph();
+  const standaloneCoach = !graph.personalOS && isStandaloneCoachUser({ entitlement: graph.entitlement, coachAccess });
+  const standaloneCopy = standaloneOsOptInCopy('goals');
   const [title, setTitle] = useState('');
   const [pillar, setPillar] = useState<AreaKey>();
   const [horizon, setHorizon] = useState<string>('none');
@@ -125,6 +128,14 @@ export default function GoalsScreen() {
             );
           })}
         </View>
+      ) : standaloneCoach ? (
+        <Card tone="accent">
+          <Label tone="accent">Virtual AI Coach</Label>
+          <CardTitle>{standaloneCopy.title}</CardTitle>
+          <Body muted>{standaloneCopy.body}</Body>
+          <Button label={standaloneCopy.primaryAction} onPress={() => router.navigate('/(tabs)/apm')} />
+          <Button label={standaloneCopy.secondaryAction} variant="secondary" onPress={() => router.push('/settings/plan')} />
+        </Card>
       ) : (
         <EmptyState icon="target" title="No goal yet." body="Answer a few quick questions and APM turns your goal into a 90-day plan with one small step a day." actionLabel="Set up my plan" onAction={() => router.push('/intake')} />
       )}

@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AppState, View } from 'react-native';
 import type { PurchasesPackage } from 'react-native-purchases';
-import type { BillingPeriod, PaidPlan } from '@apm/policy';
-import { Body, Button, Card, CardTitle, ChoiceRow, Disclosure, Figure, Heading, KeyValue, Label, Pill, Row, SectionTitle, Small, Stack, Tile, Toast, uiStyles } from '../components/ui';
+import type { BillingPeriod, CoachBillingPlan, PaidPlan } from '@apm/policy';
+import { Body, Button, Card, CardTitle, ChoiceRow, Disclosure, Figure, Heading, KeyValue, Label, Muted, Pill, Row, SectionTitle, Small, Stack, Tile, Toast, uiStyles } from '../components/ui';
 import { fetchBillingOffering, fetchProductPlan, fetchWebBillingPortal, reconcileBilling, type BillingOfferingResponse, type ProductPlanResponse } from '../api/apmApi';
 import { useSession } from '../state/session';
-import { hasDailyLoopAccess } from './access';
-import { APPLE_STANDARD_EULA_URL, PAID_PLANS, STORE_LABELS, buyBlockedReason, cardPrices, loadStoreOffering, storeManageUrl, storePrices, storeUnavailableCopy, subscriptionDisclosure, tierOffers, type StoreFault, type StoreLoad } from './catalog';
-import { UNAVAILABLE_COPY, appDistribution, billingAvailability, buyPackage, identifyBillingUser, legalUrls, loadOffering, managementUrl, restoreStorePurchases, type StoreOffering } from './purchases';
+import { hasAnyAppAccess, hasCoachAddonAccess, hasDailyLoopAccess } from './access';
+import { APPLE_STANDARD_EULA_URL, PAID_PLANS, STORE_LABELS, buyBlockedReason, cardPrices, coachDuplicateBillingCopy, coachOffers, coachSubscriptionDisclosure, loadStoreOffering, storeManageUrl, storePrices, storeUnavailableCopy, subscriptionDisclosure, tierOffers, type CoachOffer, type StoreFault, type StoreLoad } from './catalog';
+import { UNAVAILABLE_COPY, appDistribution, billingAvailability, buyPackage, identifyBillingUser, legalUrls, loadCoachAddonPackages, loadOffering, managementUrl, restoreStorePurchases, type StoreOffering } from './purchases';
 // iOS resolves this to webCheckout.ios.ts (no card checkout in an iPhone build; App Store 3.1.1).
-import { WEB_CHECKOUT_COPY, webCheckoutFor } from './webCheckout';
-import { PLAN_SCREEN, TIER_GRID_WHAT, offerBanner, recommendedTier, tierGridWho, type OfferBanner } from '../content/sell';
+import { WEB_CHECKOUT_COPY, coachWebCheckoutFor, webCheckoutFor } from './webCheckout';
+import { PLAN_SCREEN, TIER_GRID_WHAT, VIRTUAL_COACH_COPY, offerBanner, recommendedTier, tierGridWho, type OfferBanner } from '../content/sell';
 import { openExternal } from '../links/external';
 import { plainError } from '../api/errors';
 import { AccountPanel } from '../components/intake/AccountPanel';
@@ -43,6 +43,7 @@ export function PlanChoice({ games = [], onboarding = false, onFinished, onProdu
   const [product, setProduct] = useState<ProductPlanResponse>();
   const [serverOffering, setServerOffering] = useState<BillingOfferingResponse>();
   const [storeOffering, setStoreOffering] = useState<StoreOffering>();
+  const [coachStorePackages, setCoachStorePackages] = useState<PurchasesPackage[]>([]);
   /** The store side alone (RevenueCat + Play / App Store): an outage there is "unavailable", never an endless "Getting prices". */
   const [storeLoad, setStoreLoad] = useState<StoreLoad>('loading');
   const [storeFault, setStoreFault] = useState<{ fault: StoreFault; code?: string }>({ fault: 'unknown' });
@@ -59,6 +60,7 @@ export function PlanChoice({ games = [], onboarding = false, onFinished, onProdu
   // account, migration 0070): a store build has no skip, so without this the reviewer was stuck here.
   useEffect(() => {
     if (onboarding && product && hasDailyLoopAccess(product.entitlement)) onFinished?.(product.entitlement.plan === 'beta' ? 'beta' : 'purchased');
+    else if (onboarding && product && hasAnyAppAccess({ entitlement: product.entitlement, coachAccess: product.coachAccess })) onFinished?.('purchased');
   }, [onboarding, product, onFinished]);
 
   const loadPlan = useCallback(async () => {
@@ -78,11 +80,13 @@ export function PlanChoice({ games = [], onboarding = false, onFinished, onProdu
         setServerOffering(offering);
         if (plan.billing?.period) setPeriod(plan.billing.period);
         if (availability.available && user?.id && !isAnonymous) {
-          if (active) { setStoreLoad('loading'); setStoreOffering(undefined); }
+          if (active) { setStoreLoad('loading'); setStoreOffering(undefined); setCoachStorePackages([]); }
           // Show ONLY the offering the server named (Founding 100 is decided server-side).
           const storeSide = await loadStoreOffering(async () => { await identifyBillingUser(user.id); return loadOffering(offering.offeringId); });
+          const coachPkgs = offering.coachOfferingId ? await loadCoachAddonPackages(offering.coachOfferingId) : [];
           if (!active) return;
           setStoreOffering(storeSide.state === 'ready' ? storeSide.offering : undefined);
+          setCoachStorePackages(coachPkgs);
           if (storeSide.state === 'unavailable') setStoreFault({ fault: storeSide.fault, code: storeSide.code });
           setStoreLoad(storeSide.state);
         }
@@ -94,27 +98,44 @@ export function PlanChoice({ games = [], onboarding = false, onFinished, onProdu
   const packagesById = useMemo(() => {
     const map: Record<string, PurchasesPackage> = {};
     for (const pkg of storeOffering?.availablePackages ?? []) map[pkg.identifier] = pkg;
+    for (const pkg of coachStorePackages) map[pkg.identifier] = pkg;
     return map;
-  }, [storeOffering]);
+  }, [coachStorePackages, storeOffering]);
   const founding = serverOffering?.founding === true || serverOffering?.offering === 'founding';
   // A store build shows only the store's own price strings (none until it answers); card checkout charges the policy USD prices.
   const prices = useMemo(() => (distribution === 'store' ? storePrices(storeOffering) : cardPrices(founding)), [distribution, storeOffering, founding]);
+  const coachPrices = useMemo(
+    () => (distribution === 'store'
+      ? storePrices({
+          availablePackages: [...(storeOffering?.availablePackages ?? []), ...coachStorePackages],
+          standardPackages: [...(storeOffering?.standardPackages ?? []), ...coachStorePackages],
+        })
+      : cardPrices(founding)),
+    [coachStorePackages, distribution, founding, storeOffering],
+  );
   const offers = tierOffers(period, founding, prices);
+  const coachPlanOffers = coachOffers(period, coachPrices);
   const banner = offerBanner({ founding, spotsLeft: serverOffering?.spotsLeft ?? null, prices });
   const gridWho = tierGridWho(prices);
   // Card checkout (RevenueCat Web Billing): web app and sideload APK only; 'unavailable' in every store build.
   const cardCheckout = webCheckoutFor(distribution, founding);
+  const coachCardCheckout = coachWebCheckoutFor(distribution);
   const cardPay = cardCheckout.kind !== 'unavailable';
   // A store build whose store can sell right now: the plan screen has no skip (no free trial).
   const storeSells = distribution === 'store' && availability.available;
 
   const entitlement = product?.entitlement;
+  const coachAccess = product?.coachAccess;
   const billing = product?.billing ?? null;
   const usable = entitlement ? entitlement.status === 'active' || entitlement.status === 'trialing' : false;
   const currentPlan = usable ? entitlement?.plan ?? 'beta' : 'beta';
+  const hasBundle = usable && currentPlan === 'autopilot' && Boolean(entitlement?.includesVirtualCoach);
+  const hasCoachAddon = hasCoachAddonAccess(coachAccess);
+  const duplicateCopy = coachDuplicateBillingCopy(coachAccess?.coachAddon?.store ?? billing?.store ?? store);
   // A subscription belongs to an account: an anonymous session saves the account first.
   const purchasesEnabled = availability.available && !isAnonymous && Boolean(privacyUrl) && Boolean(termsUrl) && Boolean(storeOffering);
   const cardEnabled = cardCheckout.kind === 'ready' && !isAnonymous && Boolean(user?.id) && Boolean(privacyUrl) && Boolean(termsUrl) && Boolean(serverOffering);
+  const coachCardEnabled = coachCardCheckout.kind === 'ready' && !isAnonymous && Boolean(user?.id) && Boolean(privacyUrl) && Boolean(termsUrl) && Boolean(serverOffering);
   /** Already paying by card: plan changes go through the customer portal, never a second checkout. */
   const webSubscriber = usable && billing?.store === 'web';
   /** Paying through a store while on the web / sideload app: change it where it was bought. */
@@ -124,7 +145,14 @@ export function PlanChoice({ games = [], onboarding = false, onFinished, onProdu
   const confirmWithServer = async (before?: ProductPlanResponse) => {
     for (let attempt = 0; attempt < 10; attempt += 1) {
       const next = await loadPlan();
-      if (next && (next.entitlement.plan !== before?.entitlement.plan || next.entitlement.storeProductId !== before?.entitlement.storeProductId || next.entitlement.status !== before?.entitlement.status)) return true;
+      if (next && (
+        next.entitlement.plan !== before?.entitlement.plan
+        || next.entitlement.storeProductId !== before?.entitlement.storeProductId
+        || next.entitlement.status !== before?.entitlement.status
+        || next.entitlement.includesVirtualCoach !== before?.entitlement.includesVirtualCoach
+        || next.coachAccess?.tier !== before?.coachAccess?.tier
+        || next.coachAccess?.coachAddon?.status !== before?.coachAccess?.coachAddon?.status
+      )) return true;
       await sleep(2000);
     }
     return false;
@@ -152,6 +180,32 @@ export function PlanChoice({ games = [], onboarding = false, onFinished, onProdu
     if (!offer || busy || cardCheckout.kind !== 'ready' || !cardEnabled || !user?.id) return;
     // The checkout carries the signed-in APM user id: the webhook maps the payment to this account.
     const url = cardCheckout.urlFor(offer.packageId, user.id);
+    setError(undefined); setNotice(undefined);
+    if (!url || !(await openExternal({ kind: 'web', url }))) { setError('The card checkout did not open. Try again.'); return; }
+    setAwaitingCard(true);
+  };
+
+  const purchaseCoachOffer = async (offer: CoachOffer) => {
+    const pkg = packagesById[offer.packageId];
+    if (!pkg || busy) return;
+    setBusy(offer.plan); setError(undefined); setNotice(undefined);
+    try {
+      const outcome = await buyPackage(pkg);
+      if (outcome === 'cancelled') return;
+      setNotice('Confirming with the store…');
+      const confirmed = await confirmWithServer(product);
+      setNotice(confirmed ? 'Your Virtual AI Coach plan is updated.' : 'The store accepted the purchase. Your plan updates here as soon as the store confirms it.');
+      onFinished?.('purchased');
+    } catch (cause) {
+      setError(plainError(cause, 'The purchase did not complete. If you were charged, your plan turns on once the store confirms it; otherwise try again.'));
+    } finally { setBusy(undefined); }
+  };
+
+  const payCoachByCard = async (offer: CoachOffer) => {
+    const checkout = offer.subscriptionGroup === 'group_2_coach' ? coachCardCheckout : cardCheckout;
+    const enabled = offer.subscriptionGroup === 'group_2_coach' ? coachCardEnabled : cardEnabled;
+    if (busy || checkout.kind !== 'ready' || !enabled || !user?.id) return;
+    const url = checkout.urlFor(offer.packageId, user.id);
     setError(undefined); setNotice(undefined);
     if (!url || !(await openExternal({ kind: 'web', url }))) { setError('The card checkout did not open. Try again.'); return; }
     setAwaitingCard(true);
@@ -253,7 +307,7 @@ export function PlanChoice({ games = [], onboarding = false, onFinished, onProdu
       {PAID_PLANS.map((planKey) => {
         const offer = offers.find((item) => item.plan === planKey)!;
         const card = product?.plans.find((plan) => plan.plan === planKey);
-        const isCurrent = usable && currentPlan === planKey && (billing?.period ?? 'monthly') === period;
+        const isCurrent = usable && currentPlan === planKey && !hasBundle && (billing?.period ?? 'monthly') === period;
         const pkg = packagesById[offer.packageId];
         const action = PLAN_RANK[planKey]! > PLAN_RANK[currentPlan]! ? 'Upgrade to' : PLAN_RANK[planKey]! < PLAN_RANK[currentPlan]! ? 'Switch to' : billing ? 'Switch to' : 'Subscribe to';
         return (
@@ -266,6 +320,7 @@ export function PlanChoice({ games = [], onboarding = false, onFinished, onProdu
             {card ? <Body>{card.promise}</Body> : null}
             {offer.priceLabel ? <KeyValue label="Price" value={offer.priceLabel} /> : null}
             {offer.note ? <Body muted>{offer.note}</Body> : null}
+            {planKey === 'autopilot' ? <Muted>{VIRTUAL_COACH_COPY.cindyIncludedLine}</Muted> : null}
             {/* No wall of dead buttons where this build cannot buy: the card above says where to. */}
             {!isCurrent && availability.available ? (
               <Button label={busy === planKey ? 'Opening the store…' : `${action} ${offer.displayName}`} accessibilityLabel={offer.priceLabel ? `${action} ${offer.displayName}, ${offer.priceLabel}` : undefined} variant={planKey === recommended ? 'primary' : 'secondary'} busy={busy === planKey}
@@ -276,6 +331,61 @@ export function PlanChoice({ games = [], onboarding = false, onFinished, onProdu
               ? <Button label={`${action} ${offer.displayName} in Manage subscription`} variant="secondary" disabled={Boolean(busy)} onPress={() => void manage()} />
               : <Button label={busy === 'card' ? WEB_CHECKOUT_COPY.confirming : `${WEB_CHECKOUT_COPY.button} · ${offer.displayName}`} accessibilityLabel={`${WEB_CHECKOUT_COPY.button}: ${action} ${offer.displayName}${offer.priceLabel ? `, ${offer.priceLabel}` : ''}`} variant={planKey === recommended ? 'primary' : 'secondary'} busy={busy === 'card'}
                   disabled={!cardEnabled || Boolean(busy)} disabledReason={busy ? undefined : isAnonymous ? WEB_CHECKOUT_COPY.account : !serverOffering ? 'Getting plans…' : undefined} onPress={() => void payByCard(planKey)} />) : null}
+          </Card>
+        );
+      })}
+
+      <SectionTitle>{VIRTUAL_COACH_COPY.sectionTitle}</SectionTitle>
+      <Body muted>{VIRTUAL_COACH_COPY.sectionLead}</Body>
+      {coachAccess?.duplicateWarning ? (
+        <Card tone="warning">
+          <CardTitle>{duplicateCopy.title}</CardTitle>
+          <Body>{duplicateCopy.body}</Body>
+          <Button label={duplicateCopy.action} variant="secondary" onPress={() => void manage()} />
+        </Card>
+      ) : null}
+      {coachPlanOffers.map((offer) => {
+        const isBundle = offer.plan === 'autopilot_coach';
+        const isCurrentCoach = isBundle
+          ? hasBundle && (billing?.period ?? 'monthly') === period
+          : hasCoachAddon && (coachAccess?.coachAddon?.period ?? 'monthly') === period;
+        const pkg = packagesById[offer.packageId];
+        const cardReady = isBundle ? cardCheckout.kind === 'ready' : coachCardCheckout.kind === 'ready';
+        const canCard = isBundle ? cardEnabled : coachCardEnabled;
+        const buttonPrefix = isBundle ? (usable ? 'Upgrade to' : 'Subscribe to') : 'Add';
+        return (
+          <Card key={offer.plan} tone={isCurrentCoach || isBundle ? 'accent' : 'default'}>
+            <Row justify="space-between" wrap gap="xs">
+              <CardTitle>{offer.displayName}</CardTitle>
+              {isCurrentCoach ? <Pill tone="solid">Current</Pill> : isBundle ? <Pill tone="solid">Best value bundle</Pill> : <Pill>Standalone or add-on</Pill>}
+            </Row>
+            <Body>{isBundle ? VIRTUAL_COACH_COPY.bundleSummary : VIRTUAL_COACH_COPY.standaloneSummary}</Body>
+            {offer.priceLabel ? <KeyValue label="Price" value={offer.priceLabel} /> : null}
+            {offer.note ? <Body muted>{offer.note}</Body> : null}
+            {isBundle && hasCoachAddon ? <Body strong tone="warning">{VIRTUAL_COACH_COPY.bundleUpgradeWarning}</Body> : null}
+            <Muted>{VIRTUAL_COACH_COPY.disclosure}</Muted>
+            {!isCurrentCoach && availability.available ? (
+              <Button
+                label={busy === offer.plan ? 'Opening the store…' : `${buttonPrefix} ${offer.displayName}`}
+                accessibilityLabel={offer.priceLabel ? `${buttonPrefix} ${offer.displayName}, ${offer.priceLabel}` : undefined}
+                variant={isBundle ? 'accent' : 'secondary'}
+                busy={busy === offer.plan}
+                disabled={!purchasesEnabled || !pkg || Boolean(busy)}
+                disabledReason={busy ? undefined : buyBlockedReason({ available: availability.available, isAnonymous, legalReady: Boolean(privacyUrl && termsUrl), planLoadFailed: Boolean(error), store: storeLoad, hasPackage: Boolean(pkg) })}
+                onPress={() => void purchaseCoachOffer(offer)}
+              />
+            ) : null}
+            {!isCurrentCoach && cardReady && !storeSubscriberHere ? (webSubscriber && isBundle
+              ? <Button label={`${buttonPrefix} ${offer.displayName} in Manage subscription`} variant="secondary" disabled={Boolean(busy)} onPress={() => void manage()} />
+              : <Button
+                  label={busy === 'card' ? WEB_CHECKOUT_COPY.confirming : `${WEB_CHECKOUT_COPY.button} · ${offer.displayName}`}
+                  accessibilityLabel={`${WEB_CHECKOUT_COPY.button}: ${buttonPrefix} ${offer.displayName}${offer.priceLabel ? `, ${offer.priceLabel}` : ''}`}
+                  variant={isBundle ? 'accent' : 'secondary'}
+                  busy={busy === 'card'}
+                  disabled={!canCard || Boolean(busy)}
+                  disabledReason={busy ? undefined : isAnonymous ? WEB_CHECKOUT_COPY.account : !serverOffering ? 'Getting plans…' : undefined}
+                  onPress={() => void payCoachByCard(offer)}
+                />) : null}
           </Card>
         );
       })}
@@ -314,6 +424,12 @@ export function PlanChoice({ games = [], onboarding = false, onFinished, onProdu
       <SectionTitle>Subscription terms</SectionTitle>
       <Card tone="muted">
         {subscriptionDisclosure(disclosureChannel, disclosureOffer).map((line) => <Body key={line} muted>{line}</Body>)}
+        {coachPlanOffers.map((offer) => (
+          <View key={offer.plan} style={uiStyles.stackSm}>
+            <Label>{offer.displayName}</Label>
+            {coachSubscriptionDisclosure(disclosureChannel, offer).map((line) => <Muted key={`${offer.plan}-${line}`}>{line}</Muted>)}
+          </View>
+        ))}
         <View style={uiStyles.stackSm}>
           {termsUrl ? <Button label="Terms of Use" variant="secondary" onPress={() => void openExternal({ kind: 'web', url: termsUrl })} /> : null}
           {privacyUrl ? <Button label="Privacy Policy" variant="secondary" onPress={() => void openExternal({ kind: 'web', url: privacyUrl })} /> : null}

@@ -1,8 +1,37 @@
-// Can this account run the daily loop? Mirrors the server's entitlementIsUsable
-// (services/api/src/entitlement.ts) and private.apm_has_core_access (0044) so the app
+// Can this account run the daily loop or Virtual AI Coach? Mirrors the server's
+// entitlementIsUsable (services/api/src/entitlement.ts), computeCoachAccessTier
+// (services/api/src/billing.ts), and private.apm_has_core_access (0044) so the app
 // never offers a button the server will refuse: a new account with no plan sees "pick a
 // plan", never a check-in that fails (docs/35 E5).
 import type { SubscriptionEntitlement } from '@apm/domain';
+import type { CoachAccessTier, CoachPersonaId } from '@apm/policy';
+
+export interface CoachAddonState {
+  status: 'active' | 'trialing' | 'past_due' | 'cancelled' | 'expired';
+  store: 'app_store' | 'google_play' | 'web' | null;
+  period: 'monthly' | 'annual' | null;
+  periodEnd: string | null;
+  renews: boolean;
+  cancelAtPeriodEnd: boolean;
+  billingIssue: boolean;
+}
+
+export interface CoachAccessState {
+  tier: CoachAccessTier;
+  standalone: boolean;
+  duplicateWarning: boolean;
+  liveVoiceSecondsRemaining: number;
+  dynamicClipsRemaining: number;
+  voiceNotesRemainingToday: number;
+  activePersonaId: CoachPersonaId | null;
+  voiceAutoplay: boolean;
+  coachAddon: CoachAddonState | null;
+}
+
+export interface AccessSubject {
+  entitlement?: SubscriptionEntitlement;
+  coachAccess?: CoachAccessState | null;
+}
 
 export function hasDailyLoopAccess(entitlement: SubscriptionEntitlement | undefined, now = new Date()): boolean {
   if (!entitlement || (entitlement.status !== 'active' && entitlement.status !== 'trialing')) return false;
@@ -10,6 +39,80 @@ export function hasDailyLoopAccess(entitlement: SubscriptionEntitlement | undefi
     return !entitlement.provider && Boolean(entitlement.currentPeriodEnd) && Date.parse(entitlement.currentPeriodEnd!) > now.getTime();
   }
   return true;
+}
+
+/** True when Group 2 Virtual AI Coach add-on is currently active or trialing and not expired. */
+export function hasCoachAddonAccess(coachAccess: CoachAccessState | null | undefined, now = new Date()): boolean {
+  const addon = coachAccess?.coachAddon;
+  if (!addon || (addon.status !== 'active' && addon.status !== 'trialing')) return false;
+  if (addon.periodEnd && Date.parse(addon.periodEnd) <= now.getTime()) return false;
+  return true;
+}
+
+/**
+ * Effective Virtual AI Coach tier mirroring server computeCoachAccessTier:
+ *   - 'full_coach' -> Group 2 Virtual AI Coach (standalone or stacked) OR Group 1 Autopilot + Coach Bundle
+ *   - 'cindy_only' -> Tier 3 Autopilot only (Cindy Mercer + 15 live voice min/mo)
+ *   - 'none'       -> Tier 1 / Tier 2 / no plan (default APM text coach only)
+ */
+export function coachAccessTier(subject: AccessSubject | null | undefined, now = new Date()): CoachAccessTier {
+  const serverTier = subject?.coachAccess?.tier;
+  if (serverTier === 'none' || serverTier === 'cindy_only' || serverTier === 'full_coach') {
+    return serverTier;
+  }
+  const osUsable = hasDailyLoopAccess(subject?.entitlement, now);
+  const osBundle = osUsable && subject?.entitlement?.plan === 'autopilot' && Boolean(subject?.entitlement?.includesVirtualCoach);
+  const osAutopilot = osUsable && subject?.entitlement?.plan === 'autopilot';
+  const addonActive = hasCoachAddonAccess(subject?.coachAccess, now);
+  if (addonActive || osBundle) return 'full_coach';
+  if (osAutopilot) return 'cindy_only';
+  return 'none';
+}
+
+/** True when the user holds Virtual AI Coach alone (no active Executive OS plan). */
+export function isStandaloneCoachUser(subject: AccessSubject | null | undefined, now = new Date()): boolean {
+  if (subject?.coachAccess?.standalone === true) return true;
+  return hasCoachAddonAccess(subject?.coachAccess, now) && !hasDailyLoopAccess(subject?.entitlement, now);
+}
+
+/** True when the user has either an active Executive OS tier OR an active Virtual AI Coach plan. */
+export function hasAnyAppAccess(subject: AccessSubject | null | undefined, now = new Date()): boolean {
+  return hasDailyLoopAccess(subject?.entitlement, now)
+    || hasCoachAddonAccess(subject?.coachAccess, now)
+    || coachAccessTier(subject, now) !== 'none';
+}
+
+export type AppLandingRoute = '/(tabs)/today' | '/(tabs)/apm' | '/intake' | '/welcome';
+
+/** Where app/index.tsx routes a user once session & account state finish loading. */
+export function landingRouteFor(input: {
+  signedIn: boolean;
+  hasPersonalOS: boolean;
+  startedIntake: boolean;
+  entitlement?: SubscriptionEntitlement;
+  coachAccess?: CoachAccessState | null;
+}, now = new Date()): AppLandingRoute {
+  if (input.signedIn && input.hasPersonalOS) return '/(tabs)/today';
+  if (input.signedIn && isStandaloneCoachUser({ entitlement: input.entitlement, coachAccess: input.coachAccess }, now)) {
+    return '/(tabs)/apm';
+  }
+  if (input.startedIntake || input.signedIn) return '/intake';
+  return '/welcome';
+}
+
+/** Calm opt-in card shown to standalone Virtual AI Coach users who open Today, Radar, or Goals. */
+export function standaloneOsOptInCopy(surface: 'today' | 'radar' | 'goals'): { title: string; body: string; primaryAction: string; secondaryAction: string } {
+  const detail = surface === 'today'
+    ? 'Add an Executive OS plan anytime to turn on your daily agenda, check-ins, and calendar planning.'
+    : surface === 'radar'
+      ? 'Add an Executive OS plan anytime to turn on Radar for upcoming deadlines, commitments, and calendar overlaps.'
+      : 'Add an Executive OS plan anytime to turn your goals into 90-day plans with one clear daily step.';
+  return {
+    title: 'Your Virtual AI Coach is ready on the Coach tab.',
+    body: `${detail} Your coaching works right now without an Executive OS plan.`,
+    primaryAction: 'Open Coach',
+    secondaryAction: 'See Executive OS plans',
+  };
 }
 
 /**
