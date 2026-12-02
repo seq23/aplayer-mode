@@ -11,8 +11,13 @@ import {
   STORE_CHANNELS,
   WEB_BILLING_CONFIG,
   BILLING_PRODUCTS,
+  COACH_BILLING_PRODUCTS,
+  COACH_BUNDLE_PRICE,
+  COACH_REVENUECAT_CONFIG,
+  VIRTUAL_COACH_ADDON_PRICE,
   REVENUECAT_CONFIG,
   billingProductFor,
+  coachBillingProductFor,
   CHIEF_OF_STAFF_INTRO_OFFERS,
   PLAN_PRICES,
   decideAuthority,
@@ -167,4 +172,43 @@ test('the web-billing named stop (RUNBOOK.md) and docs/33 §9 name exactly the w
   assert.match(runbook, /### Stripe account for A Player Mode \(owner\)/);
   assert.match(runbook, /NOT West Peek/);
   assert.ok(runbook.includes(REVENUECAT_CONFIG.webhookPath));
+});
+
+test('Virtual AI Coach bundle and add-on pricing + 12 Phase 1 products (docs/39)', () => {
+  assert.equal(COACH_BUNDLE_PRICE.monthlyUsdCents, 14999);
+  assert.equal(COACH_BUNDLE_PRICE.annualUsdCents, 149999);
+  assert.equal(COACH_BUNDLE_PRICE.subscriptionGroup, 'group_1_os');
+  assert.deepEqual([...COACH_BUNDLE_PRICE.includes], ['autopilot', 'virtual_coach']);
+
+  assert.equal(VIRTUAL_COACH_ADDON_PRICE.monthlyUsdCents, 9999);
+  assert.equal(VIRTUAL_COACH_ADDON_PRICE.annualUsdCents, 99999);
+  assert.equal(VIRTUAL_COACH_ADDON_PRICE.subscriptionGroup, 'group_2_coach');
+
+  // Bundle saves $30/mo vs. Autopilot ($79.99) + Virtual AI Coach ($99.99) = $179.98.
+  const combinedSeparate = PLAN_PRICES.autopilot.monthlyUsdCents + VIRTUAL_COACH_ADDON_PRICE.monthlyUsdCents;
+  assert.equal(combinedSeparate - COACH_BUNDLE_PRICE.monthlyUsdCents, 2999);
+
+  // Annual ~10x monthly .99 invariant on both coach plans.
+  for (const plan of [COACH_BUNDLE_PRICE, VIRTUAL_COACH_ADDON_PRICE]) {
+    assert.ok(Math.abs(plan.annualUsdCents - 10 * plan.monthlyUsdCents) < 100, `${plan.plan} annual is ~10 x monthly`);
+    assert.equal(plan.annualUsdCents % 100, 99, `${plan.plan} annual ends in .99`);
+  }
+
+  assert.equal(COACH_BILLING_PRODUCTS.length, 12);
+  const allIds = [...BILLING_PRODUCTS, ...COACH_BILLING_PRODUCTS].map((p) => p.productId);
+  assert.equal(new Set(allIds).size, 33, 'all 33 v1.1.0 product IDs are globally unique');
+
+  for (const store of BILLING_CHANNELS) {
+    for (const plan of ['autopilot_coach', 'virtual_coach']) {
+      for (const period of ['monthly', 'annual']) {
+        const matches = COACH_BILLING_PRODUCTS.filter((p) => p.store === store && p.plan === plan && p.period === period);
+        assert.equal(matches.length, 1, `${store} ${plan} ${period}`);
+        assert.equal(matches[0].entitlementScope, plan === 'autopilot_coach' ? 'os_tier' : 'coach_addon');
+        assert.equal(coachBillingProductFor(matches[0].productId), matches[0]);
+      }
+    }
+  }
+  assert.deepEqual([...COACH_REVENUECAT_CONFIG.webProductIds], COACH_BILLING_PRODUCTS.filter((p) => p.store === 'web').map((p) => p.productId));
+  assert.equal(COACH_REVENUECAT_CONFIG.coachOffering, 'coach_addon');
+  assert.equal(COACH_REVENUECAT_CONFIG.entitlements.virtual_coach, 'virtual_coach');
 });

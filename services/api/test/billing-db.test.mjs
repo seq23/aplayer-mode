@@ -85,13 +85,16 @@ test.before(async () => {
 });
 test.after(async () => { if (outDir) await rm(outDir, { recursive: true, force: true }); });
 
-test('the server catalogue is exactly BILLING_PRODUCTS from packages/policy', async () => {
-  const rows = (await admin('select product_id, store, plan, billing_period, offer from private.billing_products order by product_id')).rows;
-  const expected = policy.BILLING_PRODUCTS.map((p) => ({ product_id: p.productId, store: p.store, plan: p.plan, billing_period: p.period, offer: p.offer }))
-    .sort((x, y) => (x.product_id < y.product_id ? -1 : 1));
+test('the server catalogue is exactly BILLING_PRODUCTS + COACH_BILLING_PRODUCTS from packages/policy (33 products)', async () => {
+  const rows = (await admin('select product_id, store, plan, billing_period, offer, entitlement_scope from private.billing_products order by product_id')).rows;
+  const expected = [
+    ...policy.BILLING_PRODUCTS.map((p) => ({ product_id: p.productId, store: p.store, plan: p.plan, billing_period: p.period, offer: p.offer, entitlement_scope: 'os_tier' })),
+    ...policy.COACH_BILLING_PRODUCTS.map((p) => ({ product_id: p.productId, store: p.store, plan: p.plan, billing_period: p.period, offer: p.offer, entitlement_scope: p.entitlementScope })),
+  ].sort((x, y) => (x.product_id < y.product_id ? -1 : 1));
+  assert.equal(rows.length, 33);
   assert.deepEqual(rows, expected);
   // A founding row can only ever be Executive Roundtable (chief_of_staff) monthly.
-  await rejects(admin("insert into private.billing_products values ('x', 'app_store', 'autopilot', 'monthly', 'founding')"), /check constraint/);
+  await rejects(admin("insert into private.billing_products (product_id, store, plan, billing_period, offer) values ('x', 'app_store', 'autopilot', 'monthly', 'founding')"), /check constraint/);
 });
 
 test('clients never write entitlements or reach any billing function or table', async () => {
@@ -688,4 +691,162 @@ test('0109: a sandbox Founding 100 purchase unlocks the plan but never takes one
   assert.equal(row.offer, 'standard');
   const audit = (await admin("select count(*)::int as n from public.audit_events where user_id = $1 and event_type = 'billing.sandbox_founding_no_slot'", [tester])).rows[0].n;
   assert.equal(audit, 1);
+});
+
+// ---------------------------------------------------------------------------
+// 0110 & 0111: Virtual AI Coach Group 1 Bundle, Group 2 Add-On, Personas & Minute Ledger
+// ---------------------------------------------------------------------------
+
+const coachTier = async (user) => (await admin('select private.apm_coach_access_tier($1) as tier, private.apm_has_virtual_coach_access($1) as full', [user])).rows[0];
+const coachAddon = async (user) => (await admin('select plan, status, provider, store_product_id, billing_period, cancel_at_period_end, current_period_end from public.coach_addon_entitlements where user_id = $1', [user])).rows[0];
+
+test('0110: Group 2 standalone/stacked Virtual AI Coach is isolated from Group 1 OS tiers and never takes Founding 100', async () => {
+  const standalone = await newUser();
+  const slotsBefore = await slotsTaken();
+  assert.deepEqual(await coachTier(standalone), { tier: 'none', full: false });
+
+  // Standalone Virtual AI Coach purchase (Group 2): grants full_coach without touching Group 1 OS entitlement.
+  const out = await apply(ev('INITIAL_PURCHASE', standalone, 'apm_coach_monthly'));
+  assert.deepEqual([out.outcome, out.plan, out.status], ['applied', 'virtual_coach', 'active']);
+  assert.deepEqual(await coachTier(standalone), { tier: 'full_coach', full: true });
+  assert.equal((await coachAddon(standalone)).store_product_id, 'apm_coach_monthly');
+  assert.deepEqual(await access(standalone), { core: false, life: false, auto: false }, 'standalone Coach does not unlock OS tiers');
+  assert.equal(await slotsTaken(), slotsBefore);
+
+  // Stacked: adding Executive Roundtable (Group 1) keeps Group 2 Coach intact.
+  await apply(ev('INITIAL_PURCHASE', standalone, 'apm_cos_monthly'));
+  assert.deepEqual(await access(standalone), { core: true, life: false, auto: false });
+  assert.deepEqual(await coachTier(standalone), { tier: 'full_coach', full: true });
+
+  // Expiring Group 1 OS tier never expires Group 2 Coach.
+  await apply(ev('EXPIRATION', standalone, 'apm_cos_monthly', { expiration_at_ms: T0 }));
+  assert.deepEqual(await access(standalone), { core: false, life: false, auto: false });
+  assert.deepEqual(await coachTier(standalone), { tier: 'full_coach', full: true });
+
+  // Expiring Group 2 Coach drops coach tier back to none.
+  await apply(ev('EXPIRATION', standalone, 'apm_coach_monthly', { expiration_at_ms: T0 }));
+  assert.deepEqual(await coachTier(standalone), { tier: 'none', full: false });
+  assert.equal((await coachAddon(standalone)).status, 'expired');
+
+  // Client roles cannot write coach_addon_entitlements directly.
+  for (const role of ['authenticated', 'anon']) {
+    await rejects(asRole(role, standalone, "update public.coach_addon_entitlements set status = 'active' where user_id = $1", [standalone]), /permission denied/);
+    await rejects(asRole(role, standalone, "insert into public.coach_addon_entitlements (user_id, plan, status) values ($1, 'virtual_coach', 'active')", [standalone]), /permission denied/);
+  }
+});
+
+test('0110: Autopilot Cindy-only -> Group 1 Bundle upgrade prorates immediately and keeps all Autopilot OS checks green', async () => {
+  const u = await newUser();
+  await apply(ev('INITIAL_PURCHASE', u, 'apm_autopilot_monthly'));
+  assert.deepEqual(await access(u), { core: true, life: true, auto: true });
+  assert.deepEqual(await coachTier(u), { tier: 'cindy_only', full: false });
+
+  // Upgrade Autopilot -> Autopilot + Virtual AI Coach Bundle (Group 1, rank 4 > rank 3): immediate unlock.
+  const up = await apply(ev('PRODUCT_CHANGE', u, 'apm_autopilot_monthly', { new_product_id: 'apm_autopilot_coach_monthly' }));
+  assert.deepEqual([up.outcome, up.plan, up.status], ['applied', 'autopilot_coach', 'active']);
+  assert.deepEqual(await access(u), { core: true, life: true, auto: true });
+  assert.equal((await admin('select private.apm_has_multi_account_access($1) m', [u])).rows[0].m, true);
+  assert.deepEqual(await coachTier(u), { tier: 'full_coach', full: true });
+  assert.equal((await ent(u)).plan, 'autopilot', 'OS column stays autopilot for v1.0.x & SQL helper compatibility');
+  assert.equal((await admin('select includes_virtual_coach from public.subscription_entitlements where user_id = $1', [u])).rows[0].includes_virtual_coach, true);
+
+  // Downgrade Bundle -> Autopilot: pending until renewal.
+  await apply(ev('PRODUCT_CHANGE', u, 'apm_autopilot_coach_monthly', { new_product_id: 'apm_autopilot_monthly' }));
+  assert.equal((await ent(u)).pending_plan, 'autopilot');
+  assert.deepEqual(await coachTier(u), { tier: 'full_coach', full: true }, 'stays full_coach until period renewal');
+
+  // Renewal lands on Autopilot: reverts cleanly to cindy_only.
+  await apply(ev('RENEWAL', u, 'apm_autopilot_monthly', { expiration_at_ms: T0 + 60 * DAY }));
+  assert.deepEqual(await coachTier(u), { tier: 'cindy_only', full: false });
+  assert.equal((await ent(u)).pending_plan, null);
+});
+
+test('0110: user_coach_preferences is governed and enforces strict tier gating', async () => {
+  const tier1 = await newUser();
+  const cindyUser = await newUser();
+  const fullUser = await newUser();
+  await apply(ev('INITIAL_PURCHASE', tier1, 'apm_cos_monthly'));
+  await apply(ev('INITIAL_PURCHASE', cindyUser, 'apm_autopilot_monthly'));
+  await apply(ev('INITIAL_PURCHASE', fullUser, 'apm_coach_annual'));
+
+  // Direct table writes revoked from clients.
+  await rejects(asRole('authenticated', fullUser, "insert into public.user_coach_preferences (user_id, persona_id) values ($1, 'darius_brooks')", [fullUser]), /permission denied/);
+  // Tier 1/2 refused by governed RPC.
+  await rejects(asRole('authenticated', tier1, "select public.apm_set_coach_preference('cindy_mercer', true)"), /coach_access_required/);
+  // Tier 3 Autopilot may select Cindy Mercer only.
+  const cindySaved = (await asRole('authenticated', cindyUser, "select public.apm_set_coach_preference('cindy_mercer', false) r")).rows[0].r;
+  assert.deepEqual([cindySaved.personaId, cindySaved.voiceAutoplay], ['cindy_mercer', false]);
+  await rejects(asRole('authenticated', cindyUser, "select public.apm_set_coach_preference('monique_grant', true)"), /coach_persona_not_entitled/);
+  // Full Coach may select any of the 6 personas.
+  const fullSaved = (await asRole('authenticated', fullUser, "select public.apm_set_coach_preference('kenji_sato', true) r")).rows[0].r;
+  assert.deepEqual([fullSaved.personaId, fullSaved.voiceAutoplay], ['kenji_sato', true]);
+});
+
+test('0110 & 0111: expiry sweep covers Group 2 Coach and renewal reminders cover annual Bundle & Virtual Coach', async () => {
+  const lapsedCoach = await newUser();
+  await apply(ev('INITIAL_PURCHASE', lapsedCoach, 'apm_coach_monthly', { expiration_at_ms: T0 + 10 * DAY }));
+  const swept = (await service('select private.apm_billing_expire_lapsed($1::timestamptz) as n', [new Date(T0 + 12 * DAY).toISOString()])).rows[0].n;
+  assert.ok(swept >= 1);
+  assert.equal((await coachAddon(lapsedCoach)).status, 'expired');
+
+  const bundleUser = await newUser();
+  const coachAnnualUser = await newUser();
+  await admin("update auth.users set email = 'bundle@example.com' where id = $1", [bundleUser]);
+  await admin("update auth.users set email = 'coach@example.com' where id = $1", [coachAnnualUser]);
+  const in30 = T0 + 30 * DAY;
+  await apply(ev('INITIAL_PURCHASE', bundleUser, 'apm_web_autopilot_coach_annual', { expiration_at_ms: in30 }));
+  await apply(ev('INITIAL_PURCHASE', coachAnnualUser, 'apm_coach_annual', { expiration_at_ms: in30 }));
+  const due = (await service('select public.apm_service_billing_renewal_reminders_due($1::timestamptz) r', [new Date(T0).toISOString()])).rows[0].r;
+  const byEmail = Object.fromEntries(due.due.map((d) => [d.email, d.plan]));
+  assert.equal(byEmail['bundle@example.com'], 'autopilot_coach');
+  assert.equal(byEmail['coach@example.com'], 'virtual_coach');
+});
+
+test('0111: minute ledger is atomic, idempotent, upgrades mid-month, settles accurately, and is server-only', async () => {
+  const u = await newUser();
+  // Client roles cannot read or invoke ledger RPCs.
+  for (const role of ['authenticated', 'anon']) {
+    await rejects(asRole(role, u, 'select * from private.coach_minute_ledger'), /permission denied/);
+    await rejects(asRole(role, u, 'select public.apm_service_coach_minute_balance($1)', [u]), /permission denied/);
+    await rejects(asRole(role, u, "select public.apm_service_coach_ensure_monthly_grant($1, '2026-12', 900)", [u]), /permission denied/);
+    await rejects(asRole(role, u, "select public.apm_service_coach_reserve_call($1, 'call-1', 600)", [u]), /permission denied/);
+    await rejects(asRole(role, u, "select public.apm_service_coach_settle_call('call-1', 60)"), /permission denied/);
+    await rejects(asRole(role, u, 'select public.apm_coach_media_cost_microusd_since($1, now())', [u]), /permission denied/);
+  }
+
+  // Monthly grant (Cindy 15 min = 900s) is idempotent.
+  const g1 = (await service("select public.apm_service_coach_ensure_monthly_grant($1, '2026-12', 900) r", [u])).rows[0].r;
+  assert.deepEqual(g1, { granted: true, balanceSeconds: 900 });
+  const g2 = (await service("select public.apm_service_coach_ensure_monthly_grant($1, '2026-12', 900) r", [u])).rows[0].r;
+  assert.deepEqual(g2, { granted: false, balanceSeconds: 900 });
+
+  // Reserve 600s for call-1, then settle actual 180s -> 420s refunded -> 720s remaining.
+  const r1 = (await service("select public.apm_service_coach_reserve_call($1, 'call-1', 600) r", [u])).rows[0].r;
+  assert.deepEqual(r1, { reserved: true, replayed: false, reservedSeconds: 600, balanceAfter: 300 });
+  // Idempotent replay of same call_id reserves nothing extra.
+  const r1Replay = (await service("select public.apm_service_coach_reserve_call($1, 'call-1', 600) r", [u])).rows[0].r;
+  assert.deepEqual(r1Replay, { reserved: true, replayed: true, reservedSeconds: 600, balanceAfter: 300 });
+
+  const s1 = (await service("select public.apm_service_coach_settle_call('call-1', 180) r")).rows[0].r;
+  assert.deepEqual(s1, { settled: true, replayed: false, chargedSeconds: 180, refundedSeconds: 420, balanceAfter: 720 });
+  // Replay settle is a no-op.
+  const s1Replay = (await service("select public.apm_service_coach_settle_call('call-1', 180) r")).rows[0].r;
+  assert.deepEqual(s1Replay, { settled: false, replayed: true, chargedSeconds: 0, refundedSeconds: 0, balanceAfter: 720 });
+
+  // Mid-month upgrade Cindy (900s) -> Full Coach (3600s): credits exact +2700s delta -> 3420s remaining.
+  const up = (await service("select public.apm_service_coach_ensure_monthly_grant($1, '2026-12', 3600) r", [u])).rows[0].r;
+  assert.deepEqual(up, { granted: true, balanceSeconds: 3420 });
+
+  // Next month rollover expires unused monthly balance and grants fresh 3600s.
+  const next = (await service("select public.apm_service_coach_ensure_monthly_grant($1, '2027-01', 3600) r", [u])).rows[0].r;
+  assert.deepEqual(next, { granted: true, balanceSeconds: 3600 });
+
+  // Deplete all 3600s in 4 x 900s calls; 5th call is refused (reserved: false).
+  for (let i = 1; i <= 4; i += 1) {
+    const res = (await service('select public.apm_service_coach_reserve_call($1, $2, 900) r', [u, `drain-${i}`])).rows[0].r;
+    assert.equal(res.reserved, true);
+    await service('select public.apm_service_coach_settle_call($1, 900)', [`drain-${i}`]);
+  }
+  const empty = (await service("select public.apm_service_coach_reserve_call($1, 'drain-5', 900) r", [u])).rows[0].r;
+  assert.deepEqual(empty, { reserved: false, replayed: false, reservedSeconds: 0, balanceAfter: 0 });
 });

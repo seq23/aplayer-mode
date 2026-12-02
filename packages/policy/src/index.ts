@@ -228,6 +228,120 @@ export function billingProductFor(productId: string): BillingProduct | undefined
   return BILLING_PRODUCTS.find((item) => item.productId === productId);
 }
 
+/**
+ * Virtual AI Coach pricing & product catalogue (docs/39-VIRTUAL-AI-COACH-PLAN.md).
+ * Kept distinct from the 3 base OS tiers in PLAN_PRICES / BILLING_PRODUCTS so existing
+ * base-tier contracts and RevenueCat v2 maps remain invariant:
+ *   - Autopilot + Virtual AI Coach Bundle (`autopilot_coach`, Group 1 above Autopilot): $149.99/mo or $1,499.99/yr (saves $30/mo)
+ *   - Virtual AI Coach (`virtual_coach`, Group 2 standalone or stacked): $99.99/mo or $999.99/yr
+ */
+export type CoachBillingPlan = 'autopilot_coach' | 'virtual_coach';
+export type BillingEntitlementScope = 'os_tier' | 'coach_addon' | 'voice_pack';
+
+export interface CoachPlanPrice {
+  plan: CoachBillingPlan;
+  displayName: string;
+  tagline: string;
+  monthlyUsdCents: number;
+  annualUsdCents: number;
+  subscriptionGroup: 'group_1_os' | 'group_2_coach';
+  includes: ReadonlyArray<'autopilot' | 'virtual_coach'>;
+}
+
+export const COACH_BUNDLE_PRICE: CoachPlanPrice = {
+  plan: 'autopilot_coach',
+  displayName: 'Autopilot + Virtual AI Coach',
+  tagline: 'Autopilot plus all 6 AI coaches with voice and video',
+  monthlyUsdCents: 14999,
+  annualUsdCents: 149999,
+  subscriptionGroup: 'group_1_os',
+  includes: ['autopilot', 'virtual_coach'],
+};
+
+export const VIRTUAL_COACH_ADDON_PRICE: CoachPlanPrice = {
+  plan: 'virtual_coach',
+  displayName: 'Virtual AI Coach',
+  tagline: 'all 6 AI coaches with voice and video, standalone or stacked',
+  monthlyUsdCents: 9999,
+  annualUsdCents: 99999,
+  subscriptionGroup: 'group_2_coach',
+  includes: [],
+};
+
+export interface CoachBillingProduct {
+  productId: string;
+  store: BillingChannel;
+  plan: CoachBillingPlan;
+  period: BillingPeriod;
+  offer: 'standard';
+  entitlementScope: 'os_tier' | 'coach_addon';
+  usdCents: number;
+}
+
+const coachProduct = (
+  productId: string,
+  store: BillingChannel,
+  plan: CoachBillingPlan,
+  period: BillingPeriod,
+): CoachBillingProduct => ({
+  productId,
+  store,
+  plan,
+  period,
+  offer: 'standard',
+  entitlementScope: plan === 'autopilot_coach' ? 'os_tier' : 'coach_addon',
+  usdCents:
+    plan === 'autopilot_coach'
+      ? period === 'annual' ? COACH_BUNDLE_PRICE.annualUsdCents : COACH_BUNDLE_PRICE.monthlyUsdCents
+      : period === 'annual' ? VIRTUAL_COACH_ADDON_PRICE.annualUsdCents : VIRTUAL_COACH_ADDON_PRICE.monthlyUsdCents,
+});
+
+/** Phase 1 Virtual AI Coach store + web products (12 rows; seeded by migration 0110). */
+export const COACH_BILLING_PRODUCTS: ReadonlyArray<CoachBillingProduct> = [
+  coachProduct('apm_autopilot_coach_monthly', 'app_store', 'autopilot_coach', 'monthly'),
+  coachProduct('apm_autopilot_coach_annual', 'app_store', 'autopilot_coach', 'annual'),
+  coachProduct('apm_coach_monthly', 'app_store', 'virtual_coach', 'monthly'),
+  coachProduct('apm_coach_annual', 'app_store', 'virtual_coach', 'annual'),
+  coachProduct('apm_autopilot_coach:monthly', 'google_play', 'autopilot_coach', 'monthly'),
+  coachProduct('apm_autopilot_coach:annual', 'google_play', 'autopilot_coach', 'annual'),
+  coachProduct('apm_coach:monthly', 'google_play', 'virtual_coach', 'monthly'),
+  coachProduct('apm_coach:annual', 'google_play', 'virtual_coach', 'annual'),
+  coachProduct('apm_web_autopilot_coach_monthly', 'web', 'autopilot_coach', 'monthly'),
+  coachProduct('apm_web_autopilot_coach_annual', 'web', 'autopilot_coach', 'annual'),
+  coachProduct('apm_web_coach_monthly', 'web', 'virtual_coach', 'monthly'),
+  coachProduct('apm_web_coach_annual', 'web', 'virtual_coach', 'annual'),
+];
+
+export function coachBillingProductFor(productId: string): CoachBillingProduct | undefined {
+  return COACH_BILLING_PRODUCTS.find((item) => item.productId === productId);
+}
+
+/** RevenueCat configuration for Group 1 Bundle & Group 2 Virtual AI Coach (docs/39 §7.2). */
+export const COACH_REVENUECAT_CONFIG = {
+  coachOffering: 'coach_addon',
+  entitlements: {
+    virtual_coach: 'virtual_coach',
+    autopilot_coach: 'virtual_coach',
+  },
+  bundlePackages: {
+    monthly: 'autopilot_coach_monthly',
+    annual: 'autopilot_coach_annual',
+  },
+  coachPackages: {
+    monthly: 'coach_monthly',
+    annual: 'coach_annual',
+  },
+  webProductIds: [
+    'apm_web_autopilot_coach_monthly',
+    'apm_web_autopilot_coach_annual',
+    'apm_web_coach_monthly',
+    'apm_web_coach_annual',
+  ] as const,
+  purchaseLinkEnv: {
+    coachAddon: 'EXPO_PUBLIC_RC_WEB_PURCHASE_URL_COACH',
+  },
+} as const;
+
 export function formatUsdCents(cents: number): string {
   if (!Number.isInteger(cents) || cents < 0) throw new Error('price_cents_invalid');
   return `$${Math.floor(cents / 100)}.${String(cents % 100).padStart(2, '0')}`;
@@ -747,3 +861,5 @@ export const REVIEW_CODE_PATTERN = /^(?:\d{6}|[A-Za-z0-9]{12,24})$/;
 export function isReviewCodeShape(code: string): boolean {
   return REVIEW_CODE_PATTERN.test(code);
 }
+
+export * from './personas.js';

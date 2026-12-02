@@ -1,6 +1,6 @@
 # 39 — Virtual AI Coach: Consolidated Implementation Plan
 
-**Status:** PROPOSED — AWAITING OWNER APPROVAL (no application code edits, no DB migrations applied, no store changes until approved and **v1.0.1 clears App Review**).  
+**Status:** APPROVED (2 Dec 2026) — IN EXECUTION (Batch 1 & Batch 3 active on branch `gemini/virtual-coach-plan`; no App Store Connect / Google Play / RevenueCat changes until **v1.0.1 clears App Review**).  
 **Author POV:** Senior mobile product, subscriptions, and AI release engineer (Expo + Cloudflare Workers + Supabase + RevenueCat).  
 **Governing docs:** `docs/01-PRIVACY-AND-AI-CONSTITUTION.md`, `docs/20-APM-METHODOLOGY-ENGINE-V1.md`, `docs/29-THREE-TIER-PRODUCT-CONTRACT.md`, `docs/33-BILLING-PHASE-D.md`, `docs/35-APP-REVIEW.md`, `docs/37-STORE-LAUNCH-PLAN.md`, `packages/policy/src/index.ts`.
 
@@ -273,7 +273,13 @@ Nothing in this section is executed by an agent without explicit approval and **
    - `HEYGEN_API_KEY` (fallback dynamic talking-photo provider)
    - `AVATAR_WEBHOOK_SECRET` (≥32-char shared secret for D-ID/HeyGen callback verification)
 3. **Likeness, Voice Rights & Asset Handoff (Owner Action):**
-   - Confirm written likeness & voice usage rights for **Cindy Mercer** and hand off the approved portrait/voice reference folder for A Player Mode's private build asset pipeline.
+   - **Cindy Mercer (Verified Drive Asset Inventory — Spry Labs Synthetic AI Character):**
+     - Drive path: `TwinAgent-AI Avatar - April-May 2026 / Cindy Mercer`
+     - Primary talking-photo base still: `Copy of Cindy_Mercer_Office_916_target_shot.png` (crop chest-up for 1:1 / 4:5 / 9:16 avatar framing)
+     - Voice reference: `Copy of voice_11labs_cindy mercer.mp3` (+ 12s/27s trims)
+     - Driving video reference: `916_driving_video_office_clean.mp4`
+     - Asset constraint: avoid the `No_background` still for raw lip-sync due to chin-hand overlap.
+     - Product framing rule: Cindy Mercer is an existing synthetic AI character owned by Spry Labs; strip all TV-show parody and "psychologist" framing from the social playbook for in-app use — inside A Player Mode she operates strictly as a BHPC behavioral AI coaching persona under R-PRF-02.
    - Approve the generated/licensed portraits and ElevenLabs voice selections for the other 5 coaches (Monique Grant, Darius Brooks, Grant Whitaker, Mei-Ling Chen, Kenji Sato) — all synthetic/licensed, zero real-person impersonation, and zero assets shared from any other brand or business.
 
 ---

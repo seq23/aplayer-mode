@@ -59,7 +59,14 @@
         "ACTION_CALENDAR_EXECUTION": "true",
         "ACTION_LIFE_GRAPH_EXECUTION": "true",
         "AUTOPILOT_EXECUTION": "true",
-        "AUTOPILOT_ENABLED_CLASSES": "calendar.reschedule,calendar.create"
+        "AUTOPILOT_ENABLED_CLASSES": "calendar.reschedule,calendar.create",
+        // Virtual AI Coach media guardrails & independent kill switches (docs/39).
+        // R2 bucket binding `COACH_MEDIA_BUCKET` ("apm-coach-media" prod / "apm-coach-media-staging"
+        // staging) is added once Batch 2 provisions the buckets; media routes fail closed without it.
+        "COACH_MEDIA_GLOBAL_DAILY_MICROUSD": "250000000",
+        "COACH_VOICE_ENABLED": "true",
+        "COACH_DYNAMIC_CLIPS_ENABLED": "true",
+        "COACH_LIVE_VOICE_ENABLED": "true"
       }
     }
   }
@@ -90,6 +97,18 @@
   //
   // Server-only inference secret when OpenRouter goes live:
   // OPENROUTER_API_KEY
+  //
+  // Server-only Virtual AI Coach media secrets (docs/39 §7.3):
+  // ELEVENLABS_API_KEY
+  // ELEVENLABS_AGENT_MAP
+  // DID_API_KEY
+  // HEYGEN_API_KEY
+  // AVATAR_WEBHOOK_SECRET
+  //
+  // Optional R2 binding (provisioned in Batch 2):
+  // "r2_buckets": [{ "binding": "COACH_MEDIA_BUCKET", "bucket_name": "apm-coach-media" }]
+  // Public CDN base URL for Layer 1 roster clips (set after Batch 2 attaches custom domain):
+  // COACH_MEDIA_BASE_URL
   //
   // Supabase remains the durable data/auth platform; Cloudflare remains the APM API,
   // privacy, policy and model-routing boundary.

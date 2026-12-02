@@ -1,0 +1,167 @@
+/**
+ * Virtual AI Coach roster, access tiers, R-PRF-02 disclosure, and hard media caps
+ * (docs/39-VIRTUAL-AI-COACH-PLAN.md).
+ *
+ * Every persona is an explicitly disclosed synthetic AI behavioral coaching persona
+ * operating strictly inside the BHPC state machine, operating modes, Track filters,
+ * and deterministic safety guardrails. Never therapy, diagnosis, medical, legal, or
+ * financial advice.
+ */
+
+export const CINDY_PERSONA_ID = 'cindy_mercer' as const;
+
+export type CoachPersonaId =
+  | 'cindy_mercer'
+  | 'monique_grant'
+  | 'darius_brooks'
+  | 'grant_whitaker'
+  | 'mei_ling_chen'
+  | 'kenji_sato';
+
+export type CoachPersonaAvailability = 'autopilot_cindy' | 'virtual_coach';
+
+export type CoachAccessTier = 'none' | 'cindy_only' | 'full_coach';
+
+/** Required R-PRF-02 disclosure shown on every persona card, clip, and live session. */
+export const COACH_AI_DISCLOSURE_LINE =
+  'AI coaching persona — not a human coach, therapist, or licensed advisor.';
+
+export interface CoachPersonaDefinition {
+  id: CoachPersonaId;
+  displayName: string;
+  tagline: string;
+  coachingEdge: string;
+  tierAvailability: CoachPersonaAvailability;
+  /** Relative R2 key prefix (never a hardcoded origin URL; Worker resolves playback URLs). */
+  r2ClipPrefix: string;
+  aiDisclosureLine: string;
+}
+
+export const COACH_PERSONAS: ReadonlyArray<CoachPersonaDefinition> = [
+  {
+    id: 'cindy_mercer',
+    displayName: 'Cindy Mercer',
+    tagline: 'Executive clarity & calm accountability',
+    coachingEdge: 'Warm, incisive executive clarity and calm behavioral accountability.',
+    tierAvailability: 'autopilot_cindy',
+    r2ClipPrefix: 'roster/cindy_mercer',
+    aiDisclosureLine: COACH_AI_DISCLOSURE_LINE,
+  },
+  {
+    id: 'monique_grant',
+    displayName: 'Monique Grant',
+    tagline: 'Sustainable power & boundary enforcement',
+    coachingEdge: 'Sustainable leadership, clear boundary enforcement, and anti-burnout pacing.',
+    tierAvailability: 'virtual_coach',
+    r2ClipPrefix: 'roster/monique_grant',
+    aiDisclosureLine: COACH_AI_DISCLOSURE_LINE,
+  },
+  {
+    id: 'darius_brooks',
+    displayName: 'Darius Brooks',
+    tagline: 'High-pressure execution & decisive closing',
+    coachingEdge: 'High-pressure operator discipline, execution focus, and decisive closing.',
+    tierAvailability: 'virtual_coach',
+    r2ClipPrefix: 'roster/darius_brooks',
+    aiDisclosureLine: COACH_AI_DISCLOSURE_LINE,
+  },
+  {
+    id: 'grant_whitaker',
+    displayName: 'Grant Whitaker',
+    tagline: 'Boardroom strategy & leverage',
+    coachingEdge: 'Boardroom strategy, high-leverage sequencing, and crisp trade-off framing.',
+    tierAvailability: 'virtual_coach',
+    r2ClipPrefix: 'roster/grant_whitaker',
+    aiDisclosureLine: COACH_AI_DISCLOSURE_LINE,
+  },
+  {
+    id: 'mei_ling_chen',
+    displayName: 'Mei-Ling Chen',
+    tagline: 'Precision strategy & crisp sequencing',
+    coachingEdge: 'Precision strategic clarity, career advancement, and crisp priority sequencing.',
+    tierAvailability: 'virtual_coach',
+    r2ClipPrefix: 'roster/mei_ling_chen',
+    aiDisclosureLine: COACH_AI_DISCLOSURE_LINE,
+  },
+  {
+    id: 'kenji_sato',
+    displayName: 'Kenji Sato',
+    tagline: 'Deep-work craftsmanship & quiet discipline',
+    coachingEdge: 'Deep-work craftsmanship, quiet daily discipline, and compounding systems.',
+    tierAvailability: 'virtual_coach',
+    r2ClipPrefix: 'roster/kenji_sato',
+    aiDisclosureLine: COACH_AI_DISCLOSURE_LINE,
+  },
+] as const;
+
+export const COACH_PERSONA_IDS: ReadonlyArray<CoachPersonaId> = COACH_PERSONAS.map((persona) => persona.id);
+
+export function isCoachPersonaId(value: unknown): value is CoachPersonaId {
+  return typeof value === 'string' && COACH_PERSONA_IDS.includes(value as CoachPersonaId);
+}
+
+export function coachPersonaById(id: string): CoachPersonaDefinition | undefined {
+  return COACH_PERSONAS.find((persona) => persona.id === id);
+}
+
+/**
+ * Personas a user may select and hear at the given server-computed access tier:
+ *   - none       -> [] (default APM text coach only)
+ *   - cindy_only -> [Cindy Mercer] (Tier 3 Autopilot)
+ *   - full_coach -> all 6 personas (Virtual AI Coach standalone/stacked or Autopilot + Coach Bundle)
+ */
+export function allowedPersonasForAccess(tier: CoachAccessTier): ReadonlyArray<CoachPersonaDefinition> {
+  if (tier === 'full_coach') return COACH_PERSONAS;
+  if (tier === 'cindy_only') return COACH_PERSONAS.filter((persona) => persona.id === CINDY_PERSONA_ID);
+  return [];
+}
+
+/**
+ * Hard media limits & unit-economics guardrails (docs/39 §5.2).
+ * Enforced fail-closed in Postgres and services/api/src/paidCalls.ts.
+ */
+export const COACH_MEDIA_LIMITS = {
+  /** Max voice-note turns synthesized per UTC day. */
+  voiceNotesPerDay: {
+    full_coach: 25,
+    cindy_only: 10,
+  },
+  /** Max characters sent to ElevenLabs Flash v2.5 per voice-note turn. */
+  voiceNoteMaxChars: 600,
+  /** Max async dynamic talking-photo clips rendered per UTC month. */
+  dynamicClipsPerMonth: {
+    full_coach: 16,
+    cindy_only: 4,
+  },
+  /** Max spoken script length for dynamic Weekly Debrief / milestone clips. */
+  dynamicClipMaxScriptChars: 450,
+  /** Monthly live real-time voice minutes included per tier. */
+  liveVoiceMinutesPerMonth: {
+    full_coach: 60,
+    cindy_only: 15,
+  },
+  /** Monthly live real-time voice seconds included per tier. */
+  liveVoiceSecondsPerMonth: {
+    full_coach: 3600,
+    cindy_only: 900,
+  },
+  /** Hard single-call timeout in seconds (prevents an abandoned call draining a month). */
+  liveVoiceMaxCallSeconds: {
+    full_coach: 900,
+    cindy_only: 600,
+  },
+  /** Per-user burst rate limit for billed coach media endpoints (calls/min). */
+  burstPerUserPerMinute: {
+    full_coach: 10,
+    cindy_only: 6,
+  },
+  /** Hard monthly per-user media cost cap in micro-USD ($20.00 full_coach, $5.50 cindy_only). */
+  perUserMonthlyMicroUsd: {
+    full_coach: 20_000_000,
+    cindy_only: 5_500_000,
+  },
+  /** Default global daily media circuit breaker in micro-USD ($250.00/UTC day). */
+  globalDailyMicroUsdDefault: 250_000_000,
+  /** User-scoped dynamic clips expire from R2 after 30 days. */
+  dynamicClipRetentionDays: 30,
+} as const;

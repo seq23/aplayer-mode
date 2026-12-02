@@ -1,6 +1,13 @@
 import type { ApiEnv } from './env';
-import { requireSupabaseConfig } from './env';
-import { PAID_AI_DAILY_LIMIT } from '@apm/policy';
+import {
+  coachDynamicClipsEnabled,
+  coachLiveVoiceEnabled,
+  coachMediaGlobalDailyCapMicroUsd,
+  coachVoiceEnabled,
+  requireSupabaseConfig,
+} from './env';
+import { COACH_MEDIA_LIMITS, PAID_AI_DAILY_LIMIT, type CoachAccessTier } from '@apm/policy';
+import { SERVICE_ROLE_TOKEN, supabaseRest } from './db';
 
 /**
  * The one guard in front of every billed model call (OpenRouter on the product's key).
@@ -128,4 +135,215 @@ export async function claimPaidCall(env: ApiEnv, userId: string, now: Date = new
   if (all >= PAID_CALL_LIMITS.globalPerDay) throw new PaidCallRefused('global_daily_limit');
   if (mine >= PAID_CALL_LIMITS.perUserPerDay) throw new PaidCallRefused('user_daily_limit');
   if (month >= PAID_CALL_LIMITS.perUserMonthlyMicroUsd) throw new PaidCallRefused('user_monthly_backstop');
+}
+
+// ---------------------------------------------------------------------------
+// Virtual AI Coach media guardrails (docs/39 §5.2 — fail-closed in Postgres)
+// ---------------------------------------------------------------------------
+
+export type CoachMediaKind = 'voice_note' | 'dynamic_clip' | 'live_voice';
+export type CoachMediaProvider = 'elevenlabs' | 'd_id' | 'heygen';
+export type CoachMediaRefusal =
+  | 'coach_access_required'
+  | 'media_disabled'
+  | 'rate_limited'
+  | 'voice_note_daily_limit'
+  | 'dynamic_clip_monthly_limit'
+  | 'user_monthly_media_cap'
+  | 'global_daily_media_cap'
+  | 'limit_unreadable';
+
+export class CoachMediaRefused extends Error {
+  constructor(public readonly reason: CoachMediaRefusal) {
+    super(`coach_media_refused:${reason}`);
+    this.name = 'CoachMediaRefused';
+  }
+}
+
+export function coachMediaRefusalResponse(reason: CoachMediaRefusal): { status: 403 | 429 | 503; body: Record<string, unknown> } {
+  if (reason === 'coach_access_required') {
+    return { status: 403, body: { error: reason, message: 'Voice and video coaching requires Autopilot or Virtual AI Coach.' } };
+  }
+  if (reason === 'media_disabled') {
+    return { status: 503, body: { error: reason, message: 'This coaching media feature is paused right now. Text coaching keeps working.' } };
+  }
+  if (reason === 'rate_limited') {
+    return { status: 429, body: { error: reason, message: 'Too many requests. Wait a minute and try again.' } };
+  }
+  if (reason === 'voice_note_daily_limit') {
+    return { status: 429, body: { error: reason, message: "You've reached today's voice-note allowance. Text coaching keeps working, and voice notes reset tomorrow." } };
+  }
+  if (reason === 'dynamic_clip_monthly_limit') {
+    return { status: 429, body: { error: reason, message: "You've used this month's personalized video recaps. Written debriefs keep working and clips reset next month." } };
+  }
+  if (reason === 'user_monthly_media_cap' || reason === 'global_daily_media_cap') {
+    return { status: 429, body: { error: 'coach_media_paused', message: 'Voice and video coaching is paused for now and resumes on its own. Text coaching keeps working.', reason } };
+  }
+  return { status: 503, body: { error: 'limit_unreadable', message: 'Voice and video coaching is temporarily unavailable. Text coaching keeps working.' } };
+}
+
+/** Exact row count of coach_media_usage_events for one user and kind since `since` (service key). */
+export async function coachMediaUsageCount(
+  env: ApiEnv,
+  userId: string,
+  kind: CoachMediaKind,
+  since: string,
+  fetcher: typeof fetch = fetch,
+): Promise<number> {
+  const { url } = requireSupabaseConfig(env);
+  const secret = env.SUPABASE_SECRET_KEY;
+  if (!secret) throw new Error('no service credential');
+  const headers = new Headers({ apikey: secret, prefer: 'count=exact', range: '0-0', 'range-unit': 'items' });
+  if (secret.split('.').length === 3) headers.set('authorization', `Bearer ${secret}`);
+  const filter = `created_at=gte.${encodeURIComponent(since)}&user_id=eq.${encodeURIComponent(userId)}&kind=eq.${encodeURIComponent(kind)}`;
+  const response = await fetcher(`${url}/rest/v1/coach_media_usage_events?select=id&${filter}`, { method: 'HEAD', headers });
+  if (!response.ok && response.status !== 206) throw new Error(`coach media count failed ${response.status}`);
+  const total = Number((response.headers.get('content-range') ?? '').split('/')[1]);
+  if (!Number.isFinite(total) || total < 0) throw new Error('coach media count unreadable');
+  return total;
+}
+
+/** Exact row count of dynamic clips requested by one user since `since` (service key). */
+export async function coachDynamicClipCount(
+  env: ApiEnv,
+  userId: string,
+  since: string,
+  fetcher: typeof fetch = fetch,
+): Promise<number> {
+  const { url } = requireSupabaseConfig(env);
+  const secret = env.SUPABASE_SECRET_KEY;
+  if (!secret) throw new Error('no service credential');
+  const headers = new Headers({ apikey: secret, prefer: 'count=exact', range: '0-0', 'range-unit': 'items' });
+  if (secret.split('.').length === 3) headers.set('authorization', `Bearer ${secret}`);
+  const filter = `created_at=gte.${encodeURIComponent(since)}&user_id=eq.${encodeURIComponent(userId)}&status=neq.failed`;
+  const response = await fetcher(`${url}/rest/v1/coach_dynamic_clips?select=id&${filter}`, { method: 'HEAD', headers });
+  if (!response.ok && response.status !== 206) throw new Error(`coach clip count failed ${response.status}`);
+  const total = Number((response.headers.get('content-range') ?? '').split('/')[1]);
+  if (!Number.isFinite(total) || total < 0) throw new Error('coach clip count unreadable');
+  return total;
+}
+
+/** Sums coach media spend (micro-USD) since `since` for one user, or globally when `userId` is null (0111). */
+export async function coachMediaCostSince(
+  env: ApiEnv,
+  userId: string | null,
+  since: string,
+  fetcher: typeof fetch = fetch,
+): Promise<number> {
+  const { url } = requireSupabaseConfig(env);
+  const secret = env.SUPABASE_SECRET_KEY;
+  if (!secret) throw new Error('no service credential');
+  const headers = new Headers({ apikey: secret, 'content-type': 'application/json' });
+  if (secret.split('.').length === 3) headers.set('authorization', `Bearer ${secret}`);
+  const response = await fetcher(`${url}/rest/v1/rpc/apm_coach_media_cost_microusd_since`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ p_user_id: userId, p_since: since }),
+  });
+  if (!response.ok) throw new Error(`coach media cost failed ${response.status}`);
+  const total = Number(await response.json());
+  if (!Number.isFinite(total) || total < 0) throw new Error('coach media cost unreadable');
+  return total;
+}
+
+/** Records a completed/billed coach media event with the server-only key. */
+export async function recordCoachMediaUsage(
+  env: ApiEnv,
+  input: {
+    userId: string;
+    kind: CoachMediaKind;
+    provider: CoachMediaProvider;
+    units: number;
+    costMicroUsd: number;
+    referenceId?: string;
+  },
+): Promise<void> {
+  if (!env.SUPABASE_SECRET_KEY) return;
+  await supabaseRest(env, SERVICE_ROLE_TOKEN, '/rest/v1/coach_media_usage_events', {
+    method: 'POST',
+    headers: { Prefer: 'return=minimal' },
+    body: JSON.stringify([{
+      user_id: input.userId,
+      kind: input.kind,
+      provider: input.provider,
+      units: Math.max(0, Math.floor(input.units)),
+      cost_microusd: Math.max(0, Math.floor(input.costMicroUsd)),
+      reference_id: input.referenceId ?? null,
+    }]),
+  });
+}
+
+/**
+ * Fail-closed gate before EVERY billed ElevenLabs, D-ID, or HeyGen call:
+ *   1. Entitlement tier check (Tier 1/2 refused).
+ *   2. Independent feature kill switch check.
+ *   3. Per-user burst rate limiter.
+ *   4. Global daily spend circuit breaker ($250/day default).
+ *   5. Per-user monthly media ceiling ($20.00 full_coach / $5.50 cindy_only).
+ *   6. Kind-specific quota (25 or 10 voice notes/day; 16 or 4 dynamic clips/month).
+ * Any unreadable Postgres count or cost refuses fail-closed (`limit_unreadable`).
+ */
+export async function claimCoachMediaCall(
+  env: ApiEnv,
+  userId: string,
+  kind: CoachMediaKind,
+  accessTier: CoachAccessTier,
+  now: Date = new Date(),
+  fetcher: typeof fetch = fetch,
+): Promise<{
+  userMonthCostMicroUsd: number;
+  globalDayCostMicroUsd: number;
+  voiceNotesUsedToday?: number;
+  dynamicClipsUsedThisMonth?: number;
+}> {
+  if (accessTier === 'none') throw new CoachMediaRefused('coach_access_required');
+
+  if (kind === 'voice_note' && !coachVoiceEnabled(env)) throw new CoachMediaRefused('media_disabled');
+  if (kind === 'dynamic_clip' && !coachDynamicClipsEnabled(env)) throw new CoachMediaRefused('media_disabled');
+  if (kind === 'live_voice' && !coachLiveVoiceEnabled(env)) throw new CoachMediaRefused('media_disabled');
+
+  const burstLimit = COACH_MEDIA_LIMITS.burstPerUserPerMinute[accessTier];
+  if (!(await limiterAllows(env.PAID_CALL_LIMITER, `coach-media:${userId}`, burstLimit, now.getTime()))) {
+    throw new CoachMediaRefused('rate_limited');
+  }
+
+  const dayStart = utcDayStart(now);
+  const monthStart = utcMonthStart(now);
+  let userMonthCost: number;
+  let globalDayCost: number;
+  let kindCount = 0;
+
+  try {
+    [userMonthCost, globalDayCost, kindCount] = await Promise.all([
+      coachMediaCostSince(env, userId, monthStart, fetcher),
+      coachMediaCostSince(env, null, dayStart, fetcher),
+      kind === 'voice_note'
+        ? coachMediaUsageCount(env, userId, 'voice_note', dayStart, fetcher)
+        : kind === 'dynamic_clip'
+          ? coachDynamicClipCount(env, userId, monthStart, fetcher)
+          : Promise.resolve(0),
+    ]);
+  } catch {
+    throw new CoachMediaRefused('limit_unreadable');
+  }
+
+  if (globalDayCost >= coachMediaGlobalDailyCapMicroUsd(env)) {
+    throw new CoachMediaRefused('global_daily_media_cap');
+  }
+  if (userMonthCost >= COACH_MEDIA_LIMITS.perUserMonthlyMicroUsd[accessTier]) {
+    throw new CoachMediaRefused('user_monthly_media_cap');
+  }
+  if (kind === 'voice_note' && kindCount >= COACH_MEDIA_LIMITS.voiceNotesPerDay[accessTier]) {
+    throw new CoachMediaRefused('voice_note_daily_limit');
+  }
+  if (kind === 'dynamic_clip' && kindCount >= COACH_MEDIA_LIMITS.dynamicClipsPerMonth[accessTier]) {
+    throw new CoachMediaRefused('dynamic_clip_monthly_limit');
+  }
+
+  return {
+    userMonthCostMicroUsd: userMonthCost,
+    globalDayCostMicroUsd: globalDayCost,
+    ...(kind === 'voice_note' ? { voiceNotesUsedToday: kindCount } : {}),
+    ...(kind === 'dynamic_clip' ? { dynamicClipsUsedThisMonth: kindCount } : {}),
+  };
 }

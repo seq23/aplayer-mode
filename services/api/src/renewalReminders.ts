@@ -1,4 +1,11 @@
-import { PLAN_PRICES, formatUsdCents, type PaidPlan } from '@apm/policy';
+import {
+  COACH_BUNDLE_PRICE,
+  PLAN_PRICES,
+  VIRTUAL_COACH_ADDON_PRICE,
+  formatUsdCents,
+  type CoachBillingPlan,
+  type PaidPlan,
+} from '@apm/policy';
 import type { ApiEnv } from './env';
 import { SupabaseRestError, serviceRpc } from './db';
 
@@ -20,7 +27,8 @@ export const REMINDER_FROM = 'A Player Mode <billing@mail.aplayermode.com>';
 export const SUPPORT_EMAIL = 'support@aplayermode.com';
 export const MANAGE_PLAN_URL = 'https://app.aplayermode.com/settings/plan';
 
-export interface DueReminder { userId: string; email: string; plan: PaidPlan; provider: 'web' | 'app_store'; periodEnd: string }
+export type ReminderPlan = PaidPlan | CoachBillingPlan;
+export interface DueReminder { userId: string; email: string; plan: ReminderPlan; provider: 'web' | 'app_store'; periodEnd: string }
 export interface RenewalReminderResult {
   output: string;
   sent: number;
@@ -30,7 +38,19 @@ export interface RenewalReminderResult {
   stop?: 'NOT_THIS_TICK' | 'NO_SERVICE_CREDENTIAL' | 'MIGRATION_MISSING' | 'NONE_DUE' | 'EMAIL_NOT_CONFIGURED' | 'SEND_FAILED';
 }
 
-const PLAN_NAMES: Record<PaidPlan, string> = { chief_of_staff: 'Executive Roundtable', life_os: 'Executive Suite', autopilot: 'Autopilot' };
+const PLAN_NAMES: Record<ReminderPlan, string> = {
+  chief_of_staff: 'Executive Roundtable',
+  life_os: 'Executive Suite',
+  autopilot: 'Autopilot',
+  autopilot_coach: COACH_BUNDLE_PRICE.displayName,
+  virtual_coach: VIRTUAL_COACH_ADDON_PRICE.displayName,
+};
+
+function annualPriceCentsFor(plan: ReminderPlan): number {
+  if (plan === 'autopilot_coach') return COACH_BUNDLE_PRICE.annualUsdCents;
+  if (plan === 'virtual_coach') return VIRTUAL_COACH_ADDON_PRICE.annualUsdCents;
+  return PLAN_PRICES[plan].annualUsdCents;
+}
 
 /** "December 28, 2026" in UTC (the renewal instant RevenueCat reports). */
 export function renewalDateLabel(iso: string): string {
@@ -41,7 +61,7 @@ export function renewalDateLabel(iso: string): string {
 export function renewalReminderEmail(due: DueReminder): { subject: string; text: string } {
   const date = renewalDateLabel(due.periodEnd);
   const plan = PLAN_NAMES[due.plan];
-  const price = formatUsdCents(PLAN_PRICES[due.plan].annualUsdCents);
+  const price = formatUsdCents(annualPriceCentsFor(due.plan));
   const charged = due.provider === 'app_store' ? 'Apple charges it to your Apple ID.' : 'It is charged to the card on file.';
   const cancel = due.provider === 'app_store'
     ? 'To cancel before it renews: on your iPhone open Settings, tap your name, then Subscriptions, then A Player Mode, and tap Cancel Subscription. In the app, Settings, Plan, Manage subscription opens the same page. No call is needed.'

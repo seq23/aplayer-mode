@@ -1,3 +1,29 @@
+import { COACH_MEDIA_LIMITS } from '@apm/policy';
+
+/** Structural R2 bucket subset used by Virtual AI Coach media (works with tsconfig `"types": []`). */
+export interface CoachMediaR2Object {
+  body: ReadableStream<Uint8Array> | null;
+  httpMetadata?: { contentType?: string };
+  arrayBuffer(): Promise<ArrayBuffer>;
+}
+
+export interface CoachMediaR2ListResult {
+  objects: Array<{ key: string }>;
+  truncated: boolean;
+  cursor?: string;
+}
+
+export interface CoachMediaR2Bucket {
+  get(key: string): Promise<CoachMediaR2Object | null>;
+  put(
+    key: string,
+    value: ArrayBuffer | ArrayBufferView | ReadableStream<Uint8Array> | string,
+    options?: { httpMetadata?: { contentType?: string } },
+  ): Promise<unknown>;
+  delete(keys: string | string[]): Promise<void>;
+  list(options?: { prefix?: string; cursor?: string; limit?: number }): Promise<CoachMediaR2ListResult>;
+}
+
 export interface ApiEnv {
   SUPABASE_URL?: string;
   SUPABASE_PUBLISHABLE_KEY?: string;
@@ -63,6 +89,28 @@ export interface ApiEnv {
   APP_REVIEW_CODE?: string;
   /** Optional end of the review window (Worker var, ISO date or date-time). Passed or unreadable = review sign-in off. */
   APP_REVIEW_UNTIL?: string;
+  /** Optional R2 bucket binding for user-scoped dynamic talking-photo clips (`clips/<userId>/<clipId>.mp4`). */
+  COACH_MEDIA_BUCKET?: CoachMediaR2Bucket;
+  /** Optional HTTPS CDN origin for pre-rendered Layer 1 roster clips (e.g. `https://media.aplayermode.com`). */
+  COACH_MEDIA_BASE_URL?: string;
+  /** Server-only Worker secret: ElevenLabs Scale/Pro API key (zero-retention enabled). */
+  ELEVENLABS_API_KEY?: string;
+  /** Server-only Worker secret: JSON map of personaId -> { voiceId, agentId, portraitUrl }. */
+  ELEVENLABS_AGENT_MAP?: string;
+  /** Server-only Worker secret: D-ID API key (primary async talking-photo renderer). */
+  DID_API_KEY?: string;
+  /** Server-only Worker secret: HeyGen API key (fallback async talking-photo renderer). */
+  HEYGEN_API_KEY?: string;
+  /** Server-only Worker secret: >=32-char shared secret verifying D-ID/HeyGen completion callbacks. */
+  AVATAR_WEBHOOK_SECRET?: string;
+  /** Global daily coach media spend circuit breaker in micro-USD (default $250 = 250000000). */
+  COACH_MEDIA_GLOBAL_DAILY_MICROUSD?: string;
+  /** Independent kill switch for Layer 2 ElevenLabs voice notes. Off unless 'true'. */
+  COACH_VOICE_ENABLED?: string;
+  /** Independent kill switch for Layer 3 async dynamic talking-photo clips. Off unless 'true'. */
+  COACH_DYNAMIC_CLIPS_ENABLED?: string;
+  /** Independent kill switch for Layer 4 live real-time voice calls. Off unless 'true'. */
+  COACH_LIVE_VOICE_ENABLED?: string;
 }
 
 export function requireSupabaseConfig(env: ApiEnv): { url: string; publishableKey: string } {
@@ -94,4 +142,22 @@ export function autopilotExecutionEnabled(env: ApiEnv): boolean {
 
 export function autopilotClassEnabled(env: ApiEnv, actionClass: string): boolean {
   return (env.AUTOPILOT_ENABLED_CLASSES ?? '').split(',').map((value) => value.trim()).filter(Boolean).includes(actionClass);
+}
+
+export function coachVoiceEnabled(env: ApiEnv): boolean {
+  return env.COACH_VOICE_ENABLED === 'true';
+}
+
+export function coachDynamicClipsEnabled(env: ApiEnv): boolean {
+  return env.COACH_DYNAMIC_CLIPS_ENABLED === 'true';
+}
+
+export function coachLiveVoiceEnabled(env: ApiEnv): boolean {
+  return env.COACH_LIVE_VOICE_ENABLED === 'true';
+}
+
+export function coachMediaGlobalDailyCapMicroUsd(env: ApiEnv): number {
+  const parsed = Number(env.COACH_MEDIA_GLOBAL_DAILY_MICROUSD ?? '');
+  if (Number.isFinite(parsed) && parsed > 0) return Math.floor(parsed);
+  return COACH_MEDIA_LIMITS.globalDailyMicroUsdDefault;
 }

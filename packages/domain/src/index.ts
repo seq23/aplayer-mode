@@ -962,7 +962,9 @@ export interface SubscriptionEntitlement {
   offer?: 'standard' | 'founding';
   cancelAtPeriodEnd?: boolean;
   billingIssueAt?: ISODateTime;
-  pendingPlan?: 'chief_of_staff' | 'life_os' | 'autopilot';
+  pendingPlan?: 'chief_of_staff' | 'life_os' | 'autopilot' | 'autopilot_coach';
+  /** True when Group 1 holds the Autopilot + Virtual AI Coach bundle (migration 0110). */
+  includesVirtualCoach?: boolean;
 }
 
 export interface Household {
