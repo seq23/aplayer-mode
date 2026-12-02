@@ -3,6 +3,7 @@ import type { SubscriptionEntitlement } from '@apm/domain';
 import {
   CINDY_PERSONA_ID,
   COACH_MEDIA_LIMITS,
+  coachBillingProductFor,
   isCoachPersonaId,
   type CoachAccessTier,
   type CoachPersonaId,
@@ -312,9 +313,11 @@ const ACCESS_STATUSES = new Set(['active', 'trialing', 'in_grace_period']);
 /**
  * Turns the customer's RevenueCat v2 subscriptions into webhook-shaped events for the SAME
  * database writer the webhook uses (apm_billing_apply_event): one grant (RENEWAL) for the newest
- * subscription that gives access now, plus a CANCELLATION when auto-renew is off. Event ids are
- * derived from the subscription id and its current period, so a repeated reconcile is a replay,
- * and event times are the period start, so a later real webhook event is newer and still lands.
+ * live subscription per entitlement scope (`os_tier` for Group 1, `coach_addon` for Group 2) so
+ * stacked OS + Virtual AI Coach subscribers never lose either subscription on reconcile, plus a
+ * CANCELLATION when auto-renew is off. Event ids are derived from the subscription id and its
+ * current period, so a repeated reconcile is a replay, and event times are the period start, so a
+ * later real webhook event is newer and still lands.
  * A lapsed, expired, unmapped or other-customer subscription yields nothing: reconcile can only
  * ever grant what RevenueCat says is paid for now, and never takes access away (the webhook and
  * the expiry sweep do that).
@@ -327,19 +330,27 @@ export function reconcileEventsFor(userId: string, subscriptions: readonly Reven
     && Boolean(REVENUECAT_V2_PRODUCT_IDS[String(sub.product_id)]) && Boolean(V2_STORE_TO_WEBHOOK[String(sub.store)])
     && (sub.environment === 'production' || sub.environment === 'sandbox'))
     .sort((a, b) => (b.current_period_starts_at ?? 0) - (a.current_period_starts_at ?? 0));
-  const sub = live[0];
-  if (!sub) return [];
-  const startsAt = sub.current_period_starts_at as number;
-  const base = {
-    app_user_id: userId,
-    product_id: REVENUECAT_V2_PRODUCT_IDS[sub.product_id as string]!,
-    store: V2_STORE_TO_WEBHOOK[sub.store as string]!,
-    environment: sub.environment === 'sandbox' ? 'SANDBOX' : 'PRODUCTION',
-    expiration_at_ms: sub.current_period_ends_at as number,
-  };
-  const events: SanitizedBillingEvent[] = [{ ...base, id: `reconcile:${sub.id}:${startsAt}`, type: 'RENEWAL', event_timestamp_ms: startsAt }];
-  if (sub.auto_renewal_status === 'will_not_renew') {
-    events.push({ ...base, id: `reconcile-cancel:${sub.id}:${startsAt}`, type: 'CANCELLATION', cancel_reason: 'UNSUBSCRIBE', event_timestamp_ms: startsAt + 1 });
+  const pickedByScope = new Map<'os_tier' | 'coach_addon', RevenueCatV2Subscription>();
+  for (const sub of live) {
+    const storeProductId = REVENUECAT_V2_PRODUCT_IDS[sub.product_id as string]!;
+    const coachProduct = coachBillingProductFor(storeProductId);
+    const scope: 'os_tier' | 'coach_addon' = coachProduct?.entitlementScope === 'coach_addon' ? 'coach_addon' : 'os_tier';
+    if (!pickedByScope.has(scope)) pickedByScope.set(scope, sub);
+  }
+  const events: SanitizedBillingEvent[] = [];
+  for (const sub of pickedByScope.values()) {
+    const startsAt = sub.current_period_starts_at as number;
+    const base = {
+      app_user_id: userId,
+      product_id: REVENUECAT_V2_PRODUCT_IDS[sub.product_id as string]!,
+      store: V2_STORE_TO_WEBHOOK[sub.store as string]!,
+      environment: sub.environment === 'sandbox' ? 'SANDBOX' : 'PRODUCTION',
+      expiration_at_ms: sub.current_period_ends_at as number,
+    };
+    events.push({ ...base, id: `reconcile:${sub.id}:${startsAt}`, type: 'RENEWAL', event_timestamp_ms: startsAt });
+    if (sub.auto_renewal_status === 'will_not_renew') {
+      events.push({ ...base, id: `reconcile-cancel:${sub.id}:${startsAt}`, type: 'CANCELLATION', cancel_reason: 'UNSUBSCRIBE', event_timestamp_ms: startsAt + 1 });
+    }
   }
   return events;
 }

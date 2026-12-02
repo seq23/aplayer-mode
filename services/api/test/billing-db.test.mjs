@@ -728,10 +728,12 @@ test('0110: Group 2 standalone/stacked Virtual AI Coach is isolated from Group 1
   assert.deepEqual(await coachTier(standalone), { tier: 'none', full: false });
   assert.equal((await coachAddon(standalone)).status, 'expired');
 
-  // Client roles cannot write coach_addon_entitlements directly.
+  // Client roles cannot write coach_addon_entitlements directly or probe other users' tiers.
   for (const role of ['authenticated', 'anon']) {
     await rejects(asRole(role, standalone, "update public.coach_addon_entitlements set status = 'active' where user_id = $1", [standalone]), /permission denied/);
     await rejects(asRole(role, standalone, "insert into public.coach_addon_entitlements (user_id, plan, status) values ($1, 'virtual_coach', 'active')", [standalone]), /permission denied/);
+    await rejects(asRole(role, standalone, 'select private.apm_coach_access_tier($1)', [standalone]), /permission denied/);
+    await rejects(asRole(role, standalone, 'select private.apm_has_virtual_coach_access($1)', [standalone]), /permission denied/);
   }
 });
 
@@ -810,7 +812,7 @@ test('0111: minute ledger is atomic, idempotent, upgrades mid-month, settles acc
     await rejects(asRole(role, u, 'select public.apm_service_coach_minute_balance($1)', [u]), /permission denied/);
     await rejects(asRole(role, u, "select public.apm_service_coach_ensure_monthly_grant($1, '2026-12', 900)", [u]), /permission denied/);
     await rejects(asRole(role, u, "select public.apm_service_coach_reserve_call($1, 'call-1', 600)", [u]), /permission denied/);
-    await rejects(asRole(role, u, "select public.apm_service_coach_settle_call('call-1', 60)"), /permission denied/);
+    await rejects(asRole(role, u, "select public.apm_service_coach_settle_call($1, 'call-1', 60)", [u]), /permission denied/);
     await rejects(asRole(role, u, 'select public.apm_coach_media_cost_microusd_since($1, now())', [u]), /permission denied/);
   }
 
@@ -827,10 +829,14 @@ test('0111: minute ledger is atomic, idempotent, upgrades mid-month, settles acc
   const r1Replay = (await service("select public.apm_service_coach_reserve_call($1, 'call-1', 600) r", [u])).rows[0].r;
   assert.deepEqual(r1Replay, { reserved: true, replayed: true, reservedSeconds: 600, balanceAfter: 300 });
 
-  const s1 = (await service("select public.apm_service_coach_settle_call('call-1', 180) r")).rows[0].r;
+  // Another user cannot settle u's call (cross-user IDOR refused with coach_call_not_found).
+  const other = await newUser();
+  await rejects(service("select public.apm_service_coach_settle_call($1, 'call-1', 10)", [other]), /coach_call_not_found/);
+
+  const s1 = (await service("select public.apm_service_coach_settle_call($1, 'call-1', 180) r", [u])).rows[0].r;
   assert.deepEqual(s1, { settled: true, replayed: false, chargedSeconds: 180, refundedSeconds: 420, balanceAfter: 720 });
   // Replay settle is a no-op.
-  const s1Replay = (await service("select public.apm_service_coach_settle_call('call-1', 180) r")).rows[0].r;
+  const s1Replay = (await service("select public.apm_service_coach_settle_call($1, 'call-1', 180) r", [u])).rows[0].r;
   assert.deepEqual(s1Replay, { settled: false, replayed: true, chargedSeconds: 0, refundedSeconds: 0, balanceAfter: 720 });
 
   // Mid-month upgrade Cindy (900s) -> Full Coach (3600s): credits exact +2700s delta -> 3420s remaining.
@@ -845,7 +851,7 @@ test('0111: minute ledger is atomic, idempotent, upgrades mid-month, settles acc
   for (let i = 1; i <= 4; i += 1) {
     const res = (await service('select public.apm_service_coach_reserve_call($1, $2, 900) r', [u, `drain-${i}`])).rows[0].r;
     assert.equal(res.reserved, true);
-    await service('select public.apm_service_coach_settle_call($1, 900)', [`drain-${i}`]);
+    await service('select public.apm_service_coach_settle_call($1, $2, 900)', [u, `drain-${i}`]);
   }
   const empty = (await service("select public.apm_service_coach_reserve_call($1, 'drain-5', 900) r", [u])).rows[0].r;
   assert.deepEqual(empty, { reserved: false, replayed: false, reservedSeconds: 0, balanceAfter: 0 });

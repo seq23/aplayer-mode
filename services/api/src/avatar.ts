@@ -34,6 +34,49 @@ export type DynamicClipStatus = 'queued' | 'rendering' | 'ready' | 'failed';
 
 /** Conservative per-clip render cost estimate ($0.28 = 280,000 micro-USD). */
 export const DYNAMIC_CLIP_ESTIMATED_MICROUSD = 280_000;
+/** Max avatar webhook JSON body size (64 KB, matching RevenueCat webhook guard). */
+export const MAX_AVATAR_WEBHOOK_BYTES = 64 * 1024;
+/** Max rendered MP4 size accepted from D-ID / HeyGen (25 MB) to bound Worker memory. */
+export const MAX_DYNAMIC_CLIP_BYTES = 25 * 1024 * 1024;
+
+const ALLOWED_AVATAR_CDN_SUFFIXES: ReadonlyArray<string> = [
+  '.d-id.com',
+  '.heygen.com',
+  '.heygen.ai',
+  '.heygen.io',
+  '.cloudfront.net',
+  '.s3.amazonaws.com',
+  '.s3.us-west-2.amazonaws.com',
+  '.s3.us-east-1.amazonaws.com',
+];
+
+const ALLOWED_AVATAR_CDN_EXACT: ReadonlySet<string> = new Set([
+  'd-id.com',
+  'api.d-id.com',
+  'heygen.com',
+  'heygen.ai',
+  'heygen.io',
+]);
+
+/**
+ * Strict SSRF guard for avatar webhook `result_url`: requires HTTPS, no embedded credentials,
+ * default port only, non-IP hostname, and an explicit D-ID / HeyGen CDN domain allowlist.
+ */
+export function isAllowedAvatarMediaUrl(raw: string): boolean {
+  if (!raw || raw.length > 2000) return false;
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== 'https:') return false;
+  if (parsed.username || parsed.password || parsed.port) return false;
+  const host = parsed.hostname.toLowerCase();
+  if (!host || host === 'localhost' || /^\d+\.\d+\.\d+\.\d+$/.test(host) || host.includes(':')) return false;
+  if (ALLOWED_AVATAR_CDN_EXACT.has(host)) return true;
+  return ALLOWED_AVATAR_CDN_SUFFIXES.some((suffix) => host.endsWith(suffix) && host.length > suffix.length);
+}
 
 export interface CoachDynamicClipRow {
   id: string;
@@ -370,7 +413,7 @@ export async function handleAvatarWebhook(
   env: ApiEnv,
   request: Request,
   fetcher: typeof fetch = fetch,
-): Promise<{ status: 200 | 400 | 401 | 404 | 502 | 503; body: Record<string, unknown> }> {
+): Promise<{ status: 200 | 400 | 401 | 404 | 413 | 502 | 503; body: Record<string, unknown> }> {
   const secret = env.AVATAR_WEBHOOK_SECRET;
   if (!secret || secret.length < 32 || !env.SUPABASE_SECRET_KEY) {
     return { status: 503, body: { error: 'avatar_webhook_not_configured' } };
@@ -380,9 +423,18 @@ export async function handleAvatarWebhook(
     return { status: 401, body: { error: 'unauthorized' } };
   }
 
+  const declaredLength = Number(request.headers.get('content-length') ?? '0');
+  if (Number.isFinite(declaredLength) && declaredLength > MAX_AVATAR_WEBHOOK_BYTES) {
+    return { status: 413, body: { error: 'payload_too_large' } };
+  }
+
   let body: Record<string, unknown>;
   try {
-    const parsed = await request.json();
+    const rawText = await request.text();
+    if (new TextEncoder().encode(rawText).byteLength > MAX_AVATAR_WEBHOOK_BYTES) {
+      return { status: 413, body: { error: 'payload_too_large' } };
+    }
+    const parsed = JSON.parse(rawText);
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
       return { status: 400, body: { error: 'invalid_request' } };
     }
@@ -421,21 +473,33 @@ export async function handleAvatarWebhook(
     return { status: 404, body: { error: 'clip_not_found' } };
   }
 
+  // Idempotency: once a clip is ready in R2, never re-fetch or downgrade it on replayed webhooks.
+  if (clip.status === 'ready') {
+    return { status: 200, body: { ok: true, clipId: clip.id, status: 'ready', replayed: true } };
+  }
+
   const now = new Date().toISOString();
   const isDone = rawStatus === 'done' || rawStatus === 'completed' || rawStatus === 'avatar_video.success';
   const isFailed = rawStatus === 'error' || rawStatus === 'failed' || rawStatus === 'rejected' || rawStatus === 'avatar_video.fail';
 
   if (isDone) {
-    if (!/^https:\/\/.{6,2000}$/.test(resultUrl)) {
+    if (!isAllowedAvatarMediaUrl(resultUrl)) {
       return { status: 400, body: { error: 'invalid_result_url' } };
     }
-    const r2Key = clip.r2_key ?? `clips/${clip.user_id}/${clip.id}.mp4`;
+    const r2Key = `clips/${clip.user_id}/${clip.id}.mp4`;
     if (env.COACH_MEDIA_BUCKET) {
-      const mediaRes = await fetcher(resultUrl);
+      const mediaRes = await fetcher(resultUrl, { redirect: 'error' });
       if (!mediaRes.ok) {
         return { status: 502, body: { error: 'clip_download_failed' } };
       }
+      const mediaLength = Number(mediaRes.headers.get('content-length') ?? '0');
+      if (Number.isFinite(mediaLength) && mediaLength > MAX_DYNAMIC_CLIP_BYTES) {
+        return { status: 413, body: { error: 'clip_too_large' } };
+      }
       const bytes = await mediaRes.arrayBuffer();
+      if (bytes.byteLength > MAX_DYNAMIC_CLIP_BYTES) {
+        return { status: 413, body: { error: 'clip_too_large' } };
+      }
       await env.COACH_MEDIA_BUCKET.put(r2Key, bytes, { httpMetadata: { contentType: 'video/mp4' } });
     }
     await supabaseRest(env, SERVICE_ROLE_TOKEN, `/rest/v1/coach_dynamic_clips?id=eq.${encodeURIComponent(clip.id)}`, {

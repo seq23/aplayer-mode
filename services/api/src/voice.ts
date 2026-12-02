@@ -313,7 +313,11 @@ export async function startLiveVoiceSession(input: {
   }
 
   if (!signedUrl) {
-    await serviceRpc(input.env, 'apm_service_coach_settle_call', { p_call_id: callId, p_actual_seconds: 0 }).catch(() => undefined);
+    await serviceRpc(input.env, 'apm_service_coach_settle_call', {
+      p_user_id: input.userId,
+      p_call_id: callId,
+      p_actual_seconds: 0,
+    }).catch(() => undefined);
     return {
       ok: false,
       status: 502,
@@ -361,6 +365,7 @@ export async function endLiveVoiceSession(input: {
     refundedSeconds: number;
     balanceAfter: number;
   }>(input.env, 'apm_service_coach_settle_call', {
+    p_user_id: input.userId,
     p_call_id: input.callId,
     p_actual_seconds: clamped,
   });

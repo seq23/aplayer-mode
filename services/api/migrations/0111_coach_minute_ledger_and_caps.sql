@@ -178,6 +178,7 @@ end;
 $$;
 
 create or replace function private.apm_coach_settle_call(
+  p_user_id uuid,
   p_call_id text,
   p_actual_seconds integer
 )
@@ -195,11 +196,15 @@ declare
   v_refund integer;
   v_kind text;
 begin
-  if p_call_id is null or char_length(p_call_id) not between 1 and 120 then
+  if p_user_id is null or p_call_id is null or char_length(p_call_id) not between 1 and 120 then
     raise exception 'coach_invalid_request' using errcode = '22023';
   end if;
 
-  select * into v_res from private.coach_minute_ledger where reference_id = 'call_reserve:' || p_call_id and kind = 'call_reserve';
+  select * into v_res
+    from private.coach_minute_ledger
+   where reference_id = 'call_reserve:' || p_call_id
+     and kind = 'call_reserve'
+     and user_id = p_user_id;
   if v_res.id is null then
     raise exception 'coach_call_not_found' using errcode = 'P0002';
   end if;
@@ -247,27 +252,27 @@ create or replace function public.apm_service_coach_reserve_call(p_user_id uuid,
 returns jsonb language sql volatile security invoker set search_path = ''
 as $$ select private.apm_coach_reserve_call(p_user_id, p_call_id, p_max_seconds); $$;
 
-create or replace function public.apm_service_coach_settle_call(p_call_id text, p_actual_seconds integer)
+create or replace function public.apm_service_coach_settle_call(p_user_id uuid, p_call_id text, p_actual_seconds integer)
 returns jsonb language sql volatile security invoker set search_path = ''
-as $$ select private.apm_coach_settle_call(p_call_id, p_actual_seconds); $$;
+as $$ select private.apm_coach_settle_call(p_user_id, p_call_id, p_actual_seconds); $$;
 
 revoke all on function private.apm_coach_minute_balance(uuid) from public, anon, authenticated;
 revoke all on function private.apm_coach_ensure_monthly_grant(uuid, text, integer) from public, anon, authenticated;
 revoke all on function private.apm_coach_reserve_call(uuid, text, integer) from public, anon, authenticated;
-revoke all on function private.apm_coach_settle_call(text, integer) from public, anon, authenticated;
+revoke all on function private.apm_coach_settle_call(uuid, text, integer) from public, anon, authenticated;
 revoke all on function public.apm_service_coach_minute_balance(uuid) from public, anon, authenticated;
 revoke all on function public.apm_service_coach_ensure_monthly_grant(uuid, text, integer) from public, anon, authenticated;
 revoke all on function public.apm_service_coach_reserve_call(uuid, text, integer) from public, anon, authenticated;
-revoke all on function public.apm_service_coach_settle_call(text, integer) from public, anon, authenticated;
+revoke all on function public.apm_service_coach_settle_call(uuid, text, integer) from public, anon, authenticated;
 
 grant execute on function private.apm_coach_minute_balance(uuid) to service_role;
 grant execute on function private.apm_coach_ensure_monthly_grant(uuid, text, integer) to service_role;
 grant execute on function private.apm_coach_reserve_call(uuid, text, integer) to service_role;
-grant execute on function private.apm_coach_settle_call(text, integer) to service_role;
+grant execute on function private.apm_coach_settle_call(uuid, text, integer) to service_role;
 grant execute on function public.apm_service_coach_minute_balance(uuid) to service_role;
 grant execute on function public.apm_service_coach_ensure_monthly_grant(uuid, text, integer) to service_role;
 grant execute on function public.apm_service_coach_reserve_call(uuid, text, integer) to service_role;
-grant execute on function public.apm_service_coach_settle_call(text, integer) to service_role;
+grant execute on function public.apm_service_coach_settle_call(uuid, text, integer) to service_role;
 
 -- ---------------------------------------------------------------------------
 -- 3. Dynamic personalized talking-photo clips (Layer 3)
@@ -352,7 +357,7 @@ returns bigint
 language sql
 stable
 security definer
-set search_path = public
+set search_path = ''
 as $$
   select coalesce(sum(greatest(cost_microusd, 0)), 0)::bigint
     from public.coach_media_usage_events

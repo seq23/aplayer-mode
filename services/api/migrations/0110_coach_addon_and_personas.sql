@@ -172,10 +172,10 @@ as $$
   select private.apm_coach_access_tier(p_user_id) = 'full_coach';
 $$;
 
-revoke all on function private.apm_coach_access_tier(uuid) from public, anon;
-grant execute on function private.apm_coach_access_tier(uuid) to authenticated, service_role;
-revoke all on function private.apm_has_virtual_coach_access(uuid) from public, anon;
-grant execute on function private.apm_has_virtual_coach_access(uuid) to authenticated, service_role;
+revoke all on function private.apm_coach_access_tier(uuid) from public, anon, authenticated;
+grant execute on function private.apm_coach_access_tier(uuid) to service_role;
+revoke all on function private.apm_has_virtual_coach_access(uuid) from public, anon, authenticated;
+grant execute on function private.apm_has_virtual_coach_access(uuid) to service_role;
 
 -- Governed writer for user_coach_preferences (enforces server-side tier gating).
 -- Always uses auth.uid() internally so a client can never write another user's preferences.

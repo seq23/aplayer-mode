@@ -169,8 +169,11 @@ function mockBackend({
       if (heygenStatus >= 400) return json({ error: 'heygen_down' }, heygenStatus);
       return json({ data: { video_id: 'heygen_job_456' } }, heygenStatus);
     }
-    if (href === 'https://render-cdn.example.com/video.mp4') {
+    if (href === 'https://files2.heygen.ai/video.mp4') {
       return new Response(new Uint8Array([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70]), { status: 200, headers: { 'content-type': 'video/mp4' } });
+    }
+    if (href === 'https://files2.heygen.ai/oversized.mp4') {
+      return new Response(new Uint8Array([0x00]), { status: 200, headers: { 'content-type': 'video/mp4', 'content-length': String(30 * 1024 * 1024) } });
     }
 
     if (href.endsWith('/auth/v1/user')) return headers.get('authorization') === 'Bearer user-jwt' ? json({ id: USER }) : json({ message: 'bad jwt' }, 401);
@@ -475,19 +478,48 @@ test('Layer 3 dynamic clips: D-ID primary, HeyGen fallback, BHPC guards, constan
     assert.equal(m.calls.did.length, 1);
     assert.equal(m.calls.heygen.length, 1);
 
-    // Webhook rejects unconfigured (503) and wrong secret (401).
+    // Webhook rejects unconfigured (503), wrong secret (401), SSRF/non-allowlisted URLs (400), and oversized MP4s (413).
     assert.equal((await entry.fetch(new Request('https://api.example.com/v1/webhooks/avatar', { method: 'POST', body: '{}' }), baseEnv({ AVATAR_WEBHOOK_SECRET: undefined }))).status, 503);
     assert.equal((await entry.fetch(new Request('https://api.example.com/v1/webhooks/avatar', { method: 'POST', headers: { 'x-avatar-webhook-secret': 'wrong' }, body: '{}' }), baseEnv())).status, 401);
+    for (const badUrl of [
+      'http://files2.heygen.ai/video.mp4',
+      'https://169.254.169.254/latest/meta-data/',
+      'https://evil.example.com/video.mp4',
+      'https://user:pass@files2.heygen.ai/video.mp4',
+      'https://files2.heygen.ai:8443/video.mp4',
+    ]) {
+      const ssrfRes = await entry.fetch(new Request('https://api.example.com/v1/webhooks/avatar', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-avatar-webhook-secret': WEBHOOK_SECRET },
+        body: JSON.stringify({ event_type: 'avatar_video.success', event_data: { video_id: 'heygen_job_456', url: badUrl } }),
+      }), baseEnv({ COACH_MEDIA_BUCKET: r2 }));
+      assert.equal(ssrfRes.status, 400, `SSRF URL rejected: ${badUrl}`);
+    }
+    const oversizedRes = await entry.fetch(new Request('https://api.example.com/v1/webhooks/avatar', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-avatar-webhook-secret': WEBHOOK_SECRET },
+      body: JSON.stringify({ event_type: 'avatar_video.success', event_data: { video_id: 'heygen_job_456', url: 'https://files2.heygen.ai/oversized.mp4' } }),
+    }), baseEnv({ COACH_MEDIA_BUCKET: r2 }));
+    assert.equal(oversizedRes.status, 413, 'oversized rendered clip rejected before buffering');
 
     // Valid webhook downloads MP4 into user-scoped R2 key and marks clip ready.
     const hookRes = await entry.fetch(new Request('https://api.example.com/v1/webhooks/avatar', {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-avatar-webhook-secret': WEBHOOK_SECRET },
-      body: JSON.stringify({ event_type: 'avatar_video.success', event_data: { video_id: 'heygen_job_456', url: 'https://render-cdn.example.com/video.mp4' } }),
+      body: JSON.stringify({ event_type: 'avatar_video.success', event_data: { video_id: 'heygen_job_456', url: 'https://files2.heygen.ai/video.mp4' } }),
     }), baseEnv({ COACH_MEDIA_BUCKET: r2 }));
     assert.equal(hookRes.status, 200);
     const r2Key = `clips/${USER}/${created.clipId}.mp4`;
     assert.ok(r2.store.has(r2Key), 'finished MP4 stored in user-scoped R2 prefix');
+
+    // Replayed failure webhook cannot downgrade an already-ready clip.
+    const replayFail = await entry.fetch(new Request('https://api.example.com/v1/webhooks/avatar', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-avatar-webhook-secret': WEBHOOK_SECRET },
+      body: JSON.stringify({ event_type: 'avatar_video.fail', event_data: { video_id: 'heygen_job_456' } }),
+    }), baseEnv({ COACH_MEDIA_BUCKET: r2 }));
+    assert.equal(replayFail.status, 200);
+    assert.equal((await replayFail.json()).replayed, true);
 
     // Poll status & stream authenticated media.
     const statusBody = await (await entry.fetch(new Request(`https://api.example.com/v1/apm/coach/clips/${created.clipId}`, { headers: authHeaders }), baseEnv({ COACH_MEDIA_BUCKET: r2 }))).json();
@@ -555,6 +587,8 @@ test('Layer 4 live voice: reserves atomically, releases on provider failure, blo
     assert.equal(endRes.status, 200);
     const ended = await endRes.json();
     assert.equal(ended.chargedSeconds, 215);
+    const settleRpc = m.calls.ledgerRpcs.find((r) => r.fn === 'settle');
+    assert.equal(settleRpc.body.p_user_id, USER, 'settle RPC binds authenticated user id to prevent cross-user IDOR');
     assert.equal(m.calls.usageWrites.length, 1);
     assert.equal(m.calls.audits.length, 1, 'safety stop during live call is audited');
     assert.equal(m.calls.audits[0].p_event_type, 'coaching.safety_stop');
@@ -576,6 +610,7 @@ test('Layer 4 live voice: reserves atomically, releases on provider failure, blo
     const reserveCall = m.calls.ledgerRpcs.find((r) => r.fn === 'reserve');
     const releaseCall = m.calls.ledgerRpcs.find((r) => r.fn === 'settle');
     assert.equal(reserveCall.body.p_max_seconds, 600, 'cindy_only single-call cap is 600s');
+    assert.equal(releaseCall.body.p_user_id, USER, 'rollback settle passes authenticated user id');
     assert.equal(releaseCall.body.p_actual_seconds, 0, 'failed start releases 100% of reserved seconds');
   } finally { m.restore(); }
 
