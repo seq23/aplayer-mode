@@ -200,8 +200,11 @@ export const CHECKS: Record<string, Check> = {
     run: (c) => {
       signInToToday(c);
       openSettings(c);
-      // Tap the unique ListRow detail for Settings → Autopilot so we never hit the non-clickable "Autopilot" CardTitle in Your plan.
-      c.ui.tap(/Routine work APM may do/);
+      // Scroll Life → Life areas into view (immediately above Life → Autopilot), then tap the Autopilot button (not Your plan CardTitle).
+      c.ui.clearPoint('Life areas');
+      const row = c.ui.tree().find((e) => /Button/i.test(e.type) && e.text === 'Autopilot');
+      if (!row) throw new Error('Autopilot settings button not found after scrolling to Life areas');
+      c.ui.tapPoint(Math.round((row.box.x1 + row.box.x2) / 2), Math.round((row.box.y1 + row.box.y2) / 2), 'tap-autopilot-row');
       waitScreen(c, 'Standing authority, inside your rules.', 'Autopilot settings screen');
       return 'Opened Settings → Autopilot cleanly';
     },
