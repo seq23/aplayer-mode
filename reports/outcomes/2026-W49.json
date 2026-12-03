@@ -1,0 +1,98 @@
+{
+  "schema_version": 1,
+  "week": "2026-W49",
+  "generated_at": "2026-12-03T15:50:42.803Z",
+  "compared_with": "2026-W48",
+  "hosts": 3,
+  "red_hosts": 0,
+  "sites": [
+    {
+      "host": "aplayermode.com",
+      "repo": "sprylabs-hpc-site",
+      "label": "A Player Mode front door",
+      "path": "/",
+      "status": 200,
+      "ms": 436,
+      "bytes": 92932,
+      "final_url": "https://aplayermode.com/",
+      "html": true,
+      "title": "A Player Mode | Your five-person executive team",
+      "artifacts": {
+        "/robots.txt": 200,
+        "/sitemap.xml": 200,
+        "/llms.txt": 200
+      },
+      "sitemap_urls": 27,
+      "llms_words": 524,
+      "red": [],
+      "deltas": {
+        "ms": {
+          "from": 428,
+          "to": 436,
+          "delta": 8
+        },
+        "bytes": {
+          "from": 92279,
+          "to": 92932,
+          "delta": 653
+        },
+        "sitemap_urls": {
+          "from": 26,
+          "to": 27,
+          "delta": 1
+        }
+      }
+    },
+    {
+      "host": "app.aplayermode.com",
+      "repo": "aplayer-mode",
+      "label": "A Player Mode web app",
+      "path": "/",
+      "status": 200,
+      "ms": 357,
+      "bytes": 3008,
+      "final_url": "https://app.aplayermode.com/",
+      "html": true,
+      "title": "A Player Mode",
+      "artifacts": {
+        "/robots.txt": 200,
+        "/sitemap.xml": 200
+      },
+      "sitemap_urls": 0,
+      "red": [],
+      "deltas": {
+        "ms": {
+          "from": 201,
+          "to": 357,
+          "delta": 156
+        },
+        "bytes": {
+          "from": 2541,
+          "to": 3008,
+          "delta": 467
+        }
+      }
+    },
+    {
+      "host": "api.aplayermode.com",
+      "repo": "aplayer-mode",
+      "label": "A Player Mode API",
+      "path": "/v1/health",
+      "status": 200,
+      "ms": 307,
+      "bytes": 188,
+      "final_url": "https://api.aplayermode.com/v1/health",
+      "html": false,
+      "title": null,
+      "artifacts": {},
+      "red": [],
+      "deltas": {
+        "ms": {
+          "from": 190,
+          "to": 307,
+          "delta": 117
+        }
+      }
+    }
+  ]
+}
