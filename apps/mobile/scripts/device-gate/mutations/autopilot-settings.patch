@@ -1,0 +1,15 @@
+# check: autopilot-settings
+# breaks: Settings omits the Autopilot row
+diff --git a/apps/mobile/app/settings/index.tsx b/apps/mobile/app/settings/index.tsx
+index 1fe01fd..8d4be57 100644
+--- a/apps/mobile/app/settings/index.tsx
++++ b/apps/mobile/app/settings/index.tsx
+@@ -146,7 +146,7 @@ export default function SettingsScreen() {
+       <ListRow icon="edit-3" title="Diary" detail="Jot something down. No coaching." onPress={() => router.push('/diary')} />
+       <ListRow icon="bar-chart-2" title="Weekly debrief" detail="A five-minute look back at your week." onPress={() => router.push('/review')} />
+       <ListRow icon="home" title="Life areas" detail="Birthdays, bills, appointments and the rest of life admin." onPress={() => router.push('/settings/life')} />
+-      <ListRow icon="zap" title="Autopilot" detail="Routine work APM may do inside rules you set. Never money or health." onPress={() => router.push('/settings/autopilot')} />
++      {null}
+ 
+       {status === 'signed_in' ? (
+         <>

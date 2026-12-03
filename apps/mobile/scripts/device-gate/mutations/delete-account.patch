@@ -1,0 +1,15 @@
+# check: delete-account
+# breaks: Settings Delete my account button does nothing
+diff --git a/apps/mobile/app/settings/index.tsx b/apps/mobile/app/settings/index.tsx
+index 1fe01fd..2841afb 100644
+--- a/apps/mobile/app/settings/index.tsx
++++ b/apps/mobile/app/settings/index.tsx
+@@ -182,7 +182,7 @@ export default function SettingsScreen() {
+             {!confirmDelete ? (
+               <>
+                 <Body>Delete your account and everything APM holds about you. Connected calendars and email are disconnected too.</Body>
+-                <Button label="Delete my account" variant="danger" onPress={() => setConfirmDelete(true)} />
++                <Button label="Delete my account" variant="danger" onPress={() => undefined} />
+               </>
+             ) : (
+               <>

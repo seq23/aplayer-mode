@@ -1,0 +1,42 @@
+# THE DEVICE GATE (docs/device-gate.md, apps/mobile/scripts/device-gate/checks.ts):
+# A Player Mode's real iPhone app (Release for iOS Simulator) walked on free GitHub macOS runners
+# via seq23/device-gate v1.1.0. Two Release builds, zero secrets:
+#   - store build (clean env, no EXPO_PUBLIC_APM_PREVIEW): first-open verifies zero "Preview only" copy.
+#   - gate build (EXPO_PUBLIC_APM_PREVIEW=1): any email + any 6 digits signs in against the in-app preview server.
+name: Device gate (Simulator)
+on:
+  schedule:
+    - cron: '0 8 * * *'   # 02:00 CST / 03:00 CDT
+  workflow_dispatch:
+    inputs:
+      group:
+        description: 'One group (A-E) of apps/mobile/scripts/device-gate/groups.json, or all'
+        default: all
+        type: choice
+        options: [all, A, B, C, D, E]
+      mutate:
+        description: 'Mutation proof: patch names in apps/mobile/scripts/device-gate/mutations/, all, or none'
+        default: none
+        type: string
+  push:
+    branches: ['device-gate/mutate**']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: device-gate-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  gate:
+    uses: seq23/device-gate/.github/workflows/gate.yml@d659526f639c82400a25b4261d8f78e2b4891648   # v1.1.1
+    with:
+      app-name: APlayerMode
+      app-dir: apps/mobile
+      install-dir: '.'
+      build-paths: apps/mobile/app apps/mobile/src apps/mobile/assets apps/mobile/package.json apps/mobile/app.json apps/mobile/metro.config.js apps/mobile/tsconfig.json packages package.json package-lock.json
+      gate-build-env: |
+        export EXPO_PUBLIC_APM_PREVIEW=1
+        export EXPO_PUBLIC_TERMS_URL=https://app.aplayermode.com/terms
+        export EXPO_PUBLIC_PRIVACY_POLICY_URL=https://app.aplayermode.com/privacy
+      mutate: ${{ github.event.inputs.mutate || (startsWith(github.ref_name, 'device-gate/mutate') && 'all') || 'none' }}
+      group: ${{ github.event.inputs.group || 'all' }}

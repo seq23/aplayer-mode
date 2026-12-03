@@ -1,0 +1,15 @@
+# check: sign-in
+# breaks: Account screen drops Welcome back heading
+diff --git a/apps/mobile/app/account.tsx b/apps/mobile/app/account.tsx
+index d06ba5c..9de9b08 100644
+--- a/apps/mobile/app/account.tsx
++++ b/apps/mobile/app/account.tsx
+@@ -7,7 +7,7 @@ export default function AccountScreen() {
+   return (
+     <Screen fullBleed>
+       <AccountPanel
+-        title="Welcome back"
++        title="Broken"
+         sub="Sign in the way you saved your plan. No passwords."
+         onDone={() => router.replace('/')}
+         onLater={() => (router.canGoBack() ? router.back() : router.replace('/welcome'))}

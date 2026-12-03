@@ -1,0 +1,8 @@
+{
+  "_why": "9 journeys across 5 Simulator groups (2 per group, 1 in E)",
+  "A": ["first-open", "sign-in"],
+  "B": ["intake-to-today", "tabs-radar-goals-coach"],
+  "C": ["report-this", "paywall-unpaid"],
+  "D": ["autopilot-settings", "export-data"],
+  "E": ["delete-account"]
+}

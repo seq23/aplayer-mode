@@ -1,0 +1,13 @@
+# check: intake-to-today
+# breaks: Age gate confirmation fails to advance to health consent
+diff --git a/apps/mobile/app/age.tsx b/apps/mobile/app/age.tsx
+index 3040a7a..dd696fb 100644
+--- a/apps/mobile/app/age.tsx
++++ b/apps/mobile/app/age.tsx
+@@ -8,5 +8,5 @@ import { AgeGateView } from '../src/components/consent/ConsentViews';
+  */
+ export default function AgeScreen() {
+   const { next } = useLocalSearchParams<{ next?: string }>();
+-  return <AgeGateView onConfirmed={() => (next === 'join' ? router.replace('/join') : router.replace('/health-consent'))} />;
++  return <AgeGateView onConfirmed={() => (next === 'join' ? router.replace('/join') : router.replace('/welcome'))} />;
+ }
