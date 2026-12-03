@@ -151,7 +151,7 @@ export const CHECKS: Record<string, Check> = {
       // Walk the real Quick Start intake all the way to the generated OS summary & Today tab.
       const has = (els: ReturnType<typeof c.ui.tree>, m: string | RegExp) =>
         els.some((e) => (typeof m === 'string' ? e.text === m || e.text.includes(m) : m.test(e.text)));
-      for (let step = 0; step < 45; step++) {
+      for (let step = 0; step < 80; step++) {
         const els = c.ui.tree();
         if (has(els, 'Settings') && (has(els, 'Today') || has(els, 'Today, current tab'))) break;
 
@@ -211,9 +211,10 @@ export const CHECKS: Record<string, Check> = {
           c.ui.tap('15 minutes after I wake');
         } else if (has(els, 'Start my plan')) {
           tapSticky(c, 'Start my plan');
-          c.ui.waitFor((e) => !has(e, 'Starting…'), 30_000, 'Plan install finished', false);
+          c.ui.waitFor((e) => !has(e, 'Start my plan') && !has(e, 'Starting…'), 30_000, 'Plan install finished', false);
         } else if (has(els, 'Continue with a sample plan')) {
           c.ui.tap('Continue with a sample plan');
+          c.ui.waitFor((e) => !has(e, 'Continue with a sample plan'), 30_000, 'Sample plan activated', false);
         } else if (has(els, 'Decide later, show me Today')) {
           c.ui.tap('Decide later, show me Today');
         } else if (has(els, 'Go to Today')) {
@@ -228,7 +229,7 @@ export const CHECKS: Record<string, Check> = {
           tapSticky(c, 'Skip');
         } else {
           // Building/synthesizing screen — wait briefly for the next screen to settle.
-          c.ui.waitFor((e) => has(e, 'Start my plan') || has(e, 'Settings') || has(e, 'Continue') || has(e, 'Build my plan now'), 15_000, 'Next intake screen', false);
+          c.ui.waitFor((e) => has(e, 'Start my plan') || has(e, 'Continue with a sample plan') || has(e, 'Settings') || has(e, 'Continue') || has(e, 'Build my plan now'), 15_000, 'Next intake screen', false);
         }
       }
 
