@@ -6,10 +6,14 @@
 // Every word checked comes from APM's own modules (src/content/sell.ts, src/content/consent.ts, src/preview/flag.ts,
 // @apm/policy PLAN_PRICES), never duplicated copy.
 import {
+  SHARE_ACTIONS,
   absent,
+  closeSheet,
+  distinct,
   fail,
   find,
   see,
+  waitLines,
   waitScreen,
   want,
   type Check,
@@ -318,21 +322,14 @@ export const CHECKS: Record<string, Check> = {
       waitScreen(c, 'Your data should not be trapped.', 'Export & Delete screen');
       see(c, 'Generate export', 'Generate export button');
       c.ui.tap('Generate export');
-      // Verify the real native iOS Share sheet opens (or export confirmation toast renders).
-      const sheet = c.ui.waitFor(
-        (els) => els.find((e) => /^(Close|Cancel|Copy|Save to Files)$/i.test(e.text) || /Export/i.test(e.text) && /ready|saved|shared|copied/i.test(e.text)),
-        30_000,
-        'iOS Share sheet or export confirmation',
-        false,
-      );
-      if (!sheet) fail('Tapping Generate export did not open the iOS Share sheet or show an export confirmation');
-      // Dismiss the native Share sheet cleanly if Close/Cancel is present.
-      const dismiss = c.ui.tree().find((e) => /^(Close|Cancel)$/i.test(e.text));
-      if (dismiss) {
-        c.ui.touchPoint(Math.round((dismiss.box.x1 + dismiss.box.x2) / 2), Math.round((dismiss.box.y1 + dismiss.box.y2) / 2), 'dismiss-share-sheet');
-      }
+      // Verify the real native iOS Share Sheet opens via Vision OCR (iOS draws it in a separate system process) and dismiss cleanly.
+      const sheetLines = waitLines(c, 'share', (lines) => distinct(lines, SHARE_ACTIONS) >= 2, 60_000)
+        ?? fail('Generate export did not open the iOS Share Sheet (OCR saw no share actions)');
+      const matchedActions = [...new Set(sheetLines.filter((l) => SHARE_ACTIONS.test(l.text)).map((l) => l.text))];
+      closeSheet(c, 'share', SHARE_ACTIONS);
+      waitScreen(c, 'Generate export', 'Export screen after dismissing Share Sheet');
       absent(c, 'The export did not finish. Try again.', 'No export error');
-      return `Tapped Generate export and verified native iOS export handoff ("${sheet?.text ?? 'share sheet'}")`;
+      return `Tapped Generate export and verified native iOS Share Sheet (${matchedActions.join(', ')}) and dismissed cleanly`;
     },
   },
 
