@@ -153,7 +153,7 @@ export const CHECKS: Record<string, Check> = {
         els.some((e) => (typeof m === 'string' ? e.text === m || e.text.includes(m) : m.test(e.text)));
       for (let step = 0; step < 80; step++) {
         const els = c.ui.tree();
-        if (has(els, 'Settings') && (has(els, 'Today') || has(els, 'Today, current tab'))) break;
+        if (els.some((e) => e.text === 'Settings') && els.some((e) => e.text === 'Today' || e.text === 'Today, current tab')) break;
 
         if (has(els, 'Which games are you playing right now?')) {
           c.ui.tap('Founder / entrepreneur');
