@@ -28,12 +28,15 @@ concurrency:
   cancel-in-progress: true
 jobs:
   gate:
-    uses: seq23/device-gate/.github/workflows/gate.yml@fc27b091ed067249bd5b33ff67e18423f4cff006   # v1.1.0
+    uses: seq23/device-gate/.github/workflows/gate.yml@d659526f639c82400a25b4261d8f78e2b4891648   # v1.1.1
     with:
       app-name: APlayerMode
       app-dir: apps/mobile
       install-dir: '.'
       build-paths: apps/mobile/app apps/mobile/src apps/mobile/assets apps/mobile/package.json apps/mobile/app.json apps/mobile/metro.config.js apps/mobile/tsconfig.json packages package.json package-lock.json
-      gate-build-env: export EXPO_PUBLIC_APM_PREVIEW=1
+      gate-build-env: |
+        export EXPO_PUBLIC_APM_PREVIEW=1
+        export EXPO_PUBLIC_TERMS_URL=https://app.aplayermode.com/terms
+        export EXPO_PUBLIC_PRIVACY_POLICY_URL=https://app.aplayermode.com/privacy
       mutate: ${{ github.event.inputs.mutate || (startsWith(github.ref_name, 'device-gate/mutate') && 'all') || 'none' }}
       group: ${{ github.event.inputs.group || 'all' }}

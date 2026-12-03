@@ -189,7 +189,6 @@ export const CHECKS: Record<string, Check> = {
       want(c, PLAN_PRICES.chief_of_staff.displayName, 'Tier 1 Executive Roundtable');
       want(c, PLAN_PRICES.life_os.displayName, 'Tier 2 Executive Suite');
       want(c, PLAN_PRICES.autopilot.displayName, 'Tier 3 Autopilot');
-      for (let i = 0; i < 4; i++) c.ui.swipeRaw(201, 660, 180, 0.25);
       want(c, 'Terms of Use', 'Terms of Use link');
       want(c, 'Privacy Policy', 'Privacy Policy link');
       return 'Plan screen displayed all 3 OS tiers and required legal disclosures';
@@ -201,9 +200,8 @@ export const CHECKS: Record<string, Check> = {
     run: (c) => {
       signInToToday(c);
       openSettings(c);
-      // Scroll past the "Your plan" card (which also shows "Autopilot" as a non-clickable CardTitle) to the Life → Autopilot row.
-      for (let i = 0; i < 3; i++) c.ui.swipeRaw(201, 660, 180, 0.25);
-      c.ui.tap(/^Autopilot$/);
+      // Tap the unique ListRow detail for Settings → Autopilot so we never hit the non-clickable "Autopilot" CardTitle in Your plan.
+      c.ui.tap(/Routine work APM may do/);
       waitScreen(c, 'Standing authority, inside your rules.', 'Autopilot settings screen');
       return 'Opened Settings → Autopilot cleanly';
     },
