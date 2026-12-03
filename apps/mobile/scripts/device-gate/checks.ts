@@ -45,9 +45,10 @@ function openGate(c: Ctx) {
 function tapSticky(c: Ctx, m: Match) {
   const els = c.ui.tree();
   const root = els[0]?.box ?? { x1: 0, y1: 0, x2: 402, y2: 874 };
-  const e = find(els, m);
-  if (!e || e.box.y1 < root.y1 || e.box.y2 > root.y2) {
+  const e = els.find((el) => Boolean(find([el], m)) && el.box.y1 >= root.y1 && el.box.y2 <= root.y2);
+  if (!e) {
     fail(`"${String(m)}" is not visible on screen`);
+    return;
   }
   c.ui.tapPoint(Math.round((e.box.x1 + e.box.x2) / 2), Math.round((e.box.y1 + e.box.y2) / 2), String(m));
   c.ui.steps++;
@@ -94,7 +95,7 @@ export const CHECKS: Record<string, Check> = {
     run: (c) => {
       openStore(c);
       want(c, HERO.headline, 'Welcome headline');
-      want(c, HAVE_ACCOUNT_LABEL, 'Existing account link');
+      waitScreen(c, HAVE_ACCOUNT_LABEL, 'Existing account link', 10_000);
       absent(c, /Preview only/i, 'Store build must never show Preview only copy');
       absent(c, PREVIEW_COPY.signIn, 'Store build must never show preview sign-in notice');
       return 'Store build opened Welcome cleanly with zero Preview only text';
@@ -188,6 +189,7 @@ export const CHECKS: Record<string, Check> = {
       want(c, PLAN_PRICES.chief_of_staff.displayName, 'Tier 1 Executive Roundtable');
       want(c, PLAN_PRICES.life_os.displayName, 'Tier 2 Executive Suite');
       want(c, PLAN_PRICES.autopilot.displayName, 'Tier 3 Autopilot');
+      for (let i = 0; i < 4; i++) c.ui.swipeRaw(201, 660, 180, 0.25);
       want(c, 'Terms of Use', 'Terms of Use link');
       want(c, 'Privacy Policy', 'Privacy Policy link');
       return 'Plan screen displayed all 3 OS tiers and required legal disclosures';
@@ -199,6 +201,8 @@ export const CHECKS: Record<string, Check> = {
     run: (c) => {
       signInToToday(c);
       openSettings(c);
+      // Scroll past the "Your plan" card (which also shows "Autopilot" as a non-clickable CardTitle) to the Life → Autopilot row.
+      for (let i = 0; i < 3; i++) c.ui.swipeRaw(201, 660, 180, 0.25);
       c.ui.tap(/^Autopilot$/);
       waitScreen(c, 'Standing authority, inside your rules.', 'Autopilot settings screen');
       return 'Opened Settings → Autopilot cleanly';
