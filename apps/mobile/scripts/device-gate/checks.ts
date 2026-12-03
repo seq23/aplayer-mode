@@ -147,7 +147,7 @@ export const CHECKS: Record<string, Check> = {
       // Walk the real Quick Start intake all the way to the generated OS summary & Today tab.
       const has = (els: ReturnType<typeof c.ui.tree>, m: string | RegExp) =>
         els.some((e) => (typeof m === 'string' ? e.text === m || e.text.includes(m) : m.test(e.text)));
-      for (let step = 0; step < 30; step++) {
+      for (let step = 0; step < 45; step++) {
         const els = c.ui.tree();
         if (has(els, 'Settings') && (has(els, 'Today') || has(els, 'Today, current tab'))) break;
 
@@ -158,6 +158,27 @@ export const CHECKS: Record<string, Check> = {
           c.ui.tap('Building');
         } else if (has(els, 'How full does your head feel right now?')) {
           tapSticky(c, /^(Skip|Continue)$/);
+        } else if (has(els, 'What are you carrying in your head right now?')) {
+          c.ui.tap('Deadlines');
+          tapSticky(c, 'Continue');
+        } else if (has(els, 'What do you want to make happen first?')) {
+          c.ui.tap('Launch a product');
+        } else if (has(els, 'By when?')) {
+          c.ui.tap('90 days');
+        } else if (has(els, 'Which first step could you do this week?')) {
+          c.ui.tap('Write the launch checklist');
+        } else if (has(els, 'Any hard deadlines in the next 90 days?')) {
+          c.ui.tap('None');
+          tapSticky(c, 'Continue');
+        } else if (has(els, 'What is fixed in your day?')) {
+          c.ui.tap('Nothing fixed');
+          tapSticky(c, 'Continue');
+        } else if (has(els, 'How often do you travel?')) {
+          c.ui.tap('Rarely');
+        } else if (has(els, 'When you miss a day, what usually happens next?')) {
+          c.ui.tap('I bounce back the next day');
+        } else if (has(els, 'When is your energy lowest?')) {
+          c.ui.tap('Early afternoon');
         } else if (has(els, 'Email me a 6-digit code') && !has(els, 'Your email')) {
           // Sign in at the Save your plan screen so "Start my plan" unlocks at Summary.
           c.ui.tap('Email me a 6-digit code');
@@ -222,7 +243,7 @@ export const CHECKS: Record<string, Check> = {
       waitScreen(c, /Start coaching|Coach|Operating mode|Ask APM/i, 'Coach tab');
       // Actually start a real Coach session, send a message, and verify APM replies.
       c.ui.tap('Start coaching');
-      waitScreen(c, 'Your reply to APM', 'Coach session input', 30_000);
+      waitScreen(c, 'Send', 'Coach session input', 30_000);
       c.ui.type('Your reply to APM', 'I have two client deadlines today and feel stretched thin.');
       c.ui.tap('Send');
       waitScreen(c, 'You', 'User message rendered in Coach thread', 30_000);
