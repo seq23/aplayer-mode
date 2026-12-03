@@ -212,6 +212,8 @@ export const CHECKS: Record<string, Check> = {
         } else if (has(els, 'Start my plan')) {
           tapSticky(c, 'Start my plan');
           c.ui.waitFor((e) => !has(e, 'Starting…'), 30_000, 'Plan install finished', false);
+        } else if (has(els, 'Continue with a sample plan')) {
+          c.ui.tap('Continue with a sample plan');
         } else if (has(els, 'Decide later, show me Today')) {
           c.ui.tap('Decide later, show me Today');
         } else if (has(els, 'Go to Today')) {
