@@ -134,7 +134,7 @@ export const CHECKS: Record<string, Check> = {
   },
 
   'intake-to-today': {
-    min: 5,
+    min: 14,
     run: (c) => {
       openGate(c);
       tapSticky(c, CTA_LABEL);
@@ -142,13 +142,76 @@ export const CHECKS: Record<string, Check> = {
       tapSticky(c, AGE_GATE.confirm);
       waitScreen(c, HEALTH_CONSENT.decline, 'Consumer health consent');
       tapSticky(c, HEALTH_CONSENT.decline);
-      waitScreen(c, /Step|question|game|What/i, 'Intake start', 30_000);
-      return 'Walked Welcome → 18+ gate → Health consent → Intake';
+      waitScreen(c, 'Which games are you playing right now?', 'Intake Q1 (games)', 30_000);
+
+      // Walk the real Quick Start intake all the way to the generated OS summary & Today tab.
+      const has = (els: ReturnType<typeof c.ui.tree>, m: string | RegExp) =>
+        els.some((e) => (typeof m === 'string' ? e.text === m || e.text.includes(m) : m.test(e.text)));
+      for (let step = 0; step < 30; step++) {
+        const els = c.ui.tree();
+        if (has(els, 'Settings') && (has(els, 'Today') || has(els, 'Today, current tab'))) break;
+
+        if (has(els, 'Which games are you playing right now?')) {
+          c.ui.tap('Founder / entrepreneur');
+          tapSticky(c, 'Continue');
+        } else if (has(els, 'What season are you in?')) {
+          c.ui.tap('Building');
+        } else if (has(els, 'How full does your head feel right now?')) {
+          tapSticky(c, /^(Skip|Continue)$/);
+        } else if (has(els, 'Email me a 6-digit code') && !has(els, 'Your email')) {
+          // Sign in at the Save your plan screen so "Start my plan" unlocks at Summary.
+          c.ui.tap('Email me a 6-digit code');
+          waitScreen(c, 'Your email', 'Intake email entry');
+          c.ui.type('Email address', 'gate@example.com');
+          c.ui.tap('Email me a 6-digit code');
+          waitScreen(c, 'Verify and continue', 'Intake code entry');
+          c.ui.type('6-digit code', '123456');
+          c.ui.tap('Verify and continue');
+          c.ui.waitFor((e) => !has(e, 'Verify and continue'), 20_000, 'Signed in during intake', false);
+        } else if (has(els, 'Build my plan now')) {
+          tapSticky(c, 'Build my plan now');
+        } else if (has(els, 'What feeds your spirit?')) {
+          c.ui.tap('Gratitude');
+          tapSticky(c, 'Continue');
+        } else if (has(els, 'How hard do you want to be pushed?')) {
+          c.ui.tap('Calm and direct');
+        } else if (has(els, /smallest thing that still counts/i)) {
+          c.ui.tap('Read one page');
+          tapSticky(c, 'Continue');
+        } else if (has(els, 'Is getting out of bed hard for you?')) {
+          c.ui.tap('No');
+        } else if (has(els, 'Pick your morning launch.')) {
+          c.ui.tap(/Quick: glass of water/i);
+        } else if (has(els, 'When should your agenda arrive?')) {
+          c.ui.tap('15 minutes after I wake');
+        } else if (has(els, 'Start my plan')) {
+          tapSticky(c, 'Start my plan');
+          c.ui.waitFor((e) => !has(e, 'Starting…'), 30_000, 'Plan install finished', false);
+        } else if (has(els, 'Decide later, show me Today')) {
+          c.ui.tap('Decide later, show me Today');
+        } else if (has(els, 'Go to Today')) {
+          c.ui.tap('Go to Today');
+        } else if (has(els, PREVIEW_COPY.skip)) {
+          c.ui.tap(PREVIEW_COPY.skip);
+        } else if (has(els, 'Not now, keep going')) {
+          tapSticky(c, 'Not now, keep going');
+        } else if (has(els, 'Continue')) {
+          tapSticky(c, 'Continue');
+        } else if (has(els, 'Skip')) {
+          tapSticky(c, 'Skip');
+        } else {
+          // Building/synthesizing screen — wait briefly for the next screen to settle.
+          c.ui.waitFor((e) => has(e, 'Start my plan') || has(e, 'Settings') || has(e, 'Continue') || has(e, 'Build my plan now'), 15_000, 'Next intake screen', false);
+        }
+      }
+
+      waitScreen(c, 'Settings', 'Generated Today tab after full intake', 45_000);
+      return 'Completed Welcome → 18+ → Health consent → full Quick Start intake → OS install → Today';
     },
   },
 
   'tabs-radar-goals-coach': {
-    min: 8,
+    min: 11,
     run: (c) => {
       signInToToday(c);
       c.ui.tab('Radar');
@@ -156,10 +219,23 @@ export const CHECKS: Record<string, Check> = {
       c.ui.tab('Goals');
       waitScreen(c, /Goals|90-day|No goal yet/i, 'Goals tab');
       c.ui.tab('Coach');
-      waitScreen(c, /Coach|Operating mode|Ask APM/i, 'Coach tab');
+      waitScreen(c, /Start coaching|Coach|Operating mode|Ask APM/i, 'Coach tab');
+      // Actually start a real Coach session, send a message, and verify APM replies.
+      c.ui.tap('Start coaching');
+      waitScreen(c, 'Your reply to APM', 'Coach session input', 30_000);
+      c.ui.type('Your reply to APM', 'I have two client deadlines today and feel stretched thin.');
+      c.ui.tap('Send');
+      waitScreen(c, 'You', 'User message rendered in Coach thread', 30_000);
+      c.ui.waitFor(
+        (els) => !els.some((e) => e.text === 'Thinking…') && els.some((e) => e.text === 'APM'),
+        30_000,
+        'Coach reply from APM',
+        false,
+      );
+      want(c, 'Close coaching session', 'Active Coach session after reply');
       c.ui.tab('Today');
       waitScreen(c, 'Settings', 'Back to Today tab');
-      return 'Visited Today, Radar, Goals, and Coach tabs cleanly';
+      return 'Visited Today, Radar, Goals, and Coach; started session, sent real message, and received APM Coach reply';
     },
   },
 
@@ -211,7 +287,7 @@ export const CHECKS: Record<string, Check> = {
   },
 
   'export-data': {
-    min: 7,
+    min: 9,
     run: (c) => {
       signInToToday(c);
       openSettings(c);
@@ -219,8 +295,23 @@ export const CHECKS: Record<string, Check> = {
       waitScreen(c, /Privacy|Your life is yours/i, 'Privacy & AI hub');
       c.ui.tap(/Export & Delete/i);
       waitScreen(c, 'Your data should not be trapped.', 'Export & Delete screen');
-      want(c, 'Generate export', 'Generate export button');
-      return 'Reached Settings → Privacy & AI → Export screen with Generate export';
+      see(c, 'Generate export', 'Generate export button');
+      c.ui.tap('Generate export');
+      // Verify the real native iOS Share sheet opens (or export confirmation toast renders).
+      const sheet = c.ui.waitFor(
+        (els) => els.find((e) => /^(Close|Cancel|Copy|Save to Files)$/i.test(e.text) || /Export/i.test(e.text) && /ready|saved|shared|copied/i.test(e.text)),
+        30_000,
+        'iOS Share sheet or export confirmation',
+        false,
+      );
+      if (!sheet) fail('Tapping Generate export did not open the iOS Share sheet or show an export confirmation');
+      // Dismiss the native Share sheet cleanly if Close/Cancel is present.
+      const dismiss = c.ui.tree().find((e) => /^(Close|Cancel)$/i.test(e.text));
+      if (dismiss) {
+        c.ui.touchPoint(Math.round((dismiss.box.x1 + dismiss.box.x2) / 2), Math.round((dismiss.box.y1 + dismiss.box.y2) / 2), 'dismiss-share-sheet');
+      }
+      absent(c, 'The export did not finish. Try again.', 'No export error');
+      return `Tapped Generate export and verified native iOS export handoff ("${sheet?.text ?? 'share sheet'}")`;
     },
   },
 
