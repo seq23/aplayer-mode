@@ -3,8 +3,8 @@ name: Android store build
 # minutes), the Android twin of ios-store-build.yml. Signing credentials stay on EAS (the upload
 # keystore made on 19 Nov 2026); EXPO_TOKEN lets the local build fetch it, the EAS "production"
 # environment (RevenueCat keys) and the next remote versionCode.
-# Output: the .aab goes straight to Google Play's INTERNAL track as a DRAFT (eas.json
-# submit.production.android) and is never kept as an artifact (the repo is public). Nothing here
+# Output: the .aab goes straight to Google Play's INTERNAL track as a DRAFT (the Android
+# Publisher API via r0adkll/upload-google-play, pinned) and is never kept as an artifact (the repo is public). Nothing here
 # touches production, closed or open testing, or review; scripts/play-internal-check.mjs proves it.
 on:
   workflow_dispatch:
@@ -108,15 +108,26 @@ jobs:
           name: capture-apk
           path: ${{ runner.temp }}/capture/universal.apk
           retention-days: 1
+      # Straight to Google's Android Publisher API with the same upload service account, never
+      # through EAS Submit's queue: on 4 Dec 2026 both EAS submissions sat "Submitting" for
+      # 100 min (FINISHED at 15:41 and 15:53 UTC) and the job was cancelled at its timeout with
+      # the upload unseen. This is one edit (bundle + internal track, status draft) committed in
+      # seconds; play-internal-check.mjs below still proves where it landed.
+      - name: Write the upload key
+        if: inputs.upload
+        env:
+          GOOGLE_PLAY_UPLOAD_SA_JSON: ${{ secrets.GOOGLE_PLAY_UPLOAD_SA_JSON }}
+        run: (umask 077; printenv GOOGLE_PLAY_UPLOAD_SA_JSON > apps/mobile/play-sa.json)
       - name: Upload to the internal track as a draft
         if: inputs.upload
-        working-directory: apps/mobile
-        env:
-          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-          GOOGLE_PLAY_UPLOAD_SA_JSON: ${{ secrets.GOOGLE_PLAY_UPLOAD_SA_JSON }}
-        run: |
-          (umask 077; printenv GOOGLE_PLAY_UPLOAD_SA_JSON > play-sa.json)
-          npx -y "$EAS_CLI" submit --platform android --profile production --path "$AAB" --non-interactive --wait
+        timeout-minutes: 15
+        uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
+        with:
+          serviceAccountJson: apps/mobile/play-sa.json
+          packageName: ${{ env.PACKAGE }}
+          releaseFiles: ${{ env.AAB }}
+          track: internal
+          status: draft
       - name: Prove this build is a draft on internal and on no other track
         if: inputs.upload
         run: node scripts/play-internal-check.mjs --key-file apps/mobile/play-sa.json "$PACKAGE" "${{ steps.aab.outputs.version_code }}"
