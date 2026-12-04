@@ -42,6 +42,12 @@ jobs:
       - name: Play store checks prove their verdicts on fixtures (track placement, plans vs policy)
         run: node scripts/play-internal-check.mjs --self-check && node scripts/play-billing-check.mjs --self-check && node scripts/lib/play-auth.mjs --self-check && node scripts/android-capture-verdict.mjs --self-check
 
+      # The device gate runs nightly, not per PR: a screen change that breaks one of its mutation patches
+      # (e.g. #125 moved plan.tsx and radar.tsx) would only show up as a red gate on main the next day.
+      - name: Device gate folder lints (every mutation patch still applies to today's screens)
+        working-directory: apps/mobile
+        run: npx tsx "$(dirname "$(node -p "require.resolve('@seq23/device-gate/package.json')")")/src/cli.ts" lint --dir "$GITHUB_WORKSPACE/apps/mobile/scripts/device-gate"
+
       - name: Bundle the app (Metro must resolve workspace sources)
         run: npx expo export --platform web --output-dir "$RUNNER_TEMP/web-export"
         working-directory: apps/mobile
