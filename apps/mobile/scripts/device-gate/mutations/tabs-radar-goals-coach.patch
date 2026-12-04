@@ -1,10 +1,10 @@
 # check: tabs-radar-goals-coach
 # breaks: Radar tab drops its title
 diff --git a/apps/mobile/app/(tabs)/radar.tsx b/apps/mobile/app/(tabs)/radar.tsx
-index f01be85..b0ce73e 100644
+index 5fb3f5f..c24b0ac 100644
 --- a/apps/mobile/app/(tabs)/radar.tsx
 +++ b/apps/mobile/app/(tabs)/radar.tsx
-@@ -25,7 +25,7 @@ export default function RadarScreen() {
+@@ -29,7 +29,7 @@ export default function RadarScreen() {
    return (
      <Screen
        eyebrow="Radar"
@@ -12,4 +12,4 @@ index f01be85..b0ce73e 100644
 +      title="Broken tab"
        subtitle="Promises, deadlines and replies that are about to slip. APM only shows what it can explain."
      >
-       {items.length ? (
+       {standaloneCoach ? (
