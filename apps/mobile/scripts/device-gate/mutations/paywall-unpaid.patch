@@ -1,12 +1,12 @@
 # check: paywall-unpaid
 # breaks: Settings Plan screen omits PlanChoice tier cards
 diff --git a/apps/mobile/app/settings/plan.tsx b/apps/mobile/app/settings/plan.tsx
-index ff0c0fb..dc5fb5a 100644
+index a2fde7e..5fd61ed 100644
 --- a/apps/mobile/app/settings/plan.tsx
 +++ b/apps/mobile/app/settings/plan.tsx
-@@ -41,7 +41,7 @@ export default function PlanScreen() {
-         ) : null}
-       </Card>
+@@ -109,7 +109,7 @@ export default function PlanScreen() {
+         </Card>
+       ) : null}
  
 -      <PlanChoice onProduct={onProduct} />
 +      {null}
