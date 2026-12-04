@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Image, View } from 'react-native';
 import { COACH_AI_DISCLOSURE_LINE, type CoachAccessTier, type CoachPersonaId } from '@apm/policy';
-import { endLiveVoiceCall, startLiveVoiceCall, type CoachPersonaRosterItem } from '../../api/apmApi';
+import type { CoachPersonaRosterItem } from '../../api/apmApi';
+import { hangUpCoachCall, joinCoachCall, startCoachCall, type AvatarSessionConnection } from '../../media/avatarSession';
 import { plainError } from '../../api/errors';
 import { openExternal } from '../../links/external';
-import { connectLiveVoiceSocket, formatCallClock, formatRemainingMinutes, type LiveVoiceConnection } from '../../media/liveVoiceClient';
+import { formatCallClock, formatRemainingMinutes } from '../../media/liveVoiceClient';
 import { radius, spacing, useThemedStyles, type Theme } from '../../theme';
 import { Body, Button, Card, CardTitle, Chip, ErrorState, Fill, Label, Muted, Pill, Row, Small, Stack } from '../ui';
 import { personaInitials } from './roster';
@@ -43,7 +44,7 @@ export function LiveVoiceSession({
   const [transcript, setTranscript] = useState<Array<{ role: 'coach' | 'user'; text: string }>>([]);
   const [disclosure, setDisclosure] = useState<string>(persona.aiDisclosureLine || COACH_AI_DISCLOSURE_LINE);
 
-  const socketRef = useRef<LiveVoiceConnection | null>(null);
+  const socketRef = useRef<AvatarSessionConnection | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const elapsedRef = useRef(0);
   const settledRef = useRef(false);
@@ -62,12 +63,12 @@ export function LiveVoiceSession({
     socketRef.current = null;
     if (!id || settledRef.current) return;
     settledRef.current = true;
-    const actualSeconds = Math.max(0, Math.min(900, elapsedRef.current));
     try {
-      const settled = await endLiveVoiceCall(id, { actualSeconds, ...(safetyTriggered ? { safetyTriggered: true } : {}) }, accessToken);
-      onBalanceChange?.(settled.remainingSeconds);
+      // The server ends the call and reads its length from the vendor; the app sends no seconds.
+      const settled = await hangUpCoachCall(id, accessToken, safetyTriggered);
+      if (settled.settled && typeof settled.remainingSeconds === 'number') onBalanceChange?.(settled.remainingSeconds);
     } catch {
-      // Server reservation timeout reconciles if client loses connection on hangup.
+      // The server's 15-minute sweep ends and settles a call whose hang-up never arrived.
     }
   }, [accessToken, clearTimer, onBalanceChange]);
 
@@ -91,14 +92,14 @@ export function LiveVoiceSession({
     setTranscript([]);
 
     try {
-      const started = await startLiveVoiceCall({ personaId: persona.id as CoachPersonaId }, accessToken);
+      const started = await startCoachCall({ mode: 'voice', personaId: persona.id as CoachPersonaId }, accessToken);
       setCallId(started.callId);
       activeCallIdRef.current = started.callId;
       setMaxSeconds(started.maxDurationSeconds);
       setDisclosure(started.aiDisclosureLine || COACH_AI_DISCLOSURE_LINE);
       onBalanceChange?.(started.balanceAfterReserveSeconds);
 
-      const connection = connectLiveVoiceSocket(started.signedUrl, started.systemPrompt, {
+      const joined = joinCoachCall(started.join, {
         onOpen: () => {
           setPhase('live');
           timerRef.current = setInterval(() => {
@@ -117,7 +118,7 @@ export function LiveVoiceSession({
           setTranscript((prev) => [...prev.slice(-12), { role: 'user', text }]);
         },
         onError: () => {
-          setError('Live voice connection dropped. Unused minutes were returned.');
+          setError('Live voice connection dropped. You are charged only for the time you talked.');
           setPhase('ended');
           void settleCall(started.callId, false);
         },
@@ -129,13 +130,13 @@ export function LiveVoiceSession({
         },
       });
 
-      if (!connection) {
+      if (!joined.ok) {
         setPhase('ready');
-        setError('Live voice is unavailable in this browser. Unused minutes were returned.');
+        setError('Live voice is unavailable on this device. A call that never connected uses no minutes; they show again within the hour.');
         await settleCall(started.callId, false);
         return;
       }
-      socketRef.current = connection;
+      socketRef.current = joined.connection;
     } catch (cause) {
       setPhase('ready');
       setError(plainError(cause, 'Could not start live voice right now. Text coaching still works.'));

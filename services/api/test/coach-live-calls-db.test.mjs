@@ -1,0 +1,159 @@
+// Live coach calls (0112) on the REAL migration chain: the account-wide vendor cap holds with
+// calls in flight counted at worst case, one open call per person, a retried start replays the
+// first call (never a second billed one), settle runs once from server numbers, the window is a
+// rolling 31 days (no calendar or time-zone reset), and no client can call any of it.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { realChain, rejects, U } from './helpers/real-chain.mjs';
+
+let h;
+const A = U(11); const B = U(12); const C = U(13);
+const call = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+
+test.before(async () => {
+  h = await realChain();
+  await h.admin(`insert into auth.users (id, email) values ($1, 'a@example.test'), ($2, 'b@example.test'), ($3, 'c@example.test')`, [A, B, C]);
+  for (const u of [A, B, C]) await h.service(`select public.apm_service_coach_ensure_monthly_grant($1, to_char(now() at time zone 'UTC', 'YYYY-MM'), 3600)`, [u]);
+});
+
+const open = async (callId, user, req, { provider = 'tavus', mode = 'video', max = 600, rate = 5834, min = 30, cap = 6_000_000, windowDays = 31 } = {}) =>
+  (await h.service(`select public.apm_service_coach_open_live_call($1, $2, $3, $4, 'cindy_mercer', $5, $6, $7, $8, $9, $10) as r`, [callId, user, provider, mode, req, max, rate, min, cap, windowDays])).rows[0].r;
+const settle = async (callId, userSeconds, billed, cost, source = 'test') =>
+  (await h.service(`select public.apm_service_coach_settle_live_call($1, $2, $3, $4, $5) as r`, [callId, userSeconds, billed, cost, source])).rows[0].r;
+const balance = async (user) => Number((await h.service(`select public.apm_service_coach_minute_balance($1) as v`, [user])).rows[0].v);
+
+test('the vendor cap counts calls in flight at worst case; a second call that would cross it is refused', async () => {
+  // 600 s x 5,834 = 3,500,400 reserved. Cap 6,000,000: one fits, two do not.
+  const first = await open(call(1), A, 'req-a-0001');
+  assert.equal(first.opened, true);
+  assert.equal(first.reservedSeconds, 600);
+  const second = await open(call(2), B, 'req-b-0001');
+  assert.equal(second.opened, false);
+  assert.equal(second.reason, 'provider_cap');
+  assert.equal(Number(second.inFlightMicroUsd), 3_500_400);
+  // The other vendor has its own cap and is not blocked by Tavus spend.
+  const voice = await open(call(3), B, 'req-b-0002', { provider: 'elevenlabs', mode: 'voice', rate: 2000, min: 0, cap: 4_000_000 });
+  assert.equal(voice.opened, true);
+  await settle(call(3), 0, 0, 0);
+});
+
+test('one open call per person, and a retried start replays the same call instead of a second one', async () => {
+  const again = await open(call(4), A, 'req-a-0001');
+  assert.equal(again.replayed, true);
+  assert.equal(again.callId, call(1));
+  assert.equal(again.reason, 'call_starting');
+  await h.service(`select public.apm_service_coach_attach_live_call($1, 'conv_tavus_1', '{"kind":"daily_room","url":"https://tavus.daily.co/x"}'::jsonb)`, [call(1)]);
+  const replay = await open(call(4), A, 'req-a-0001');
+  assert.equal(replay.providerSessionId, 'conv_tavus_1');
+  assert.equal(replay.join.url, 'https://tavus.daily.co/x');
+  const other = await open(call(5), A, 'req-a-0002', { cap: 100_000_000 });
+  assert.equal(other.opened, false);
+  assert.equal(other.reason, 'call_in_progress');
+  assert.equal(other.openCallId, call(1));
+});
+
+test('settle runs once: the person pays the coach-in-call seconds, the cap records the vendor charge', async () => {
+  const before = await balance(A);
+  const done = await settle(call(1), 95, 125, 125 * 5834, 'vendor');
+  assert.equal(done.settled, true);
+  assert.equal(done.chargedSeconds, 95);
+  assert.equal(await balance(A), before + 600 - 95, 'unused reserved seconds come back');
+  const replay = await settle(call(1), 0, 0, 0, 'vendor');
+  assert.equal(replay.replayed, true);
+  assert.equal(await balance(A), before + 600 - 95, 'a second settle changes nothing');
+  const row = (await h.service(`select kind, provider, units, cost_microusd from public.coach_media_usage_events where reference_id = $1`, [`call:${call(1)}`])).rows;
+  assert.deepEqual(row.map((r) => ({ ...r, cost_microusd: Number(r.cost_microusd) })), [{ kind: 'live_video', provider: 'tavus', units: 125, cost_microusd: 729_250 }]);
+  const stored = (await h.service(`select public.apm_service_coach_get_live_call($1) as r`, [call(1)])).rows[0].r;
+  assert.equal(stored.status, 'settled');
+  const join = (await h.admin(`select join_payload from private.coach_live_calls where call_id = $1`, [call(1)])).rows[0].join_payload;
+  assert.equal(join, null, 'the join token is dropped once the call ends');
+  // The settled replay with the same request id says the call ended; it never opens a new one.
+  const late = await open(call(6), A, 'req-a-0001');
+  assert.equal(late.opened, false);
+  assert.equal(late.reason, 'call_already_ended');
+});
+
+test('spend counts over a rolling 31 days: 30-day-old spend still blocks, 32-day-old does not', async () => {
+  await h.service(`insert into public.coach_media_usage_events (user_id, kind, provider, units, cost_microusd, created_at) values ($1, 'live_video', 'tavus', 900, 5000000, now() - interval '30 days')`, [C]);
+  const blocked = await open(call(7), C, 'req-c-0001');
+  assert.equal(blocked.reason, 'provider_cap', 'spend from 30 days ago still counts (no month boundary reset)');
+  await h.admin(`update public.coach_media_usage_events set created_at = now() - interval '32 days' where user_id = $1`, [C]);
+  await h.admin(`update private.coach_provider_spend set created_at = now() - interval '32 days' where provider = 'tavus' and units = 900`);
+  const ok = await open(call(7), C, 'req-c-0001', { max: 300 });
+  assert.equal(ok.opened, true);
+  await settle(call(7), 0, 0, 0);
+});
+
+test('a client-written negative cost cannot lower the vendor spend', async () => {
+  await h.service(`insert into public.coach_media_usage_events (user_id, kind, provider, units, cost_microusd) values ($1, 'live_video', 'tavus', 900, 5900000)`, [C]);
+  await rejects(h.as(C, `insert into public.coach_media_usage_events (user_id, kind, provider, units, cost_microusd) values ($1, 'live_video', 'tavus', 0, 0)`, [C]), /permission denied|row-level security|violates/);
+  const r = await open(call(8), C, 'req-c-0002', { max: 60 });
+  assert.equal(r.reason, 'provider_cap');
+  // Erasing the person's usage rows (account deletion) never lowers the vendor's spend.
+  await h.admin(`delete from public.coach_media_usage_events where user_id = $1`, [C]);
+  const still = await open(call(8), C, 'req-c-0002', { max: 60 });
+  assert.equal(still.reason, 'provider_cap', 'vendor spend is kept with no person attached');
+  await h.admin(`delete from private.coach_provider_spend where provider = 'tavus'`);
+});
+
+test('the cap holds the vendor cutoff even when the person has few minutes left', async () => {
+  const D = U(14);
+  await h.admin(`insert into auth.users (id, email) values ($1, 'd@example.test')`, [D]);
+  await h.service(`select public.apm_service_coach_ensure_monthly_grant($1, to_char(now() at time zone 'UTC', 'YYYY-MM'), 90)`, [D]);
+  const r = await open(call(40), D, 'req-d-0001', { provider: 'elevenlabs', mode: 'voice', max: 900, rate: 2000, min: 0, cap: 4_000_000 });
+  assert.equal(r.opened, true);
+  assert.equal(r.reservedSeconds, 90, 'the person reserves only what they have');
+  const row = (await h.admin(`select reserve_microusd from private.coach_live_calls where call_id = $1`, [call(40)])).rows[0];
+  assert.equal(Number(row.reserve_microusd), 900 * 2000, 'the cap reserves the vendor worst case');
+  // The settle path reads the booked worst case back (get by id, by vendor session, and the cron list).
+  const got = (await h.service(`select public.apm_service_coach_get_live_call($1) as r`, [call(40)])).rows[0].r;
+  assert.equal(Number(got.reserveMicroUsd), 900 * 2000, 'get_live_call returns the booked vendor worst case');
+  // Hung up but not confirmed ended: closing still counts on the cap and the minutes, but does not block the next call.
+  await h.service(`select public.apm_service_coach_attach_live_call($1, 'conv_x1', '{}'::jsonb)`, [call(40)]);
+  assert.equal((await h.service(`select public.apm_service_coach_mark_live_call_closing($1) as r`, [call(40)])).rows[0].r, true);
+  const blocked = await open(call(41), D, 'req-d-0002', { provider: 'elevenlabs', mode: 'voice', max: 900, rate: 2000, min: 0, cap: 3_000_000 });
+  assert.equal(blocked.reason, 'provider_cap', 'a closing call still holds its worst case on the cap');
+  assert.equal(Number(blocked.inFlightMicroUsd), 1_800_000);
+  const next = await open(call(42), D, 'req-d-0003', { provider: 'elevenlabs', mode: 'voice', max: 900, rate: 2000, min: 0, cap: 4_000_000 });
+  assert.equal(next.reason, 'minutes_depleted', 'the closing call still holds the person\'s minutes');
+  await settle(call(40), 0, 0, 0);
+  assert.equal((await h.service(`select public.apm_service_coach_mark_live_call_closing($1) as r`, [call(40)])).rows[0].r, false, 'a settled call is never reopened');
+  const after = await open(call(43), D, 'req-d-0004', { provider: 'elevenlabs', mode: 'voice', max: 900, rate: 2000, min: 0, cap: 4_000_000 });
+  assert.equal(after.opened, true, 'a closing call does not block the person\'s next call');
+  await settle(call(43), 0, 0, 0);
+});
+
+test('no minutes left refuses without a row or a reservation', async () => {
+  await h.admin(`insert into private.coach_minute_ledger (user_id, kind, seconds_delta, reference_id) values ($1, 'call_settle', -100000, 'drain-b')`, [B]);
+  const r = await open(call(9), B, 'req-b-0003', { cap: 100_000_000 });
+  assert.equal(r.reason, 'minutes_depleted');
+  const rows = (await h.admin(`select count(*)::int as n from private.coach_live_calls where call_id = $1`, [call(9)])).rows[0].n;
+  assert.equal(rows, 0);
+});
+
+test('stale calls are listed for the cron; lookups by vendor session work; only the service role may call any of it', async () => {
+  await h.admin(`update public.coach_media_usage_events set created_at = now() - interval '40 days'`);
+  const r = await open(call(10), C, 'req-c-0003', { max: 60, cap: 100_000_000 });
+  assert.equal(r.opened, true);
+  await h.service(`select public.apm_service_coach_attach_live_call($1, 'conv_stale', '{}'::jsonb)`, [call(10)]);
+  await h.admin(`update private.coach_live_calls set created_at = now() - interval '10 minutes' where call_id = $1`, [call(10)]);
+  const stale = (await h.service(`select public.apm_service_coach_stale_live_calls(120) as r`)).rows[0].r;
+  assert.deepEqual(stale.map((s) => s.callId), [call(10)]);
+  const bySession = (await h.service(`select public.apm_service_coach_get_live_call_by_session('tavus', 'conv_stale') as r`)).rows[0].r;
+  assert.equal(bySession.callId, call(10));
+  // A second attach (a replayed vendor id) is refused.
+  const reattach = (await h.service(`select public.apm_service_coach_attach_live_call($1, 'conv_other', '{}'::jsonb) as r`, [call(10)])).rows[0].r;
+  assert.equal(reattach, false);
+  for (const sql of [
+    [`select public.apm_service_coach_open_live_call($1, $2, 'tavus', 'video', 'cindy_mercer', 'req-c-9999', 60, 0, 0, 999999999, 31)`, [call(11), C]],
+    [`select public.apm_service_coach_settle_live_call($1, 0, 0, 0, 'x')`, [call(10)]],
+    [`select public.apm_service_coach_stale_live_calls(0)`, []],
+    [`select public.apm_service_coach_get_live_call($1)`, [call(10)]],
+  ]) {
+    await rejects(h.as(C, sql[0], sql[1]), /permission denied/);
+    await rejects(h.asRole('anon', null, sql[0], sql[1]), /permission denied/);
+  }
+  await rejects(h.as(C, `select * from private.coach_live_calls`), /permission denied/);
+  await rejects(h.as(C, `select public.apm_service_coach_mark_live_call_closing($1)`, [call(1)]), /permission denied/);
+  await rejects(h.as(C, `select * from private.coach_provider_spend`), /permission denied/);
+});

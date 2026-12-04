@@ -155,11 +155,29 @@ export const COACH_MEDIA_LIMITS = {
     full_coach: 10,
     cindy_only: 6,
   },
-  /** Hard monthly per-user media cost cap in micro-USD ($20.00 full_coach, $5.50 cindy_only). */
+  /**
+   * Hard monthly per-user media cost cap in micro-USD ($30.00 full_coach, $8.50 cindy_only).
+   * Sized so every included minute fits even when all of them are video (Tavus at
+   * LIVE_CALL_RATES.tavus) plus every voice note, so the cap never takes away minutes a plan
+   * promises; a test pins that invariant.
+   */
   perUserMonthlyMicroUsd: {
-    full_coach: 20_000_000,
-    cindy_only: 5_500_000,
+    full_coach: 30_000_000,
+    cindy_only: 8_500_000,
   },
+  /**
+   * Account-wide spend cap per live-call vendor, in micro-USD over a rolling
+   * `liveCallCapWindowDays` window (never a calendar month, so no time zone or vendor billing
+   * date can reset it early). Each default sits below the funded wallet: Tavus Free plan is
+   * about 20 live minutes ($6.00 here is about 17 minutes at the Builder overage rate), and the
+   * ElevenLabs pay-as-you-go balance (23,736 credits on 4 Dec 2026). Override per deploy with
+   * COACH_PROVIDER_CAPS_MICROUSD (JSON) when a wallet is topped up.
+   */
+  liveCallProviderCapMicroUsdDefault: {
+    tavus: 6_000_000,
+    elevenlabs: 4_000_000,
+  },
+  liveCallCapWindowDays: 31,
   /** Default global daily media circuit breaker in micro-USD ($250.00/UTC day). */
   globalDailyMicroUsdDefault: 250_000_000,
   /** User-scoped dynamic clips expire from R2 after 30 days. */

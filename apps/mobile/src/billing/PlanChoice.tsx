@@ -10,7 +10,7 @@ import { APPLE_STANDARD_EULA_URL, PAID_PLANS, STORE_LABELS, buyBlockedReason, ca
 import { UNAVAILABLE_COPY, appDistribution, billingAvailability, buyPackage, identifyBillingUser, legalUrls, loadCoachAddonPackages, loadOffering, managementUrl, restoreStorePurchases, type StoreOffering } from './purchases';
 // iOS resolves this to webCheckout.ios.ts (no card checkout in an iPhone build; App Store 3.1.1).
 import { WEB_CHECKOUT_COPY, coachWebCheckoutFor, webCheckoutFor } from './webCheckout';
-import { PLAN_SCREEN, TIER_GRID_WHAT, VIRTUAL_COACH_COPY, offerBanner, recommendedTier, tierGridWho, type OfferBanner } from '../content/sell';
+import { COACH_LIVE_OFF, PLAN_SCREEN, TIER_GRID_WHAT, offerBanner, virtualCoachCopy, recommendedTier, tierGridWho, type OfferBanner } from '../content/sell';
 import { openExternal } from '../links/external';
 import { plainError } from '../api/errors';
 import { AccountPanel } from '../components/intake/AccountPanel';
@@ -114,7 +114,9 @@ export function PlanChoice({ games = [], onboarding = false, onFinished, onProdu
     [coachStorePackages, distribution, founding, storeOffering],
   );
   const offers = tierOffers(period, founding, prices);
-  const coachPlanOffers = coachOffers(period, coachPrices);
+  const coachLive = serverOffering?.coachLive ?? COACH_LIVE_OFF;
+  const VIRTUAL_COACH_COPY = virtualCoachCopy(coachLive);
+  const coachPlanOffers = coachOffers(period, coachPrices, VIRTUAL_COACH_COPY.bundleSummary);
   const banner = offerBanner({ founding, spotsLeft: serverOffering?.spotsLeft ?? null, prices });
   const gridWho = tierGridWho(prices);
   // Card checkout (RevenueCat Web Billing): web app and sideload APK only; 'unavailable' in every store build.

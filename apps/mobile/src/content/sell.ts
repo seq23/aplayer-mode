@@ -18,7 +18,7 @@ export const QUICK_SETUP_MINUTES = setupMinutes(Math.max(...GAMES.map(([game]) =
 
 export const CTA_LABEL = 'Start: reduce my load';
 export const HAVE_ACCOUNT_LABEL = 'I already have an account';
-export const PRIVACY_LINE = 'Your data is yours. Private-life AI runs only on zero-retention, no-training routes.';
+export const PRIVACY_LINE = 'Your data is yours. Text AI runs only on zero-retention, no-training routes. Live coach calls use ElevenLabs (voice) and Tavus (video), named in Privacy.';
 export const PRIVACY_LINK_LABEL = 'How APM protects your data';
 export const WELCOME_PLATE = 'Your brain stops holding every project, role, rule and restart alone.';
 /** The last line of the welcome page (spry brain: no income or results promised; not advice). */
@@ -318,16 +318,42 @@ export const PLAN_SCREEN = {
   limitLine: DAILY_AI_LIMIT_LINE,
 } as const;
 
-/** Virtual AI Coach paywall copy (docs/39 §2, §8). Zero vendor names, zero placeholders. */
-export const VIRTUAL_COACH_COPY = {
-  sectionTitle: 'Virtual AI Coach',
-  sectionLead: 'Choose all 6 AI coaching personas with voice notes, personalized weekly debrief videos, and 60 live voice minutes a month — bundled with Autopilot or on its own.',
-  disclosure: COACH_AI_DISCLOSURE_LINE,
-  bundleSummary: 'Everything in Autopilot plus all 6 AI coaching personas, daily voice notes, weekly debrief video recaps, and 60 live voice minutes a month.',
-  bundleUpgradeWarning: 'Already subscribed to Virtual AI Coach separately? After upgrading to this bundle, cancel the separate Virtual AI Coach add-on in your store subscription settings so you are not billed twice.',
-  standaloneSummary: 'All 6 AI coaching personas with voice notes, weekly debrief video recaps, and 60 live voice minutes a month. Works on its own without an Executive OS plan, or stacked with Executive Roundtable or Executive Suite.',
-  cindyIncludedLine: 'Autopilot includes Cindy Mercer (AI persona) with 15 live voice minutes a month. Upgrade to the bundle for all 6 coaches and 60 minutes a month.',
-} as const;
+/** The server's production switches for the coach's paid extras (GET /v1/billing/offering `coachLive`, coachAccess). */
+export interface CoachLiveSwitches {
+  liveCalls: boolean;
+  videoRecaps: boolean;
+}
+/** Unknown (not loaded, old server) is OFF: the paywall never sells what may not work. */
+export const COACH_LIVE_OFF: CoachLiveSwitches = { liveCalls: false, videoRecaps: false };
+
+function coachExtras(sw: CoachLiveSwitches, liveMinutes: number): string {
+  const parts = ['text coaching', 'daily voice notes'];
+  if (sw.videoRecaps) parts.push('weekly debrief video recaps');
+  if (sw.liveCalls) parts.push(`${liveMinutes} live voice minutes a month`);
+  return parts.length === 2 ? parts.join(' and ') : `${parts.slice(0, -1).join(', ')}, and ${parts.at(-1)}`;
+}
+
+/**
+ * Virtual AI Coach paywall copy (docs/39 §2, §8). Zero vendor names, zero placeholders. Live
+ * minutes and video recaps appear only while the server says they are switched on.
+ */
+export function virtualCoachCopy(sw: CoachLiveSwitches = COACH_LIVE_OFF) {
+  const full = coachExtras(sw, 60);
+  return {
+    sectionTitle: 'Virtual AI Coach',
+    sectionLead: `Choose any of 6 AI coaching personas, with ${full}. Bundled with Autopilot or on its own.`,
+    disclosure: COACH_AI_DISCLOSURE_LINE,
+    bundleSummary: `Everything in Autopilot plus all 6 AI coaching personas, with ${full}.`,
+    bundleUpgradeWarning: 'Already subscribed to Virtual AI Coach separately? After upgrading to this bundle, cancel the separate Virtual AI Coach add-on in your store subscription settings so you are not billed twice.',
+    standaloneSummary: `All 6 AI coaching personas, with ${full}. Works on its own without an Executive OS plan, or stacked with Executive Roundtable or Executive Suite.`,
+    cindyIncludedLine: sw.liveCalls
+      ? 'Autopilot includes Cindy Mercer (AI persona) with 15 live voice minutes a month. Upgrade to the bundle for all 6 coaches and 60 minutes a month.'
+      : 'Autopilot includes Cindy Mercer (AI persona) for text coaching and voice notes. Upgrade to the bundle for all 6 coaches.',
+    bundleLink: sw.liveCalls
+      ? 'Want all 6 AI coaches and 60 live voice min/mo? See the Autopilot + Virtual AI Coach bundle'
+      : 'Want all 6 AI coaches? See the Autopilot + Virtual AI Coach bundle',
+  } as const;
+}
 
 /** Recommended tier: most parents start with Executive Suite; everyone else with Executive Roundtable. */
 export function recommendedTier(games: readonly string[]): PaidPlan {

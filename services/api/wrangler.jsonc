@@ -61,15 +61,21 @@
         "AUTOPILOT_EXECUTION": "true",
         "AUTOPILOT_ENABLED_CLASSES": "calendar.reschedule,calendar.create",
         // Virtual AI Coach media guardrails & independent kill switches (docs/39).
-        // R2 bucket binding `COACH_MEDIA_BUCKET` ("apm-coach-media" prod / "apm-coach-media-staging"
-        // staging) is added once Batch 2 provisions the buckets; media routes fail closed without it.
         "COACH_MEDIA_GLOBAL_DAILY_MICROUSD": "250000000",
         "COACH_VOICE_ENABLED": "true",
-        "COACH_DYNAMIC_CLIPS_ENABLED": "true",
+        // Async talking-photo clips stay off: no clip vendor is funded (her ruling 4 Dec 2026).
+        "COACH_DYNAMIC_CLIPS_ENABLED": "false",
         // Off until the app carries real mic + speaker audio and a real voice call is proven
         // against production (4 Dec 2026): a call without audio would bill for nothing.
-        "COACH_LIVE_VOICE_ENABLED": "false"
-      }
+        "COACH_LIVE_VOICE_ENABLED": "false",
+        // Tavus live video: on once the app ships its video view and TAVUS_PAL_MAP is set.
+        "COACH_LIVE_VIDEO_ENABLED": "false",
+        // Account-wide spend per vendor over a rolling 31 days, below each funded wallet
+        // (Tavus Free plan ~20 min; ElevenLabs pay-as-you-go balance). Raise when a wallet is topped up.
+        "COACH_PROVIDER_CAPS_MICROUSD": "{\"tavus\":6000000,\"elevenlabs\":4000000}"
+      },
+      // User-scoped coach media (clips/<userId>/...), same Cloudflare account as this Worker.
+      "r2_buckets": [{ "binding": "COACH_MEDIA_BUCKET", "bucket_name": "apm-coach-media" }]
     }
   }
 
@@ -107,8 +113,8 @@
   // HEYGEN_API_KEY
   // AVATAR_WEBHOOK_SECRET
   //
-  // Optional R2 binding (provisioned in Batch 2):
-  // "r2_buckets": [{ "binding": "COACH_MEDIA_BUCKET", "bucket_name": "apm-coach-media" }]
+  // TAVUS_API_KEY, TAVUS_PAL_MAP, TAVUS_WEBHOOK_SECRET (live video, src/coach/avatarProvider.ts)
+  //
   // Public CDN base URL for Layer 1 roster clips (set after Batch 2 attaches custom domain):
   // COACH_MEDIA_BASE_URL
   //

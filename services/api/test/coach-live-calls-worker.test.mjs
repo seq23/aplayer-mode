@@ -1,0 +1,461 @@
+// Live coach calls through the REAL Worker routes (voice on ElevenLabs, video on Tavus), with the
+// vendors and the database mocked at the HTTP boundary. Proves the money rules a reviewer checks:
+//   * a vendor session is created only on start, only for an entitled person, and only once per tap
+//     (a retried start replays the first call);
+//   * the app cannot send a call length; the server ends the vendor session and settles from the
+//     vendor's own record, and an unreadable vendor is never treated as ended or free;
+//   * Tavus callbacks must carry a valid X-Tavus-Signature;
+//   * an outage or an exhausted vendor gives a plain message, a voice fallback and no charge;
+//   * the 988 safety stop rides in the per-call context on both vendors;
+//   * no vendor key ever reaches the app.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { build } from 'esbuild';
+
+const srcDir = fileURLToPath(new URL('../src/', import.meta.url));
+let outDir; let entry; let live; let envMod; let provider; let policy;
+
+test.before(async () => {
+  outDir = await mkdtemp(join(tmpdir(), 'apm-live-calls-'));
+  await build({
+    entryPoints: { entry: join(srcDir, 'entry.ts'), live: join(srcDir, 'coach/liveCalls.ts'), env: join(srcDir, 'env.ts'), provider: join(srcDir, 'coach/avatarProvider.ts'), policy: fileURLToPath(new URL('../../../packages/policy/src/index.ts', import.meta.url)) },
+    bundle: true, format: 'esm', platform: 'neutral', outdir: outDir, logLevel: 'silent',
+  });
+  entry = (await import(pathToFileURL(join(outDir, 'entry.js')).href)).default;
+  live = await import(pathToFileURL(join(outDir, 'live.js')).href);
+  envMod = await import(pathToFileURL(join(outDir, 'env.js')).href);
+  provider = await import(pathToFileURL(join(outDir, 'provider.js')).href);
+  policy = await import(pathToFileURL(join(outDir, 'policy.js')).href);
+});
+test.after(async () => { if (outDir) await rm(outDir, { recursive: true, force: true }); });
+
+const USER = '00000000-0000-4000-8000-0000000000a1';
+const TAVUS_KEY = 'tavus_live_key_do_not_leak_0123456789';
+const EL_KEY = 'el_live_key_do_not_leak_0123456789';
+const TAVUS_SECRET = 'tavus_whsec_0123456789abcdef0123456789abcdef';
+const EL_WEBHOOK_SECRET = 'wsec_el_0123456789abcdef0123456789abcdef';
+const allow = { limit: async () => ({ success: true }) };
+const PERSONAS = ['cindy_mercer', 'monique_grant', 'darius_brooks', 'grant_whitaker', 'mei_ling_chen', 'kenji_sato'];
+const env = (over = {}) => ({
+  SUPABASE_URL: 'https://example.supabase.co', SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_test', SUPABASE_SECRET_KEY: 'sb_secret_test',
+  PAID_CALL_LIMITER: allow, RECONCILE_LIMITER: allow,
+  COACH_LIVE_VOICE_ENABLED: 'true', COACH_LIVE_VIDEO_ENABLED: 'true', COACH_VOICE_ENABLED: 'true',
+  ELEVENLABS_API_KEY: EL_KEY, ELEVENLABS_WEBHOOK_SECRET: EL_WEBHOOK_SECRET,
+  ELEVENLABS_AGENT_MAP: JSON.stringify(Object.fromEntries(PERSONAS.map((p) => [p, { voiceId: `voice_${p}`, agentId: `agent_${p}` }]))),
+  TAVUS_API_KEY: TAVUS_KEY, TAVUS_WEBHOOK_SECRET: TAVUS_SECRET,
+  TAVUS_PAL_MAP: JSON.stringify(Object.fromEntries(PERSONAS.map((p) => [p, { palId: `pal_${p}`, faceId: `face_${p}` }]))),
+  COACH_PROVIDER_CAPS_MICROUSD: '{"tavus":6000000,"elevenlabs":4000000}',
+  ...over,
+});
+
+/** In-memory stand-in for the 0112 RPCs (their SQL is proven in coach-live-calls-db.test.mjs) plus the vendors. */
+function backend({ entitled = true, tavusCreate = 200, tavusCreateMessage = '', tavusRead = 'ended', elRead = 'done', spentMicroUsd = 0, balance = 3600 } = {}) {
+  const calls = { reserve: [], closing: [], tavusCreate: [], tavusEnd: [], tavusGet: [], elSigned: [], elGet: [], open: [], settle: [], attach: [] };
+  const rows = new Map();
+  let convSeq = 0;
+  const original = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => {
+    const href = String(url); const method = init.method ?? 'GET';
+    const json = (v, status = 200) => new Response(JSON.stringify(v), { status, headers: { 'content-type': 'application/json' } });
+    const body = init.body ? JSON.parse(init.body) : undefined;
+    // ---- Tavus
+    if (href === 'https://tavusapi.com/v2/conversations' && method === 'POST') {
+      calls.tavusCreate.push({ body, key: new Headers(init.headers).get('x-api-key') });
+      if (tavusCreate !== 200) return json({ message: tavusCreateMessage || 'internal error' }, tavusCreate);
+      convSeq += 1;
+      return json({ conversation_id: `c${convSeq}tavus`, conversation_url: `https://tavus.daily.co/c${convSeq}tavus`, status: 'active', meeting_token: 'room-token-1', created_at: '2026-12-04T18:00:00.000000Z' });
+    }
+    let m = href.match(/^https:\/\/tavusapi\.com\/v2\/conversations\/([^/?]+)\/end$/);
+    if (m) { calls.tavusEnd.push(m[1]); return json({}); }
+    m = href.match(/^https:\/\/tavusapi\.com\/v2\/conversations\/([^/?]+)\?verbose=true$/);
+    if (m) {
+      calls.tavusGet.push(m[1]);
+      if (tavusRead === 'unknown') return json({ message: 'down' }, 500);
+      if (tavusRead === 'active') return json({ conversation_id: m[1], status: 'active', created_at: '2026-12-04T18:00:00.000000Z' });
+      return json({ conversation_id: m[1], status: 'ended', created_at: '2026-12-04T18:00:00.000000Z', updated_at: '2026-12-04T18:02:30Z',
+        events: [
+          { event_type: 'system.pal_joined', timestamp: '2026-12-04T18:00:02.000000Z', properties: {} },
+          { event_type: 'system.shutdown', timestamp: '2026-12-04T18:02:02.400000Z', properties: { shutdown_reason: 'end_conversation_endpoint_hit' } },
+        ] });
+    }
+    // ---- ElevenLabs
+    if (href.startsWith('https://api.elevenlabs.io/v1/convai/conversation/get-signed-url')) {
+      calls.elSigned.push(href);
+      convSeq += 1;
+      return json({ signed_url: `wss://api.elevenlabs.io/v1/convai/conversation?agent_id=a&conversation_signature=sig&conversation_id=conv_${convSeq}el` });
+    }
+    m = href.match(/^https:\/\/api\.elevenlabs\.io\/v1\/convai\/conversations\/([^/?]+)$/);
+    if (m) {
+      calls.elGet.push(m[1]);
+      if (elRead === 'missing') return json({ detail: { status: 'document_not_found' } }, 404);
+      if (elRead === 'unknown') return json({}, 503);
+      return json({ status: elRead, metadata: { call_duration_secs: 73.2 } });
+    }
+    // ---- Supabase
+    if (href.endsWith('/auth/v1/user')) return new Headers(init.headers).get('authorization') === 'Bearer user-jwt' ? json({ id: USER }) : json({}, 401);
+    if (href.includes('/rpc/apm_my_consents')) return json({ ageConfirmedAt: '2026-10-08T00:00:00Z', healthData: null });
+    if (href.includes('/rpc/apm_coach_media_cost_microusd_since')) return json(0);
+    if (href.includes('/rpc/apm_service_coach_ensure_monthly_grant')) return json({ granted: false, balanceSeconds: balance });
+    if (href.includes('/rpc/apm_service_coach_minute_balance')) return json(balance);
+    if (href.includes('/rpc/apm_service_coach_open_live_call')) {
+      calls.open.push(body);
+      const existing = [...rows.values()].find((r) => r.userId === body.p_user_id && r.clientRequestId === body.p_client_request_id);
+      if (existing) return json({ opened: existing.status !== 'settled', replayed: true, callId: existing.callId, status: existing.status, providerSessionId: existing.providerSessionId, reservedSeconds: existing.reservedSeconds, join: existing.join, personaId: existing.personaId, mode: existing.mode, reason: existing.status === 'settled' ? 'call_already_ended' : existing.status === 'opening' ? 'call_starting' : null });
+      const open = [...rows.values()].find((r) => r.userId === body.p_user_id && (r.status === 'opening' || r.status === 'active'));
+      if (open) return json({ opened: false, replayed: false, reason: 'call_in_progress', openCallId: open.callId });
+      const inFlight = [...rows.values()].filter((r) => r.provider === body.p_provider && r.status !== 'settled').reduce((a, r) => a + r.reserve, 0);
+      const reserve = Math.max(body.p_max_seconds, body.p_min_billed_seconds) * body.p_microusd_per_second;
+      if (spentMicroUsd + inFlight + reserve > body.p_cap_microusd) return json({ opened: false, replayed: false, reason: 'provider_cap' });
+      if (balance <= 0) return json({ opened: false, replayed: false, reason: 'minutes_depleted' });
+      const reserved = Math.min(balance, body.p_max_seconds);
+      calls.reserve.push(reserve);
+      rows.set(body.p_call_id, { callId: body.p_call_id, userId: body.p_user_id, provider: body.p_provider, mode: body.p_mode, personaId: body.p_persona_id, clientRequestId: body.p_client_request_id, status: 'opening', providerSessionId: null, reservedSeconds: reserved, reserve, reserveMicroUsd: reserve, createdAt: new Date().toISOString(), join: null });
+      return json({ opened: true, replayed: false, callId: body.p_call_id, status: 'opening', reservedSeconds: reserved, balanceAfter: balance - reserved });
+    }
+    if (href.includes('/rpc/apm_service_coach_attach_live_call')) {
+      calls.attach.push(body);
+      const r = rows.get(body.p_call_id);
+      if (!r || r.status !== 'opening') return json(false);
+      Object.assign(r, { status: 'active', providerSessionId: body.p_provider_session_id, join: body.p_join });
+      return json(true);
+    }
+    if (href.includes('/rpc/apm_service_coach_mark_live_call_closing')) {
+      calls.closing.push(body.p_call_id);
+      const r = rows.get(body.p_call_id);
+      if (!r || !r.providerSessionId || !['active', 'closing'].includes(r.status)) return json(false);
+      r.status = 'closing';
+      return json(true);
+    }
+    if (href.includes('/rpc/apm_service_coach_settle_live_call')) {
+      calls.settle.push(body);
+      const r = rows.get(body.p_call_id);
+      if (r.status === 'settled') return json({ settled: false, replayed: true, chargedSeconds: r.userSeconds, balanceAfter: balance });
+      Object.assign(r, { status: 'settled', userSeconds: body.p_user_seconds, join: null });
+      return json({ settled: true, replayed: false, chargedSeconds: body.p_user_seconds, refundedSeconds: r.reservedSeconds - body.p_user_seconds, balanceAfter: balance - body.p_user_seconds });
+    }
+    if (href.includes('/rpc/apm_service_coach_get_live_call_by_session')) {
+      const r = [...rows.values()].find((x) => x.provider === body.p_provider && x.providerSessionId === body.p_provider_session_id);
+      return json(r ? { ...r } : null);
+    }
+    if (href.includes('/rpc/apm_service_coach_get_live_call')) { const r = rows.get(body.p_call_id); return json(r ? { ...r } : null); }
+    if (href.includes('/rpc/apm_service_coach_stale_live_calls')) return json([...rows.values()].filter((r) => r.status !== 'settled' && r.stale));
+    if (href.includes('/rpc/apm_service_record_audit')) return new Response(null, { status: 204 });
+    if (href.includes('/rest/v1/coach_media_usage_events') && method === 'HEAD') return new Response(null, { status: 206, headers: { 'content-range': '0-0/0' } });
+    if (href.includes('/rest/v1/coach_addon_entitlements')) {
+      return json(entitled ? [{ user_id: USER, plan: 'virtual_coach', status: 'active', provider: 'app_store', billing_period: 'monthly', current_period_end: new Date(Date.now() + 86_400_000 * 20).toISOString(), cancel_at_period_end: false, billing_issue_at: null }] : []);
+    }
+    if (href.includes('/rest/v1/')) return json([]);
+    throw new Error(`unexpected ${method} ${href}`);
+  };
+  return { calls, rows, restore: () => { globalThis.fetch = original; } };
+}
+
+const auth = { authorization: 'Bearer user-jwt', 'content-type': 'application/json' };
+const start = (body, e = env()) => entry.fetch(new Request('https://api.aplayermode.com/v1/apm/coach/live/start', { method: 'POST', headers: auth, body: JSON.stringify(body) }), e);
+const end = (callId, body = {}, e = env()) => entry.fetch(new Request(`https://api.aplayermode.com/v1/apm/coach/live/${callId}/end`, { method: 'POST', headers: auth, body: JSON.stringify(body) }), e);
+const sign = (raw, secret = TAVUS_SECRET) => createHmac('sha256', secret).update(raw).digest('hex');
+
+test('video start: one Tavus session per tap, created only for an entitled person, with the 988 stop and no key in the reply', async () => {
+  let m = backend({ entitled: false });
+  try {
+    const refused = await start({ mode: 'video', clientRequestId: 'tap-none-0001' });
+    assert.equal(refused.status, 403);
+    assert.equal(m.calls.tavusCreate.length, 0, 'no entitlement, no vendor session');
+  } finally { m.restore(); }
+
+  m = backend();
+  try {
+    const res = await start({ mode: 'video', personaId: 'monique_grant', clientRequestId: 'tap-video-0001' });
+    assert.equal(res.status, 200);
+    const text = await res.text();
+    assert.ok(!text.includes(TAVUS_KEY) && !text.includes(EL_KEY) && !text.includes(TAVUS_SECRET), 'no vendor key or secret reaches the app');
+    const body = JSON.parse(text);
+    assert.deepEqual(body.join, { kind: 'daily_room', url: 'https://tavus.daily.co/c1tavus', token: 'room-token-1' });
+    assert.equal(body.mode, 'video');
+    assert.equal(m.calls.tavusCreate.length, 1);
+    const sent = m.calls.tavusCreate[0].body;
+    assert.equal(sent.persona_id, 'pal_monique_grant');
+    assert.equal(sent.replica_id, 'face_monique_grant');
+    assert.match(sent.conversational_context, /988/, 'safety stop rides in every call');
+    assert.equal(sent.callback_url, 'https://api.aplayermode.com/v1/webhooks/tavus');
+    assert.equal(sent.callback_secret, TAVUS_SECRET);
+    assert.equal(sent.properties.max_call_duration, 900);
+    assert.equal(sent.properties.enable_recording, false);
+    assert.ok(sent.properties.participant_left_timeout <= 15, 'an app kill ends the vendor session within seconds');
+    assert.ok(sent.properties.participant_absent_timeout <= 60);
+
+    const again = await start({ mode: 'video', personaId: 'monique_grant', clientRequestId: 'tap-video-0001' });
+    assert.equal(again.status, 200);
+    const replay = await again.json();
+    assert.equal(replay.callId, body.callId);
+    assert.equal(replay.replayed, true);
+    assert.equal(m.calls.tavusCreate.length, 1, 'a retried tap never creates a second billed session');
+  } finally { m.restore(); }
+});
+
+test('hang-up: the app cannot send a length; the server ends the session and settles from Tavus\'s own record', async () => {
+  const m = backend();
+  try {
+    const { callId } = await (await start({ mode: 'video', clientRequestId: 'tap-video-0002' })).json();
+    assert.equal((await end(callId, { actualSeconds: 1 })).status, 400, 'a client-sent length is refused outright');
+    const res = await end(callId, {});
+    assert.equal(res.status, 200);
+    assert.deepEqual(m.calls.tavusEnd, ['c1tavus'], 'the server ends the vendor session');
+    const s = m.calls.settle.at(-1);
+    assert.equal(s.p_user_seconds, 121, 'charged from the coach joining (18:00:02) to shutdown (18:02:02.4)');
+    assert.equal(s.p_billed_seconds, 123, 'vendor charge from creation to shutdown');
+    assert.equal(s.p_cost_microusd, 123 * 5834);
+    assert.equal(s.p_source, 'hangup');
+    const other = await entry.fetch(new Request(`https://api.aplayermode.com/v1/apm/coach/live/00000000-0000-4000-8000-00000000ffff/end`, { method: 'POST', headers: auth, body: '{}' }), env());
+    assert.equal(other.status, 404);
+  } finally { m.restore(); }
+});
+
+test('an unreadable or still-running vendor is never settled as ended or free', async () => {
+  for (const tavusRead of ['unknown', 'active']) {
+    const m = backend({ tavusRead });
+    try {
+      const { callId } = await (await start({ mode: 'video', clientRequestId: `tap-read-${tavusRead}` })).json();
+      const res = await end(callId, {});
+      assert.equal(res.status, 202);
+      assert.equal((await res.json()).settled, false);
+      assert.equal(m.calls.settle.length, 0, `${tavusRead}: no settle until the vendor reports the end`);
+    } finally { m.restore(); }
+  }
+  // After a day of silence the cron closes it at WORST-case cost (cap stays honest) and no charge to the person.
+  const m = backend({ tavusRead: 'unknown' });
+  try {
+    const { callId } = await (await start({ mode: 'video', clientRequestId: 'tap-read-dayold' })).json();
+    Object.assign(m.rows.get(callId), { stale: true, createdAt: new Date(Date.now() - 25 * 3_600_000).toISOString() });
+    const out = await live.reapStaleLiveCalls(env(), fetch);
+    assert.deepEqual(out, { stale: 1, settled: 1, pending: 0 });
+    const s = m.calls.settle.at(-1);
+    assert.equal(s.p_user_seconds, 0);
+    assert.equal(s.p_billed_seconds, 900);
+    assert.equal(s.p_cost_microusd, 900 * 5834);
+    assert.equal(s.p_source, 'cron:vendor_unknown');
+  } finally { m.restore(); }
+});
+
+test('outage, exhausted vendor minutes, account-wide cap and kill switch: plain message, voice fallback, nothing charged', async () => {
+  let m = backend({ tavusCreate: 500 });
+  try {
+    const res = await start({ mode: 'video', clientRequestId: 'tap-outage-01' });
+    assert.equal(res.status, 502);
+    const body = await res.json();
+    assert.equal(body.fallback, 'voice');
+    assert.match(body.message, /No minutes were used/);
+    assert.deepEqual(m.calls.settle.map((s) => [s.p_user_seconds, s.p_billed_seconds, s.p_cost_microusd]), [[0, 45, 45 * 5834]], 'every reserved second is released; the cap books the unseen session\'s worst case');
+  } finally { m.restore(); }
+
+  m = backend({ tavusCreate: 400, tavusCreateMessage: 'Out of conversational minutes for your plan' });
+  try {
+    const res = await start({ mode: 'video', clientRequestId: 'tap-outofmin-1' });
+    assert.equal(res.status, 503);
+    const body = await res.json();
+    assert.equal(body.error, 'live_video_capacity');
+    assert.equal(body.fallback, 'voice');
+  } finally { m.restore(); }
+
+  m = backend({ spentMicroUsd: 5_000_000 });
+  try {
+    const res = await start({ mode: 'video', clientRequestId: 'tap-cap-00001' });
+    assert.equal(res.status, 429);
+    assert.equal((await res.json()).fallback, 'voice');
+    assert.equal(m.calls.tavusCreate.length, 0, 'over the account-wide cap: no vendor session');
+    assert.equal(m.calls.open[0].p_cap_microusd, 6_000_000);
+    assert.equal(m.calls.open[0].p_window_days, 31);
+  } finally { m.restore(); }
+
+  m = backend();
+  try {
+    const res = await start({ mode: 'video', clientRequestId: 'tap-killsw-01' }, env({ COACH_LIVE_VIDEO_ENABLED: 'false' }));
+    assert.equal(res.status, 503);
+    assert.equal(m.calls.tavusCreate.length, 0);
+  } finally { m.restore(); }
+});
+
+test('an unreadable cap setting falls back to the policy default, never to no cap', () => {
+  assert.equal(envMod.coachProviderCapMicroUsd({ COACH_PROVIDER_CAPS_MICROUSD: 'not json' }, 'tavus'), 6_000_000);
+  assert.equal(envMod.coachProviderCapMicroUsd({ COACH_PROVIDER_CAPS_MICROUSD: '{"tavus":"lots"}' }, 'tavus'), 6_000_000);
+  assert.equal(envMod.coachProviderCapMicroUsd({}, 'elevenlabs'), 4_000_000);
+  assert.equal(envMod.coachProviderCapMicroUsd({ COACH_PROVIDER_CAPS_MICROUSD: '{"tavus":12000000}' }, 'tavus'), 12_000_000);
+});
+
+test('an app killed mid-call: the next start ends the old session at the vendor first', async () => {
+  const m = backend();
+  try {
+    const first = await (await start({ mode: 'video', clientRequestId: 'tap-kill-0001' })).json();
+    const second = await start({ mode: 'video', clientRequestId: 'tap-kill-0002' });
+    assert.equal(second.status, 200);
+    assert.deepEqual(m.calls.tavusEnd, ['c1tavus'], 'the abandoned session is ended server-side');
+    assert.equal(m.rows.get(first.callId).status, 'settled');
+    assert.equal(m.calls.tavusCreate.length, 2);
+  } finally { m.restore(); }
+});
+
+test('Tavus callbacks: a bad or missing signature is refused; a signed shutdown settles from the vendor, not the callback body', async () => {
+  const m = backend();
+  try {
+    const { callId } = await (await start({ mode: 'video', clientRequestId: 'tap-hook-0001' })).json();
+    const raw = JSON.stringify({ event_type: 'system.shutdown', conversation_id: 'c1tavus', properties: { shutdown_reason: 'participant_left_timeout', duration: 1 } });
+    const post = (headers) => entry.fetch(new Request('https://api.aplayermode.com/v1/webhooks/tavus', { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: raw }), env());
+    assert.equal((await post({})).status, 401);
+    assert.equal((await post({ 'x-tavus-signature': sign(raw, 'wrong_secret_0123456789abcdef0123456789') })).status, 401);
+    assert.equal((await post({ 'x-tavus-signature': sign(raw + ' ') })).status, 401, 'a changed body fails');
+    assert.equal(m.calls.settle.length, 0);
+    const ok = await post({ 'x-tavus-signature': sign(raw) });
+    assert.equal(ok.status, 200);
+    assert.equal(m.rows.get(callId).status, 'settled');
+    assert.equal(m.calls.settle[0].p_user_seconds, 121, 'length read from the Tavus API, not the callback\'s "duration: 1"');
+    assert.equal(m.calls.settle[0].p_source, 'webhook');
+    const noSecret = await entry.fetch(new Request('https://api.aplayermode.com/v1/webhooks/tavus', { method: 'POST', headers: { 'x-tavus-signature': sign(raw) }, body: raw }), env({ TAVUS_WEBHOOK_SECRET: undefined }));
+    assert.equal(noSecret.status, 503);
+  } finally { m.restore(); }
+});
+
+test('voice: session variables (988 included) instead of a prompt override; length from ElevenLabs; a 404 is never free', async () => {
+  let m = backend();
+  try {
+    const res = await start({ mode: 'voice', personaId: 'cindy_mercer', clientRequestId: 'tap-voice-0001' });
+    assert.equal(res.status, 200);
+    const text = await res.text();
+    assert.ok(!text.includes(EL_KEY));
+    const body = JSON.parse(text);
+    assert.equal(body.join.kind, 'elevenlabs_ws');
+    assert.match(body.join.dynamicVariables.session_context, /988/);
+    assert.equal(body.systemPrompt, undefined, 'no prompt is sent for an override');
+    assert.match(m.calls.elSigned[0], /include_conversation_id=true/, 'the conversation id is fixed by the server');
+    assert.equal((await end(body.callId, {})).status, 200);
+    assert.deepEqual(m.calls.elGet, ['conv_1el']);
+    assert.equal(m.calls.settle[0].p_user_seconds, 74);
+    assert.equal(m.calls.settle[0].p_cost_microusd, 74 * 2000);
+  } finally { m.restore(); }
+  m = backend({ elRead: 'missing' });
+  try {
+    const { callId } = await (await start({ mode: 'voice', clientRequestId: 'tap-voice-0002' })).json();
+    // End straight after start: ElevenLabs has no conversation yet (404), but the join credential
+    // is still valid for ~15 min, so the app could still connect. Never settled as free here.
+    const res = await end(callId, {});
+    assert.equal(res.status, 202, 'not settled while the join credential can still be used');
+    assert.equal(m.calls.settle.length, 0, 'a 404 inside the join window is not proof of a never-started call');
+    assert.equal(m.rows.get(callId).status, 'closing', 'kept counted at worst case, minutes still reserved');
+    assert.equal(m.calls.reserve[0], 900 * 2000, 'the cap holds the vendor cutoff, not the minutes the person had left');
+    // It no longer blocks the person's next call.
+    assert.equal((await start({ mode: 'voice', clientRequestId: 'tap-voice-0003' })).status, 200);
+    // Once the credential has expired (plus margin), a 404 is still no proof of a free call
+    // (zero-retention agents 404 real calls): the cap books the vendor's cutoff, the person pays nothing.
+    const row = m.rows.get(callId);
+    const tooSoon = await live.finishLiveCall(env(), row, 'cron', fetch, new Date(Date.parse(row.createdAt) + 1000 * 1000));
+    assert.equal(tooSoon.settled, false);
+    const after = await live.finishLiveCall(env(), row, 'cron', fetch, new Date(Date.parse(row.createdAt) + 1021 * 1000));
+    assert.equal(after.settled, true);
+    const s404 = m.calls.settle.at(-1);
+    assert.deepEqual([s404.p_user_seconds, s404.p_billed_seconds, s404.p_cost_microusd, s404.p_source], [0, 900, 900 * 2000, 'cron:vendor_not_found'], 'a 404 after the join window is booked at the vendor worst case, never $0');
+  } finally { m.restore(); }
+  // A low balance never lowers the vendor-cap hold.
+  m = backend({ balance: 90 });
+  try {
+    const res = await start({ mode: 'voice', clientRequestId: 'tap-voice-low1' });
+    assert.equal(res.status, 200);
+    assert.equal(m.calls.reserve[0], 900 * 2000);
+  } finally { m.restore(); }
+});
+
+test('a voice call still unreadable a day later books the vendor cutoff, not the few seconds the person had left', async () => {
+  const m = backend({ elRead: 'unknown', balance: 90 });
+  try {
+    const { callId } = await (await start({ mode: 'voice', clientRequestId: 'tap-el-lowbal-day' })).json();
+    assert.equal(m.rows.get(callId).reservedSeconds, 90, 'the person reserved only the 90 s they had');
+    Object.assign(m.rows.get(callId), { stale: true, createdAt: new Date(Date.now() - 25 * 3_600_000).toISOString() });
+    assert.deepEqual(await live.reapStaleLiveCalls(env(), fetch), { stale: 1, settled: 1, pending: 0 });
+    const s = m.calls.settle.at(-1);
+    assert.deepEqual([s.p_user_seconds, s.p_billed_seconds, s.p_cost_microusd, s.p_source], [0, 900, 900 * 2000, 'cron:vendor_unknown']);
+  } finally { m.restore(); }
+});
+
+function elSign(body, secret = EL_WEBHOOK_SECRET, t = Math.floor(Date.now() / 1000)) {
+  return `t=${t},v0=${createHmac('sha256', secret).update(`${t}.${body}`).digest('hex')}`;
+}
+const elHook = (body, signature) => entry.fetch(new Request('https://api.aplayermode.com/v1/webhooks/elevenlabs', {
+  method: 'POST', headers: { 'content-type': 'application/json', ...(signature ? { 'elevenlabs-signature': signature } : {}) }, body,
+}), env());
+
+test('voice settles from the signed ElevenLabs post-call webhook (zero retention: the API 404s real calls)', async () => {
+  const m = backend({ elRead: 'missing' });
+  try {
+    const { callId } = await (await start({ mode: 'voice', clientRequestId: 'tap-el-hook-1' })).json();
+    const sessionId = m.rows.get(callId).providerSessionId;
+    assert.equal((await end(callId, {})).status, 202, 'the 404 at hang-up is not read as free');
+    const payload = JSON.stringify({ type: 'post_call_transcription', event_timestamp: 1, data: { agent_id: 'agent_cindy_mercer', conversation_id: sessionId, status: 'done', metadata: { call_duration_secs: 312.4 } } });
+    // Unsigned, wrong secret, tampered body and a replay from an hour ago are all refused, and settle nothing.
+    assert.equal((await elHook(payload)).status, 401);
+    assert.equal((await elHook(payload, elSign(payload, 'wsec_wrong_secret_0123456789abcdef'))).status, 401);
+    assert.equal((await elHook(payload.replace('312.4', '1.0'), elSign(payload))).status, 401);
+    assert.equal((await elHook(payload, elSign(payload, EL_WEBHOOK_SECRET, Math.floor(Date.now() / 1000) - 3600))).status, 401);
+    assert.equal(m.calls.settle.length, 0);
+    const ok = await elHook(payload, elSign(payload));
+    assert.equal(ok.status, 200);
+    const s = m.calls.settle.at(-1);
+    assert.deepEqual([s.p_user_seconds, s.p_billed_seconds, s.p_cost_microusd, s.p_source], [313, 313, 313 * 2000, 'webhook']);
+    // A second delivery settles nothing more.
+    assert.equal((await elHook(payload, elSign(payload))).status, 200);
+    assert.equal(m.calls.settle.length, 1);
+  } finally { m.restore(); }
+  // The person is never charged past what they reserved; the cap still books what ElevenLabs bills.
+  const low = backend({ elRead: 'missing', balance: 90 });
+  try {
+    const { callId } = await (await start({ mode: 'voice', clientRequestId: 'tap-el-hook-2' })).json();
+    const payload = JSON.stringify({ type: 'post_call_transcription', data: { conversation_id: low.rows.get(callId).providerSessionId, metadata: { call_duration_secs: 600 } } });
+    assert.equal((await elHook(payload, elSign(payload))).status, 200);
+    const s = low.calls.settle.at(-1);
+    assert.deepEqual([s.p_user_seconds, s.p_billed_seconds, s.p_cost_microusd], [90, 600, 600 * 2000]);
+  } finally { low.restore(); }
+  // No webhook secret: voice refuses to start rather than run calls it cannot settle.
+  const off = backend();
+  try {
+    const res = await start({ mode: 'voice', clientRequestId: 'tap-el-nosecret' }, env({ ELEVENLABS_WEBHOOK_SECRET: '' }));
+    assert.notEqual(res.status, 200);
+    assert.equal(off.calls.elSigned.length, 0, 'no ElevenLabs session is created');
+  } finally { off.restore(); }
+});
+
+test('a session still "active" a day after hang-up is closed at worst case, never left open forever', async () => {
+  const m = backend({ tavusRead: 'active' });
+  try {
+    const { callId } = await (await start({ mode: 'video', clientRequestId: 'tap-active-day' })).json();
+    assert.equal((await end(callId, {})).status, 202);
+    Object.assign(m.rows.get(callId), { stale: true, createdAt: new Date(Date.now() - 25 * 3_600_000).toISOString() });
+    assert.deepEqual(await live.reapStaleLiveCalls(env(), fetch), { stale: 1, settled: 1, pending: 0 });
+    const s = m.calls.settle.at(-1);
+    assert.deepEqual([s.p_user_seconds, s.p_billed_seconds, s.p_source], [0, 900, 'cron:vendor_active']);
+  } finally { m.restore(); }
+});
+
+test('a failed or unreadable Tavus start books its 45 s absent-timeout worst case, never $0; the person pays nothing', async () => {
+  for (const tavusCreate of [500, 402]) {
+    const m = backend({ tavusCreate, tavusCreateMessage: tavusCreate === 402 ? 'out of conversational minutes' : '' });
+    try {
+      const res = await start({ mode: 'video', clientRequestId: `tap-fail-${tavusCreate}` });
+      assert.notEqual(res.status, 200);
+      const s = m.calls.settle.at(-1);
+      assert.deepEqual([s.p_user_seconds, s.p_billed_seconds, s.p_cost_microusd], [0, 45, 45 * 5834]);
+    } finally { m.restore(); }
+  }
+});
+
+test('every promised minute fits under the per-user cap even when all of it is video, plus every voice note', () => {
+  const L = policy.COACH_MEDIA_LIMITS;
+  for (const tier of ['full_coach', 'cindy_only']) {
+    const video = L.liveVoiceSecondsPerMonth[tier] * provider.TAVUS_MICROUSD_PER_SECOND;
+    const notes = L.voiceNotesPerDay[tier] * L.voiceNoteMaxChars * 15 * 31;
+    assert.ok(video + notes <= L.perUserMonthlyMicroUsd[tier], `${tier}: ${video + notes} > ${L.perUserMonthlyMicroUsd[tier]}`);
+  }
+  // And each vendor cap stays under its funded wallet (Tavus Free: about 20 minutes).
+  assert.ok(L.liveCallProviderCapMicroUsdDefault.tavus / provider.TAVUS_MICROUSD_PER_SECOND < 20 * 60);
+});

@@ -12,6 +12,7 @@ import { claimIntakeInstall, deleteAuthUser, finishIntakeInstall, getIntakeDraft
 import { synthesizeIntake } from './intakeSynthesis';
 import { AGE_GATE_OPEN_ROUTES, AGE_REQUIRED_BODY, AgeConfirmationRequired, ageConfirmed, carryConsents, CONSUMER_HEALTH_POLICY_VERSION, getConsentState, HEALTH_REQUIRED_BODY, healthConsentActive, recordConsent, withoutHealthData } from './consent';
 import type { ApiEnv } from './env';
+import { coachDynamicClipsEnabled, coachLiveVoiceEnabled } from './env';
 import { restErrorMessage, serviceRpc, SERVICE_ROLE_TOKEN, SupabaseRestError, supabaseRest } from './db';
 import { claimPrecheckout, attachPrecheckout, billingOfferingFor, fetchCoachAccessSummary, foundingPlaces, foundingPlacesFrom, handleRevenueCatWebhook, reconcileBillingFor, webCustomerPortalFor, type CoachAccessSummary } from './billing';
 import {
@@ -51,7 +52,8 @@ import { clearDeviceCalendar, syncCloudCalendar, syncDeviceCalendar } from './co
 import { syncEmailSignals } from './connectors/email';
 import { closeCoachingSession, coach } from './coaching';
 import { createDynamicClip, getDynamicClipForUser, handleAvatarWebhook, serializeDynamicClip } from './avatar';
-import { endLiveVoiceSession, startLiveVoiceSession, synthesizeVoiceNote } from './voice';
+import { synthesizeVoiceNote } from './voice';
+import { endLiveCall, handleElevenLabsWebhook, handleTavusWebhook, startLiveCall } from './coach/liveCalls';
 import { reviewLogin } from './reviewLogin';
 import { CoachMediaRefused, coachMediaRefusalResponse, limiterAllows, PaidCallRefused, paidRefusal, paidRouteAllowed } from './paidCalls';
 import { LAUNCH_UPDATES_ORIGINS, launchUpdatesSignup } from './launchUpdates';
@@ -732,6 +734,20 @@ app.post('/v1/webhooks/avatar', async (c) => {
   return c.json(result.body, result.status);
 });
 
+// Tavus live video callbacks: X-Tavus-Signature (HMAC-SHA256 of the raw body) checked in constant
+// time; a shutdown re-reads the call from Tavus's API and settles it.
+app.post('/v1/webhooks/tavus', async (c) => {
+  const result = await handleTavusWebhook(c.env, c.req.raw);
+  return c.json(result.body, result.status);
+});
+
+// ElevenLabs post-call webhook: the coach voice agents keep no conversation (zero retention), so
+// this signed callback (ElevenLabs-Signature, HMAC-SHA256 over "<t>.<raw body>") settles voice.
+app.post('/v1/webhooks/elevenlabs', async (c) => {
+  const result = await handleElevenLabsWebhook(c.env, c.req.raw);
+  return c.json(result.body, result.status);
+});
+
 // Which RevenueCat offering the paywall may show. The server decides Founding 100.
 app.get('/v1/billing/offering', async (c) => {
   const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
@@ -745,6 +761,8 @@ app.get('/v1/billing/offering', async (c) => {
     spotsLeft,
     offeringId: offering.offering === 'founding' ? REVENUECAT_CONFIG.foundingOffering : REVENUECAT_CONFIG.defaultOffering,
     coachOfferingId: COACH_REVENUECAT_CONFIG.coachOffering,
+    // The paywall sells live calls and video recaps only while their production switch is on.
+    coachLive: { liveCalls: coachLiveVoiceEnabled(c.env), videoRecaps: coachDynamicClipsEnabled(c.env) },
     appUserId: user.id,
     products: BILLING_PRODUCTS.filter((item) => offering.offering === 'founding' || item.offer === 'standard').map(({ productId, store, plan, period, offer }) => ({ productId, store, plan, period, offer })),
     coachProducts: COACH_BILLING_PRODUCTS.map(({ productId, store, plan, period, offer, entitlementScope }) => ({ productId, store, plan, period, offer, entitlementScope })),
@@ -1731,41 +1749,38 @@ app.get('/v1/apm/coach/clips/:id/media', async (c) => {
   });
 });
 
+// Live coach call (voice on ElevenLabs, video on Tavus). Created only here, on the person's tap;
+// clientRequestId makes a retried tap return the same call instead of a second billed one.
 app.post('/v1/apm/coach/live/start', async (c) => {
   const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
   const parsed = z.object({
     personaId: z.enum(COACH_PERSONA_IDS as [CoachPersonaId, ...CoachPersonaId[]]).optional(),
+    mode: z.enum(['voice', 'video']).default('voice'),
+    clientRequestId: z.string().regex(/^[A-Za-z0-9_-]{8,80}$/),
   }).strict().safeParse((await c.req.json().catch(() => ({}))) ?? {});
   if (!parsed.success) return c.json({ error: 'invalid_request' }, 400);
 
   const state = await buildUserState(c.env, user.accessToken, user.id);
   const coachAccess = await fetchCoachAccessSummary(c.env, user.accessToken, user.id, state.graph.entitlement);
   try {
-    const started = await startLiveVoiceSession({
+    const started = await startLiveCall({
       env: c.env,
       userId: user.id,
       accessTier: coachAccess.tier,
+      callMode: parsed.data.mode,
+      clientRequestId: parsed.data.clientRequestId,
       requestedPersonaId: parsed.data.personaId,
       preferredPersonaId: coachAccess.activePersonaId,
-      mode: state.mode.mode,
+      operatingMode: state.mode.mode,
       graph: state.graph,
+      callbackUrl: `${new URL(c.req.url).origin}/v1/webhooks/tavus`,
     });
     if (!started.ok) {
-      return c.json({
-        error: started.error,
-        message: started.message,
-        ...(started.remainingSeconds !== undefined ? { remainingSeconds: started.remainingSeconds } : {}),
-      }, started.status);
+      const { ok: _ok, status, ...body } = started;
+      return c.json(body, status);
     }
-    return c.json({
-      callId: started.callId,
-      signedUrl: started.signedUrl,
-      personaId: started.personaId,
-      maxDurationSeconds: started.maxDurationSeconds,
-      balanceAfterReserveSeconds: started.balanceAfterReserveSeconds,
-      aiDisclosureLine: started.aiDisclosureLine,
-      systemPrompt: started.systemPrompt,
-    });
+    const { ok: _ok, ...body } = started;
+    return c.json(body);
   } catch (error) {
     if (error instanceof CoachMediaRefused) {
       const mapped = coachMediaRefusalResponse(error.reason);
@@ -1775,28 +1790,18 @@ app.post('/v1/apm/coach/live/start', async (c) => {
   }
 });
 
+// Hang-up. The app sends no call length: the server ends the vendor session and reads the
+// vendor's own record. 202 = the vendor has not closed it yet; its callback or the cron settles it.
 app.post('/v1/apm/coach/live/:callId/end', async (c) => {
   const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
   const callId = c.req.param('callId');
   if (!z.string().uuid().safeParse(callId).success) return c.json({ error: 'invalid_request' }, 400);
-  const parsed = z.object({
-    actualSeconds: z.number().int().min(0).max(900),
-    safetyTriggered: z.boolean().optional(),
-  }).strict().safeParse(await c.req.json().catch(() => null));
+  const parsed = z.object({ safetyTriggered: z.boolean().optional() }).strict().safeParse((await c.req.json().catch(() => ({}))) ?? {});
   if (!parsed.success) return c.json({ error: 'invalid_request' }, 400);
-  try {
-    const settled = await endLiveVoiceSession({
-      env: c.env,
-      userId: user.id,
-      callId,
-      actualSeconds: parsed.data.actualSeconds,
-      safetyTriggered: parsed.data.safetyTriggered,
-    });
-    return c.json(settled);
-  } catch (error) {
-    if (/coach_call_not_found/.test(restErrorMessage(error) ?? '')) return c.json({ error: 'not_found' }, 404);
-    throw error;
-  }
+  const ended = await endLiveCall({ env: c.env, userId: user.id, callId, safetyTriggered: parsed.data.safetyTriggered });
+  if (!ended.found) return c.json({ error: 'not_found' }, 404);
+  const { found: _found, ...body } = ended;
+  return c.json(body, ended.settled ? 200 : 202);
 });
 // "Report this" on a coach reply (App Review; migration 0066): stored with an audit row.
 app.post('/v1/apm/coach/report', async (c) => {

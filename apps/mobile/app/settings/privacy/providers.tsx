@@ -69,22 +69,27 @@ export default function ProvidersScreen() {
 
       <SectionTitle>Voice & video coaching providers</SectionTitle>
       <View style={uiStyles.stack}>
+        {/* Named for everyone, whatever their plan: the welcome screen and the account panel send people here. */}
+        <Card>
+          <CardTitle>ElevenLabs and Tavus</CardTitle>
+          <Body muted>ElevenLabs makes coach voice notes and carries live voice calls. Tavus carries live video calls. On a call they receive the coaching context for that call (your north star, hard boundaries, current focus and active tracks), what you say, and on video your camera picture. Voice notes send the coach's reply text. They may keep call data, such as recordings and transcripts, under their own policies.</Body>
+        </Card>
         {mediaProviders.length ? mediaProviders.map((provider) => (
           <Card key={provider.provider_id}>
             <View style={uiStyles.row}>
               <CardTitle>{provider.display_name}</CardTitle>
-              <Pill tone={provider.training_allowed ? 'warning' : 'success'}>
-                {provider.training_allowed ? 'Training allowed' : 'No training'}
+              <Pill tone={provider.training_allowed === false ? 'success' : 'warning'}>
+                {provider.training_allowed === false ? 'No training' : provider.training_allowed ? 'Training allowed' : 'Training not confirmed'}
               </Pill>
             </View>
             <KeyValue label="Purposes" value={(provider.purposes ?? []).join(', ') || 'Not recorded'} />
             <KeyValue label="Data classes" value={(provider.data_classes_allowed ?? []).join(', ') || 'None'} />
-            <KeyValue label="Public-model training permitted" value={provider.training_allowed ? 'Yes' : 'No'} />
-            <KeyValue label="Retention" value={provider.retention || 'Unknown'} />
+            <KeyValue label="Public-model training permitted" value={provider.training_allowed === false ? 'No' : provider.training_allowed ? 'Yes' : 'Not confirmed by the vendor'} />
+            <KeyValue label="Retention" value={mediaRetentionLabel(provider.retention)} />
             <KeyValue label="Last privacy review" value={provider.last_policy_reviewed_at || 'Not recorded'} />
             {provider.policy_notes ? <Body muted>{provider.policy_notes}</Body> : null}
           </Card>
-        )) : <Card><Body muted>Voice and video coaching providers run under zero-retention, no-training policies when enabled on your plan.</Body></Card>}
+        )) : null}
       </View>
 
       <SectionTitle>Live model registry</SectionTitle>
@@ -114,4 +119,13 @@ export default function ProvidersScreen() {
       </Card>
     </Screen>
   );
+}
+
+/** Plain words for a media vendor's retention value; an unknown value is shown as it is. */
+function mediaRetentionLabel(retention: string | undefined): string {
+  if (!retention) return 'Unknown';
+  if (retention === 'vendor_policy') return "The vendor's own retention policy";
+  if (retention === '30d_user_r2') return 'Your private storage, deleted after 30 days';
+  if (retention === 'zero') return 'Not kept';
+  return retention;
 }

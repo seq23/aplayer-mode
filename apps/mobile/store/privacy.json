@@ -52,7 +52,7 @@
         "type": "Audio Data",
         "purposes": ["App Functionality"],
         "tracking": false,
-        "source": "Optional Virtual AI Coach voice-in dictation (on-device) and live voice coaching sessions (ElevenLabs zero-retention, no training)"
+        "source": "Optional Virtual AI Coach voice-in dictation (on-device) and live coaching calls, voice (ElevenLabs) and video (Tavus); audio is streamed to the vendor for the call, never used for ads"
       },
       {
         "category": "User Content",
@@ -129,7 +129,7 @@
         "shared": false,
         "optional": true,
         "purposes": ["App functionality"],
-        "notes": "Used only when a subscribed member starts a live Virtual AI Coach voice session; processed under zero-retention, no-training settings and never used for ads or model training."
+        "notes": "Used only when a subscribed member starts a live Virtual AI Coach call; streamed to ElevenLabs (voice) or Tavus (video) for that call, with recording switched off on our side, and never used for ads."
       },
       {
         "category": "Health and fitness",
@@ -186,25 +186,33 @@
       "providerId": "elevenlabs",
       "displayName": "ElevenLabs",
       "purposes": ["voice_note_tts", "live_voice_coaching"],
-      "trainingAllowed": false,
-      "retention": "zero_retention",
-      "notes": "Voice notes and live voice coaching sessions run with zero-data-retention and no model training. Voice notes are cached locally on your device for replay."
+      "trainingAllowed": null,
+      "retention": "vendor_policy",
+      "notes": "Voice notes and live voice calls. Audio recording is switched off on every coach agent; ElevenLabs keeps call data under its own retention policy and has not confirmed it never trains on it. Voice notes are cached locally on your device for replay."
+    },
+    {
+      "providerId": "tavus",
+      "displayName": "Tavus",
+      "purposes": ["live_video_coaching"],
+      "trainingAllowed": null,
+      "retention": "vendor_policy",
+      "notes": "Live video calls (the coach's face). Call recording is switched off; Tavus keeps call data under its own retention policy and has not confirmed it never trains on it."
     },
     {
       "providerId": "d_id",
       "displayName": "D-ID",
       "purposes": ["dynamic_talking_photo_clips"],
-      "trainingAllowed": false,
-      "retention": "ephemeral_render_only",
-      "notes": "Primary renderer for async Weekly Debrief and milestone clips. Rendered MP4s are stored in your private account storage with a 30-day auto-expiry and wiped immediately on account deletion."
+      "trainingAllowed": null,
+      "retention": "vendor_policy",
+      "notes": "Not in use: personalized video recaps are switched off, so nothing is sent to D-ID."
     },
     {
       "providerId": "heygen",
       "displayName": "HeyGen",
       "purposes": ["dynamic_talking_photo_clips_fallback"],
-      "trainingAllowed": false,
-      "retention": "ephemeral_render_only",
-      "notes": "Fallback renderer for async Weekly Debrief and milestone clips under no-training terms. Rendered MP4s expire automatically after 30 days and are wiped immediately on account deletion."
+      "trainingAllowed": null,
+      "retention": "vendor_policy",
+      "notes": "Not in use: personalized video recaps are switched off, so nothing is sent to HeyGen."
     }
   ]
 }

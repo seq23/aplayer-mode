@@ -156,7 +156,8 @@ export interface CoachOffer {
  *   - Virtual AI Coach Standalone / Add-On (Group 2, independent offering)
  * Store builds show ONLY store-native strings (never USD fallback while store is unknown).
  */
-export function coachOffers(period: BillingPeriod, prices: Prices): CoachOffer[] {
+/** `bundleSummary`: what the bundle includes today (content/sell virtualCoachCopy, which follows the live switches). */
+export function coachOffers(period: BillingPeriod, prices: Prices, bundleSummary: string): CoachOffer[] {
   const unit = period === 'annual' ? 'year' : 'month';
   const defs = [COACH_BUNDLE_PRICE, VIRTUAL_COACH_ADDON_PRICE] as const;
   return defs.map((def) => {
@@ -181,7 +182,7 @@ export function coachOffers(period: BillingPeriod, prices: Prices): CoachOffer[]
           ? `Save $30/month versus ${autopilotPrice}/month + ${coachPrice}/month separately.`
           : `Bundle savings versus ${autopilotPrice}/month + ${coachPrice}/month separately.`;
       } else if (bundlePrice) {
-        note = 'Includes full Autopilot plus all 6 AI coaches, voice notes, video recaps, and 60 live voice min/month.';
+        note = bundleSummary;
       }
     } else if (priceLabel) {
       note = 'Works on its own without an Executive OS plan, or stacked alongside Executive Roundtable or Executive Suite.';
