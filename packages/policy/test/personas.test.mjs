@@ -57,7 +57,7 @@ test('hard media caps & unit-economics guardrails match docs/39', () => {
   assert.deepEqual(COACH_MEDIA_LIMITS.liveVoiceMinutesPerMonth, { full_coach: 60, cindy_only: 15 });
   assert.deepEqual(COACH_MEDIA_LIMITS.liveVoiceSecondsPerMonth, { full_coach: 3600, cindy_only: 900 });
   assert.deepEqual(COACH_MEDIA_LIMITS.liveVoiceMaxCallSeconds, { full_coach: 900, cindy_only: 600 });
-  assert.deepEqual(COACH_MEDIA_LIMITS.perUserMonthlyMicroUsd, { full_coach: 20_000_000, cindy_only: 5_500_000 });
+  assert.deepEqual(COACH_MEDIA_LIMITS.perUserMonthlyMicroUsd, { full_coach: 30_000_000, cindy_only: 8_500_000 });
   assert.equal(COACH_MEDIA_LIMITS.globalDailyMicroUsdDefault, 250_000_000);
   assert.equal(COACH_MEDIA_LIMITS.dynamicClipRetentionDays, 30);
 });

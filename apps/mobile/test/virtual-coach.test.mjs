@@ -301,11 +301,16 @@ test('screen wiring, privacy declarations, app.json permissions, and zero Phase 
   assert.ok(privacyJson.googlePlayDataSafety.dataTypes.some((d) => d.category === 'Audio'));
   assert.deepEqual(
     privacyJson.mediaSubprocessors.map((p) => p.providerId),
-    ['elevenlabs', 'd_id', 'heygen'],
+    ['elevenlabs', 'tavus', 'd_id', 'heygen'],
   );
+  // Every vendor line says only what is proven: no vendor is chosen that says it trains, and a
+  // training or retention promise the vendor has not confirmed is never claimed.
   for (const sub of privacyJson.mediaSubprocessors) {
-    assert.equal(sub.trainingAllowed, false, `${sub.providerId} must forbid model training`);
+    assert.notEqual(sub.trainingAllowed, true, `${sub.providerId} must not be a vendor that trains on calls`);
+    if (sub.trainingAllowed === null) assert.match(sub.notes, /not confirmed|Not in use/, `${sub.providerId}: an unconfirmed training promise is said plainly`);
+    if (sub.retention !== 'zero_retention') assert.doesNotMatch(sub.notes, /zero[- ](data[- ])?retention/i, `${sub.providerId}: no zero-retention claim`);
   }
+  assert.doesNotMatch(JSON.stringify(privacyJson), /zero-retention|zero-data-retention|no-training settings/i, 'no unproven privacy promise anywhere in the store declarations');
 
   const appJson = JSON.parse(await src('app.json'));
   assert.equal(appJson.expo.ios.supportsTablet, false);

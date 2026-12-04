@@ -342,23 +342,31 @@ export interface DynamicClipStatusResponse {
   aiDisclosureLine: string;
 }
 
-export interface LiveVoiceStartResponse {
+/** How the app joins a live call: a WebRTC room (Tavus video) or a signed WebSocket (ElevenLabs voice). */
+export type LiveCallJoin =
+  | { kind: 'daily_room'; url: string; token?: string }
+  | { kind: 'elevenlabs_ws'; signedUrl: string; dynamicVariables: Record<string, string> };
+
+export interface LiveCallStartResponse {
   callId: string;
-  signedUrl: string;
+  mode: 'voice' | 'video';
+  provider: string;
   personaId: CoachPersonaId;
+  join: LiveCallJoin;
   maxDurationSeconds: number;
   balanceAfterReserveSeconds: number;
   aiDisclosureLine: string;
-  systemPrompt: string;
+  replayed: boolean;
 }
 
-export interface LiveVoiceEndResponse {
+/** settled=false (HTTP 202): the vendor has not closed the call yet; the server settles it shortly. */
+export interface LiveCallEndResponse {
   callId: string;
   settled: boolean;
-  replayed: boolean;
-  chargedSeconds: number;
-  refundedSeconds: number;
-  remainingSeconds: number;
+  pending?: boolean;
+  replayed?: boolean;
+  chargedSeconds?: number;
+  remainingSeconds?: number;
 }
 
 export interface MediaProviderPolicyView {
@@ -366,7 +374,7 @@ export interface MediaProviderPolicyView {
   display_name: string;
   purposes: string[];
   data_classes_allowed: string[];
-  training_allowed: boolean;
+  training_allowed: boolean | null;
   retention: string;
   policy_notes: string;
   last_policy_reviewed_at: string;
@@ -661,18 +669,19 @@ export function coachClipMediaUrl(clipId: string): string | undefined {
   if (!baseUrl) return undefined;
   return `${baseUrl}/v1/apm/coach/clips/${encodeURIComponent(clipId)}/media`;
 }
-export async function startLiveVoiceCall(
-  input: { personaId?: CoachPersonaId },
+export async function startLiveCall(
+  input: { personaId?: CoachPersonaId; mode: 'voice' | 'video'; clientRequestId: string },
   accessToken: string,
-): Promise<LiveVoiceStartResponse> {
-  return request<LiveVoiceStartResponse>('/v1/apm/coach/live/start', accessToken, { method: 'POST', body: JSON.stringify(input) });
+): Promise<LiveCallStartResponse> {
+  return request<LiveCallStartResponse>('/v1/apm/coach/live/start', accessToken, { method: 'POST', body: JSON.stringify(input) });
 }
-export async function endLiveVoiceCall(
+/** Hang-up: the call length is read by the server from the vendor, never sent by the app. */
+export async function endLiveCall(
   callId: string,
-  input: { actualSeconds: number; safetyTriggered?: boolean },
+  input: { safetyTriggered?: boolean },
   accessToken: string,
-): Promise<LiveVoiceEndResponse> {
-  return request<LiveVoiceEndResponse>(`/v1/apm/coach/live/${encodeURIComponent(callId)}/end`, accessToken, { method: 'POST', body: JSON.stringify(input) });
+): Promise<LiveCallEndResponse> {
+  return request<LiveCallEndResponse>(`/v1/apm/coach/live/${encodeURIComponent(callId)}/end`, accessToken, { method: 'POST', body: JSON.stringify(input) });
 }
 export type CoachReportReason = 'harmful' | 'wrong' | 'inappropriate' | 'other';
 /** "Report this" on a coach reply: stored server-side with an audit row (migration 0066). */

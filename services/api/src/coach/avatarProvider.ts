@@ -1,0 +1,278 @@
+import type { CoachPersonaId } from '@apm/policy';
+import { COACH_PERSONAS } from '@apm/policy';
+import type { ApiEnv } from '../env';
+import { parseElevenLabsAgentMap } from './personas';
+
+/**
+ * The ONE seam between a live coach call and the vendor that runs it.
+ *
+ * A live call is: the server starts a vendor session, the app joins it (audio in, and video out
+ * for an avatar), the server ends it, and the server reads how long the vendor says it ran.
+ * Audio and video travel app <-> vendor directly (a WebRTC room or a WebSocket); the app side of
+ * this seam is `apps/mobile/src/media/avatarSession.ts`. Swapping Tavus for Simli or Anam means
+ * one new `LiveCallProvider` here and one join kind there; nothing else changes.
+ *
+ * Every vendor key stays in the Worker. The app receives only a per-call join URL.
+ */
+
+export type LiveCallProviderId = 'tavus' | 'elevenlabs';
+export type LiveCallMode = 'video' | 'voice';
+
+export type LiveCallJoin =
+  | { kind: 'daily_room'; url: string; token?: string }
+  | { kind: 'elevenlabs_ws'; signedUrl: string; dynamicVariables: Record<string, string> };
+
+export type StartSessionResult =
+  | { ok: true; providerSessionId: string; join: LiveCallJoin }
+  | { ok: false; error: 'provider_not_configured' | 'provider_unavailable' | 'provider_out_of_minutes' };
+
+/**
+ * What the vendor says about one session.
+ *   ended: billedSeconds is what the vendor charges (its minimum included); userSeconds is the
+ *          time the coach was really in the call (0 when it never joined), which is what the
+ *          person's minutes are charged.
+ *   never_started: nothing was billed (the app never connected).
+ *   active: still running.
+ *   unknown: the vendor could not be read. Never treated as ended or free.
+ */
+export type SessionUsage =
+  | { state: 'ended'; billedSeconds: number; userSeconds: number }
+  | { state: 'never_started' }
+  | { state: 'active' }
+  | { state: 'unknown' };
+
+export interface StartSessionInput {
+  env: ApiEnv;
+  callId: string;
+  personaId: CoachPersonaId;
+  maxSeconds: number;
+  /** The whole per-call context, safety stop included, sent as a session variable. */
+  sessionContext: string;
+  /** Where the vendor posts its signed callbacks (Tavus). */
+  callbackUrl: string;
+  fetcher: typeof fetch;
+}
+
+export interface LiveCallProvider {
+  id: LiveCallProviderId;
+  mode: LiveCallMode;
+  /** Our cost estimate per billed second, micro-USD (used for the account-wide cap). */
+  microUsdPerSecond: number;
+  /** The vendor bills at least this many seconds once a session is created. */
+  minBilledSeconds: number;
+  configured(env: ApiEnv, personaId: CoachPersonaId): boolean;
+  startSession(input: StartSessionInput): Promise<StartSessionResult>;
+  /** Ends the vendor session. True when the vendor confirms it is (now) ended. */
+  endSession(env: ApiEnv, providerSessionId: string, fetcher: typeof fetch): Promise<boolean>;
+  /** The vendor's own record of how long the session ran: the only source of call length. */
+  usage(env: ApiEnv, providerSessionId: string, fetcher: typeof fetch): Promise<SessionUsage>;
+}
+
+/** Tavus Builder overage, $0.35 a minute, rounded up: 5,834 micro-USD a second. */
+export const TAVUS_MICROUSD_PER_SECOND = 5_834;
+/** Tavus bills each conversation from creation with a 30-second minimum, joined or not. */
+export const TAVUS_MIN_BILLED_SECONDS = 30;
+/** ElevenLabs Agents, conservative: $0.12 a minute = 2,000 micro-USD a second. */
+export const ELEVENLABS_LIVE_MICROUSD_PER_SECOND = 2_000;
+
+const TAVUS_API = 'https://tavusapi.com/v2';
+const ID_PATTERN = /^[A-Za-z0-9_-]{4,120}$/;
+
+export interface TavusPalBinding { palId: string; faceId: string }
+
+export function parseTavusPalMap(env: ApiEnv): Partial<Record<CoachPersonaId, TavusPalBinding>> {
+  const raw = env.TAVUS_PAL_MAP?.trim();
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const out: Partial<Record<CoachPersonaId, TavusPalBinding>> = {};
+    for (const persona of COACH_PERSONAS) {
+      const rec = parsed[persona.id] as Record<string, unknown> | undefined;
+      if (!rec || typeof rec !== 'object') continue;
+      const palId = typeof rec.palId === 'string' && ID_PATTERN.test(rec.palId) ? rec.palId : undefined;
+      const faceId = typeof rec.faceId === 'string' && ID_PATTERN.test(rec.faceId) ? rec.faceId : undefined;
+      if (palId && faceId) out[persona.id] = { palId, faceId };
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function toMs(value: unknown): number | undefined {
+  if (typeof value === 'number' && Number.isFinite(value)) return value > 1e12 ? value : value * 1000;
+  if (typeof value === 'string' && value.trim()) {
+    const ms = Date.parse(value);
+    return Number.isFinite(ms) ? ms : undefined;
+  }
+  return undefined;
+}
+
+export const tavusProvider: LiveCallProvider = {
+  id: 'tavus',
+  mode: 'video',
+  microUsdPerSecond: TAVUS_MICROUSD_PER_SECOND,
+  minBilledSeconds: TAVUS_MIN_BILLED_SECONDS,
+  configured(env, personaId) {
+    return Boolean(env.TAVUS_API_KEY && (env.TAVUS_WEBHOOK_SECRET?.length ?? 0) >= 32 && parseTavusPalMap(env)[personaId]);
+  },
+  async startSession({ env, callId, personaId, maxSeconds, sessionContext, callbackUrl, fetcher }) {
+    const binding = parseTavusPalMap(env)[personaId];
+    if (!env.TAVUS_API_KEY || !binding || (env.TAVUS_WEBHOOK_SECRET?.length ?? 0) < 32) return { ok: false, error: 'provider_not_configured' };
+    let response: Response;
+    try {
+      response = await fetcher(`${TAVUS_API}/conversations`, {
+        method: 'POST',
+        headers: { 'x-api-key': env.TAVUS_API_KEY, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          persona_id: binding.palId,
+          replica_id: binding.faceId,
+          conversation_name: `apm-${callId}`,
+          conversational_context: sessionContext,
+          callback_url: callbackUrl,
+          callback_secret: env.TAVUS_WEBHOOK_SECRET,
+          require_auth: true,
+          max_participants: 2,
+          properties: {
+            // The vendor ends the call itself at the reserved length, 10 s after the app
+            // leaves (an app kill included), and 45 s after creation if the app never joins.
+            max_call_duration: maxSeconds,
+            participant_left_timeout: 10,
+            participant_absent_timeout: 45,
+            enable_recording: false,
+            enable_closed_captions: true,
+          },
+        }),
+      });
+    } catch {
+      return { ok: false, error: 'provider_unavailable' };
+    }
+    const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!response.ok) {
+      const message = String(body.message ?? body.error ?? '');
+      // The Free plan's minutes, or a concurrency limit, are a vendor refusal: nothing was created.
+      if (/minute|credit|quota|limit|concurrent/i.test(message) && response.status !== 401) return { ok: false, error: 'provider_out_of_minutes' };
+      return { ok: false, error: 'provider_unavailable' };
+    }
+    const id = typeof body.conversation_id === 'string' && ID_PATTERN.test(body.conversation_id) ? body.conversation_id : undefined;
+    const url = typeof body.conversation_url === 'string' && /^https:\/\/[a-z0-9.-]+\.daily\.co\/[A-Za-z0-9_-]+$/.test(body.conversation_url) ? body.conversation_url : undefined;
+    if (!id || !url) return { ok: false, error: 'provider_unavailable' };
+    const token = typeof body.meeting_token === 'string' && body.meeting_token.length < 4000 ? body.meeting_token : undefined;
+    return { ok: true, providerSessionId: id, join: { kind: 'daily_room', url, ...(token ? { token } : {}) } };
+  },
+  async endSession(env, providerSessionId, fetcher) {
+    if (!env.TAVUS_API_KEY) return false;
+    try {
+      const response = await fetcher(`${TAVUS_API}/conversations/${encodeURIComponent(providerSessionId)}/end`, {
+        method: 'POST',
+        headers: { 'x-api-key': env.TAVUS_API_KEY },
+      });
+      return response.ok;
+    } catch {
+      return false;
+    }
+  },
+  async usage(env, providerSessionId, fetcher) {
+    if (!env.TAVUS_API_KEY) return { state: 'unknown' };
+    try {
+      const response = await fetcher(`${TAVUS_API}/conversations/${encodeURIComponent(providerSessionId)}?verbose=true`, {
+        headers: { 'x-api-key': env.TAVUS_API_KEY },
+      });
+      if (!response.ok) return { state: 'unknown' };
+      const body = (await response.json()) as Record<string, unknown>;
+      if (body.status !== 'ended') return { state: 'active' };
+      const created = toMs(body.created_at);
+      const events = Array.isArray(body.events) ? (body.events as Array<Record<string, unknown>>) : [];
+      const at = (type: string) => toMs(events.find((e) => e?.event_type === type)?.timestamp);
+      const shutdown = at('system.shutdown') ?? toMs(body.updated_at);
+      const joined = at('system.pal_joined') ?? at('system.replica_joined');
+      if (created === undefined || shutdown === undefined || shutdown < created) return { state: 'unknown' };
+      const billedSeconds = Math.max(TAVUS_MIN_BILLED_SECONDS, Math.ceil((shutdown - created) / 1000));
+      const userSeconds = joined !== undefined && shutdown >= joined ? Math.ceil((shutdown - joined) / 1000) : 0;
+      return { state: 'ended', billedSeconds, userSeconds };
+    } catch {
+      return { state: 'unknown' };
+    }
+  },
+};
+
+export const elevenLabsVoiceProvider: LiveCallProvider = {
+  id: 'elevenlabs',
+  mode: 'voice',
+  microUsdPerSecond: ELEVENLABS_LIVE_MICROUSD_PER_SECOND,
+  minBilledSeconds: 0,
+  configured(env, personaId) {
+    return Boolean(env.ELEVENLABS_API_KEY && parseElevenLabsAgentMap(env)[personaId]?.agentId);
+  },
+  async startSession({ env, personaId, sessionContext, fetcher }) {
+    const agentId = parseElevenLabsAgentMap(env)[personaId]?.agentId;
+    if (!env.ELEVENLABS_API_KEY || !agentId) return { ok: false, error: 'provider_not_configured' };
+    try {
+      // include_conversation_id fixes the conversation id inside the signed URL and makes the
+      // signature single-use, so the server knows exactly which conversation to read and settle.
+      const response = await fetcher(
+        `https://api.elevenlabs.io/v1/convai/conversation/get-signed-url?agent_id=${encodeURIComponent(agentId)}&include_conversation_id=true`,
+        { headers: { 'xi-api-key': env.ELEVENLABS_API_KEY, accept: 'application/json' } },
+      );
+      if (!response.ok) return { ok: false, error: 'provider_unavailable' };
+      const payload = (await response.json()) as { signed_url?: unknown };
+      if (typeof payload.signed_url !== 'string' || !/^wss:\/\//.test(payload.signed_url)) return { ok: false, error: 'provider_unavailable' };
+      const conversationId = new URL(payload.signed_url).searchParams.get('conversation_id') ?? '';
+      if (!ID_PATTERN.test(conversationId)) return { ok: false, error: 'provider_unavailable' };
+      return {
+        ok: true,
+        providerSessionId: conversationId,
+        join: { kind: 'elevenlabs_ws', signedUrl: payload.signed_url, dynamicVariables: { session_context: sessionContext } },
+      };
+    } catch {
+      return { ok: false, error: 'provider_unavailable' };
+    }
+  },
+  async endSession() {
+    // ElevenLabs has no "end" call for a live agent conversation: it ends when the app's socket
+    // closes (an app kill included) or at the agent's own max duration (600 s / 900 s), set on
+    // each agent. The caller reads `usage` next, which says whether it has ended.
+    return false;
+  },
+  async usage(env, providerSessionId, fetcher) {
+    if (!env.ELEVENLABS_API_KEY) return { state: 'unknown' };
+    try {
+      const response = await fetcher(`https://api.elevenlabs.io/v1/convai/conversations/${encodeURIComponent(providerSessionId)}`, {
+        headers: { 'xi-api-key': env.ELEVENLABS_API_KEY, accept: 'application/json' },
+      });
+      if (response.status === 404) return { state: 'never_started' };
+      if (!response.ok) return { state: 'unknown' };
+      const body = (await response.json()) as { status?: unknown; metadata?: { call_duration_secs?: unknown } };
+      const seconds = Number(body.metadata?.call_duration_secs);
+      if (body.status === 'initiated' || body.status === 'in-progress') return { state: 'active' };
+      if ((body.status === 'done' || body.status === 'processing' || body.status === 'failed') && Number.isFinite(seconds) && seconds >= 0) {
+        const s = Math.ceil(seconds);
+        return { state: 'ended', billedSeconds: s, userSeconds: s };
+      }
+      return { state: 'unknown' };
+    } catch {
+      return { state: 'unknown' };
+    }
+  },
+};
+
+export function liveCallProviderFor(mode: LiveCallMode): LiveCallProvider {
+  return mode === 'video' ? tavusProvider : elevenLabsVoiceProvider;
+}
+
+export function liveCallProviderById(id: string): LiveCallProvider | undefined {
+  return id === 'tavus' ? tavusProvider : id === 'elevenlabs' ? elevenLabsVoiceProvider : undefined;
+}
+
+/** Constant-time check of Tavus's X-Tavus-Signature: lowercase hex HMAC-SHA256 of the raw body. */
+export async function verifyTavusSignature(secret: string | undefined, rawBody: string, signature: string | null): Promise<boolean> {
+  if (!secret || secret.length < 32 || !signature || !/^[0-9a-f]{64}$/i.test(signature.trim())) return false;
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const mac = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(rawBody)));
+  const expected = [...mac].map((b) => b.toString(16).padStart(2, '0')).join('');
+  const given = signature.trim().toLowerCase();
+  let diff = 0;
+  for (let i = 0; i < expected.length; i += 1) diff |= expected.charCodeAt(i) ^ given.charCodeAt(i);
+  return diff === 0;
+}

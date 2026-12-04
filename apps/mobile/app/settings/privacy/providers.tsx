@@ -73,18 +73,18 @@ export default function ProvidersScreen() {
           <Card key={provider.provider_id}>
             <View style={uiStyles.row}>
               <CardTitle>{provider.display_name}</CardTitle>
-              <Pill tone={provider.training_allowed ? 'warning' : 'success'}>
-                {provider.training_allowed ? 'Training allowed' : 'No training'}
+              <Pill tone={provider.training_allowed === false ? 'success' : 'warning'}>
+                {provider.training_allowed === false ? 'No training' : provider.training_allowed ? 'Training allowed' : 'Training not confirmed'}
               </Pill>
             </View>
             <KeyValue label="Purposes" value={(provider.purposes ?? []).join(', ') || 'Not recorded'} />
             <KeyValue label="Data classes" value={(provider.data_classes_allowed ?? []).join(', ') || 'None'} />
-            <KeyValue label="Public-model training permitted" value={provider.training_allowed ? 'Yes' : 'No'} />
-            <KeyValue label="Retention" value={provider.retention || 'Unknown'} />
+            <KeyValue label="Public-model training permitted" value={provider.training_allowed === false ? 'No' : provider.training_allowed ? 'Yes' : 'Not confirmed by the vendor'} />
+            <KeyValue label="Retention" value={mediaRetentionLabel(provider.retention)} />
             <KeyValue label="Last privacy review" value={provider.last_policy_reviewed_at || 'Not recorded'} />
             {provider.policy_notes ? <Body muted>{provider.policy_notes}</Body> : null}
           </Card>
-        )) : <Card><Body muted>Voice and video coaching providers run under zero-retention, no-training policies when enabled on your plan.</Body></Card>}
+        )) : <Card><Body muted>Voice and video coaching providers are listed here when your plan includes them.</Body></Card>}
       </View>
 
       <SectionTitle>Live model registry</SectionTitle>
@@ -114,4 +114,13 @@ export default function ProvidersScreen() {
       </Card>
     </Screen>
   );
+}
+
+/** Plain words for a media vendor's retention value; an unknown value is shown as it is. */
+function mediaRetentionLabel(retention: string | undefined): string {
+  if (!retention) return 'Unknown';
+  if (retention === 'vendor_policy') return "The vendor's own retention policy";
+  if (retention === '30d_user_r2') return 'Your private storage, deleted after 30 days';
+  if (retention === 'zero') return 'Not kept';
+  return retention;
 }

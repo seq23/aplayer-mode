@@ -7,7 +7,7 @@
 //   * Hard caps (daily voice notes, monthly clips, monthly micro-USD, global daily breaker, kill switches,
 //     unreadable counts) fail closed;
 //   * D-ID primary -> HeyGen fallback, constant-time avatar webhook -> R2 put -> authenticated R2 stream -> erasure wipe;
-//   * Live voice reserves atomically, releases 100% on provider failure, settles exact seconds;
+//   * Live calls (voice + video) are proven in coach-live-calls-worker.test.mjs and coach-live-calls-db.test.mjs;
 //   * Annual renewal reminders format autopilot_coach ($1,499.99) and virtual_coach ($999.99);
 //   * Public repo hygiene: no hardcoded https:// R2 URLs in persona definitions.
 import test from 'node:test';
@@ -352,7 +352,7 @@ test('Tier 1/2 blocked from personas, voice notes, clips, and live voice; Tier 3
     assert.equal((await entry.fetch(new Request('https://api.example.com/v1/apm/coach', { method: 'POST', headers: authHeaders, body: JSON.stringify({ message: 'Help me focus', voiceNote: true }) }), baseEnv())).status, 403);
     assert.equal((await entry.fetch(new Request(`https://api.example.com/v1/apm/coach/turns/${TURN_ID}/audio`, { headers: authHeaders }), baseEnv())).status, 403);
     assert.equal((await entry.fetch(new Request('https://api.example.com/v1/apm/coach/clips', { method: 'POST', headers: authHeaders, body: JSON.stringify({ kind: 'weekly_debrief', summaryText: 'Good week.' }) }), baseEnv())).status, 403);
-    assert.equal((await entry.fetch(new Request('https://api.example.com/v1/apm/coach/live/start', { method: 'POST', headers: authHeaders, body: JSON.stringify({}) }), baseEnv())).status, 403);
+    assert.equal((await entry.fetch(new Request('https://api.example.com/v1/apm/coach/live/start', { method: 'POST', headers: authHeaders, body: JSON.stringify({ clientRequestId: 'req-tier12-0001' }) }), baseEnv())).status, 403);
   } finally { m.restore(); }
 
   // Tier 3 Autopilot: Cindy Mercer allowed, all other 5 coaches refused 403.
@@ -365,7 +365,7 @@ test('Tier 1/2 blocked from personas, voice notes, clips, and live voice; Tier 3
 
     assert.equal((await entry.fetch(new Request('https://api.example.com/v1/apm/coach/persona', { method: 'PUT', headers: authHeaders, body: JSON.stringify({ personaId: 'darius_brooks' }) }), baseEnv())).status, 403);
     assert.equal((await entry.fetch(new Request('https://api.example.com/v1/apm/coach', { method: 'POST', headers: authHeaders, body: JSON.stringify({ message: 'Help me focus', personaId: 'monique_grant' }) }), baseEnv())).status, 403);
-    assert.equal((await entry.fetch(new Request('https://api.example.com/v1/apm/coach/live/start', { method: 'POST', headers: authHeaders, body: JSON.stringify({ personaId: 'kenji_sato' }) }), baseEnv())).status, 403);
+    assert.equal((await entry.fetch(new Request('https://api.example.com/v1/apm/coach/live/start', { method: 'POST', headers: authHeaders, body: JSON.stringify({ personaId: 'kenji_sato', clientRequestId: 'req-kenji-0001' }) }), baseEnv())).status, 403);
   } finally { m.restore(); }
 });
 
@@ -437,7 +437,7 @@ test('Layer 2 voice notes: Flash v2.5 ZDR synthesis, <=600 char truncation, and 
   // Caps & fail-closed checks: daily limit, monthly ceiling, global breaker, unreadable count, kill switch
   for (const [name, opts, envOver, expectedStatus] of [
     ['daily voice-note cap', { voiceUsedToday: 25 }, {}, 429],
-    ['per-user monthly media cap', { userMonthCost: 20_000_000 }, {}, 429],
+    ['per-user monthly media cap', { userMonthCost: 30_000_000 }, {}, 429],
     ['global daily circuit breaker', { globalDayCost: 250_000_000 }, {}, 429],
     ['unreadable Postgres cost (fail closed)', { costStatus: 503 }, {}, 503],
     ['kill switch off', {}, { COACH_VOICE_ENABLED: 'false' }, 503],
@@ -555,79 +555,6 @@ test('Layer 3 dynamic clips: D-ID primary, HeyGen fallback, BHPC guards, constan
     assert.equal(crisis.status, 403);
     assert.equal((await crisis.json()).error, 'safety_stop_blocks_media');
     assert.equal(m.calls.did.length, 0);
-  } finally { m.restore(); }
-});
-
-test('Layer 4 live voice: reserves atomically, releases on provider failure, blocks when depleted, and settles exact seconds', async () => {
-  // 1. Happy start + end settlement (full_coach = 900s single-call cap)
-  let m = mockBackend({
-    coachAddon: { status: 'active', provider: 'app_store', billing_period: 'monthly' },
-    liveBalanceSeconds: 3600,
-    hasPersonalOS: false,
-  });
-  try {
-    const startRes = await entry.fetch(new Request('https://api.example.com/v1/apm/coach/live/start', {
-      method: 'POST',
-      headers: authHeaders,
-      body: JSON.stringify({ personaId: 'darius_brooks' }),
-    }), baseEnv());
-    assert.equal(startRes.status, 200);
-    const started = await startRes.json();
-    assert.equal(started.personaId, 'darius_brooks');
-    assert.equal(started.maxDurationSeconds, 900);
-    assert.match(started.signedUrl, /^wss:\/\//);
-    assert.equal(started.aiDisclosureLine, policyMod.COACH_AI_DISCLOSURE_LINE);
-    assert.match(started.systemPrompt, /Standalone Virtual AI Coach session/);
-
-    const endRes = await entry.fetch(new Request(`https://api.example.com/v1/apm/coach/live/${started.callId}/end`, {
-      method: 'POST',
-      headers: authHeaders,
-      body: JSON.stringify({ actualSeconds: 215, safetyTriggered: true }),
-    }), baseEnv());
-    assert.equal(endRes.status, 200);
-    const ended = await endRes.json();
-    assert.equal(ended.chargedSeconds, 215);
-    const settleRpc = m.calls.ledgerRpcs.find((r) => r.fn === 'settle');
-    assert.equal(settleRpc.body.p_user_id, USER, 'settle RPC binds authenticated user id to prevent cross-user IDOR');
-    assert.equal(m.calls.usageWrites.length, 1);
-    assert.equal(m.calls.audits.length, 1, 'safety stop during live call is audited');
-    assert.equal(m.calls.audits[0].p_event_type, 'coaching.safety_stop');
-  } finally { m.restore(); }
-
-  // 2. Provider failure immediately releases 100% of reserved minutes (p_actual_seconds: 0).
-  m = mockBackend({
-    osEntitlement: { plan: 'autopilot', status: 'active', provider: 'app_store' },
-    liveBalanceSeconds: 900,
-    elevenLabsSignedUrlStatus: 503,
-  });
-  try {
-    const res = await entry.fetch(new Request('https://api.example.com/v1/apm/coach/live/start', {
-      method: 'POST',
-      headers: authHeaders,
-      body: JSON.stringify({}),
-    }), baseEnv());
-    assert.equal(res.status, 502);
-    const reserveCall = m.calls.ledgerRpcs.find((r) => r.fn === 'reserve');
-    const releaseCall = m.calls.ledgerRpcs.find((r) => r.fn === 'settle');
-    assert.equal(reserveCall.body.p_max_seconds, 600, 'cindy_only single-call cap is 600s');
-    assert.equal(releaseCall.body.p_user_id, USER, 'rollback settle passes authenticated user id');
-    assert.equal(releaseCall.body.p_actual_seconds, 0, 'failed start releases 100% of reserved seconds');
-  } finally { m.restore(); }
-
-  // 3. Depleted balance (0s) returns 403 live_voice_minutes_depleted and never calls ElevenLabs.
-  m = mockBackend({
-    osEntitlement: { plan: 'autopilot', status: 'active', provider: 'app_store' },
-    liveBalanceSeconds: 0,
-  });
-  try {
-    const res = await entry.fetch(new Request('https://api.example.com/v1/apm/coach/live/start', {
-      method: 'POST',
-      headers: authHeaders,
-      body: JSON.stringify({}),
-    }), baseEnv());
-    assert.equal(res.status, 403);
-    assert.equal((await res.json()).error, 'live_voice_minutes_depleted');
-    assert.equal(m.calls.elevenlabsConvai.length, 0);
   } finally { m.restore(); }
 });
 

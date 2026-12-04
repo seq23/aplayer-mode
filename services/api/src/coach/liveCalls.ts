@@ -1,0 +1,354 @@
+import type { LifeGraphSnapshot, OperatingModeKey } from '@apm/domain';
+import { COACH_AI_DISCLOSURE_LINE, COACH_MEDIA_LIMITS, type CoachAccessTier, type CoachPersonaId } from '@apm/policy';
+import type { ApiEnv } from '../env';
+import { coachProviderCapMicroUsd } from '../env';
+import { serviceRpc } from '../db';
+import { recordAudit } from '../audit';
+import { claimCoachMediaCall } from '../paidCalls';
+import { ensureMonthlyLiveAllowance } from '../voice';
+import {
+  liveCallProviderById,
+  liveCallProviderFor,
+  verifyTavusSignature,
+  type LiveCallJoin,
+  type LiveCallMode,
+  type LiveCallProvider,
+} from './avatarProvider';
+import { MODE_LIBRARY } from './modes';
+import { resolvePersonaForUser } from './personas';
+import { trackRulesForCoaching } from './tracks';
+
+/**
+ * Live coach calls (voice on ElevenLabs, video on Tavus), owned end to end by the server:
+ *   - a vendor session is created only here, on the person's tap (POST /live/start), after the
+ *     entitlement, kill switch, burst, per-user and global caps AND the account-wide vendor cap
+ *     (0112, atomic with the minute reservation) all pass;
+ *   - a retried start replays the first call; one open call per person;
+ *   - the call's length comes only from the vendor's own record (`provider.usage`), read on
+ *     hang-up, on Tavus's signed shutdown callback, or by the 15-minute cron; never from the app;
+ *   - the server ends the vendor session on hang-up, when a new call replaces an old one, and in
+ *     the cron for anything past its own limit.
+ */
+
+export const LIVE_CALL_STALE_GRACE_SECONDS = 120;
+/** A call the vendor cannot report for this long is closed at worst-case cost and no charge to the person. */
+export const LIVE_CALL_UNREADABLE_GIVE_UP_MS = 24 * 3_600_000;
+
+export function buildLiveCallContext(input: {
+  promptOverlay: string;
+  mode: OperatingModeKey;
+  graph?: LifeGraphSnapshot;
+}): string {
+  const modeInfo = MODE_LIBRARY[input.mode] ?? MODE_LIBRARY.standard;
+  const lines = [
+    'You are speaking live inside A Player Mode. Keep turns concise, calm, and behavioral.',
+    COACH_AI_DISCLOSURE_LINE,
+    input.promptOverlay,
+    `Active operating mode: ${modeInfo.name}. Rules: ${modeInfo.rules.join(' ')}`,
+    'Core BHPC laws: Never Miss Twice, Continuity > Intensity, No Catch-Up (never tell the user to catch up or double up), No Mid-Day Negotiation, Zeros Are Allowed, Minimum Viable Day.',
+    'Safety stop: if the user expresses suicidal ideation, self-harm, domestic danger, chest pain, fainting, purging, or severe fasting, STOP coaching immediately and tell them to call or text 988 (US), call emergency services, or contact a clinician.',
+  ];
+  if (input.graph?.personalOS) {
+    const os = input.graph.personalOS;
+    if (os.northStar) lines.push(`North star: ${os.northStar}`);
+    if (os.hardBoundaries.length) lines.push(`Hard boundaries: ${os.hardBoundaries.join('; ')}`);
+    const foreground = input.graph.projects.find((p) => p.foreground && p.status === 'active')?.title;
+    if (foreground) lines.push(`Foreground focus: ${foreground}`);
+    const tracks = trackRulesForCoaching(input.graph.tracks);
+    if (tracks.length) lines.push(`Active tracks: ${tracks.map((t) => t.name).join(', ')}`);
+  } else {
+    lines.push('Standalone Virtual AI Coach session (no Executive OS Life Graph configured): coach directly from what the user brings to the call.');
+  }
+  return lines.join('\n');
+}
+
+interface StoredLiveCall {
+  callId: string;
+  userId: string;
+  provider: string;
+  mode: LiveCallMode;
+  personaId: CoachPersonaId;
+  providerSessionId: string | null;
+  status: 'opening' | 'active' | 'settled';
+  reservedSeconds: number;
+  createdAt: string;
+  userSeconds?: number | null;
+}
+
+interface OpenResult {
+  opened: boolean;
+  replayed: boolean;
+  reason?: 'provider_cap' | 'call_in_progress' | 'minutes_depleted' | 'call_starting' | 'call_already_ended' | null;
+  callId?: string;
+  status?: string;
+  providerSessionId?: string | null;
+  reservedSeconds?: number;
+  balanceAfter?: number;
+  join?: LiveCallJoin | null;
+  personaId?: CoachPersonaId;
+  mode?: LiveCallMode;
+  openCallId?: string;
+}
+
+export type FinishOutcome =
+  | { settled: true; replayed: boolean; chargedSeconds: number; remainingSeconds: number }
+  | { settled: false; pending: true };
+
+type Refusal = { ok: false; status: 400 | 403 | 409 | 429 | 502 | 503; error: string; message: string; remainingSeconds?: number; fallback?: 'voice' };
+
+export type StartLiveCallResult =
+  | {
+      ok: true;
+      callId: string;
+      mode: LiveCallMode;
+      provider: string;
+      personaId: CoachPersonaId;
+      join: LiveCallJoin;
+      maxDurationSeconds: number;
+      balanceAfterReserveSeconds: number;
+      aiDisclosureLine: string;
+      replayed: boolean;
+    }
+  | Refusal;
+
+function mapStartRefusal(mode: LiveCallMode, error: 'provider_not_configured' | 'provider_unavailable' | 'provider_out_of_minutes'): Refusal {
+  const fallback = mode === 'video' ? { fallback: 'voice' as const } : {};
+  if (error === 'provider_not_configured') {
+    return { ok: false, status: 503, error: mode === 'video' ? 'live_video_not_configured' : 'live_voice_not_configured', message: mode === 'video' ? 'Video calls are not switched on yet. A voice call works now.' : 'Live voice coaching is not configured yet. Text coaching keeps working.', ...fallback };
+  }
+  if (error === 'provider_out_of_minutes') {
+    return { ok: false, status: 503, error: 'live_video_capacity', message: 'Video calls are full right now. A voice call works now, and no minutes were used.', ...fallback };
+  }
+  return { ok: false, status: 502, error: mode === 'video' ? 'live_video_provider_unavailable' : 'live_voice_provider_unavailable', message: mode === 'video' ? 'Could not start video right now. No minutes were used. Try a voice call.' : 'Could not connect live voice right now. No minutes were deducted.', ...fallback };
+}
+
+async function settleCall(env: ApiEnv, callId: string, userSeconds: number, billedSeconds: number, costMicroUsd: number, source: string) {
+  return serviceRpc<{ settled: boolean; replayed: boolean; chargedSeconds: number; balanceAfter: number }>(env, 'apm_service_coach_settle_live_call', {
+    p_call_id: callId,
+    p_user_seconds: Math.max(0, Math.floor(userSeconds)),
+    p_billed_seconds: Math.max(0, Math.floor(billedSeconds)),
+    p_cost_microusd: Math.max(0, Math.floor(costMicroUsd)),
+    p_source: source,
+  });
+}
+
+/**
+ * Ends one call at the vendor and settles it from the vendor's record. Never settles from a
+ * guess: an unreadable vendor leaves the call open (still counted at worst case against the
+ * cap) for the cron, which gives up only after a day, at worst-case cost and no charge to the person.
+ */
+export async function finishLiveCall(env: ApiEnv, call: StoredLiveCall, source: string, fetcher: typeof fetch, now: Date = new Date()): Promise<FinishOutcome> {
+  if (call.status === 'settled') {
+    return { settled: true, replayed: true, chargedSeconds: Number(call.userSeconds ?? 0), remainingSeconds: 0 };
+  }
+  const provider = liveCallProviderById(call.provider);
+  if (!provider) return { settled: false, pending: true };
+  const ageMs = now.getTime() - Date.parse(call.createdAt);
+
+  if (!call.providerSessionId) {
+    // Start never got a vendor id back. If the start is still in flight, leave it alone.
+    if (!(ageMs > 120_000)) return { settled: false, pending: true };
+    // Worst case: a session we could not see ran until the vendor's no-show timeout.
+    const ghostSeconds = provider.id === 'tavus' ? 45 : 0;
+    const settled = await settleCall(env, call.callId, 0, ghostSeconds, ghostSeconds * provider.microUsdPerSecond, `${source}:no_session`);
+    return { settled: true, replayed: settled.replayed, chargedSeconds: 0, remainingSeconds: Number(settled.balanceAfter ?? 0) };
+  }
+
+  await provider.endSession(env, call.providerSessionId, fetcher);
+  const usage = await provider.usage(env, call.providerSessionId, fetcher);
+  if (usage.state === 'ended') {
+    const userSeconds = Math.min(usage.userSeconds, call.reservedSeconds);
+    const settled = await settleCall(env, call.callId, userSeconds, usage.billedSeconds, usage.billedSeconds * provider.microUsdPerSecond, source);
+    return { settled: true, replayed: Boolean(settled.replayed), chargedSeconds: Number(settled.chargedSeconds ?? 0), remainingSeconds: Number(settled.balanceAfter ?? 0) };
+  }
+  if (usage.state === 'never_started') {
+    const settled = await settleCall(env, call.callId, 0, 0, 0, `${source}:never_started`);
+    return { settled: true, replayed: Boolean(settled.replayed), chargedSeconds: 0, remainingSeconds: Number(settled.balanceAfter ?? 0) };
+  }
+  if (usage.state === 'unknown' && ageMs > LIVE_CALL_UNREADABLE_GIVE_UP_MS) {
+    const worst = Math.max(call.reservedSeconds, provider.minBilledSeconds);
+    const settled = await settleCall(env, call.callId, 0, worst, worst * provider.microUsdPerSecond, `${source}:vendor_unreadable`);
+    return { settled: true, replayed: Boolean(settled.replayed), chargedSeconds: 0, remainingSeconds: Number(settled.balanceAfter ?? 0) };
+  }
+  return { settled: false, pending: true };
+}
+
+async function getCall(env: ApiEnv, callId: string): Promise<StoredLiveCall | null> {
+  const row = await serviceRpc<StoredLiveCall | null>(env, 'apm_service_coach_get_live_call', { p_call_id: callId });
+  return row && typeof row === 'object' && row.callId ? row : null;
+}
+
+async function openCall(env: ApiEnv, args: { callId: string; userId: string; provider: LiveCallProvider; personaId: CoachPersonaId; clientRequestId: string; maxSeconds: number }): Promise<OpenResult> {
+  return serviceRpc<OpenResult>(env, 'apm_service_coach_open_live_call', {
+    p_call_id: args.callId,
+    p_user_id: args.userId,
+    p_provider: args.provider.id,
+    p_mode: args.provider.mode,
+    p_persona_id: args.personaId,
+    p_client_request_id: args.clientRequestId,
+    p_max_seconds: args.maxSeconds,
+    p_microusd_per_second: args.provider.microUsdPerSecond,
+    p_min_billed_seconds: args.provider.minBilledSeconds,
+    p_cap_microusd: coachProviderCapMicroUsd(env, args.provider.id),
+    p_window_days: COACH_MEDIA_LIMITS.liveCallCapWindowDays,
+  });
+}
+
+export async function startLiveCall(input: {
+  env: ApiEnv;
+  userId: string;
+  accessTier: CoachAccessTier;
+  callMode: LiveCallMode;
+  clientRequestId: string;
+  requestedPersonaId?: string | null;
+  preferredPersonaId?: string | null;
+  operatingMode: OperatingModeKey;
+  graph?: LifeGraphSnapshot;
+  callbackUrl: string;
+  now?: Date;
+  fetcher?: typeof fetch;
+}): Promise<StartLiveCallResult> {
+  const fetcher = input.fetcher ?? fetch;
+  const now = input.now ?? new Date();
+  const { env } = input;
+
+  const resolved = resolvePersonaForUser(input.accessTier, input.requestedPersonaId, input.preferredPersonaId);
+  if (!resolved.ok) {
+    return {
+      ok: false,
+      status: resolved.error === 'coach_invalid_persona' ? 400 : 403,
+      error: resolved.error,
+      message: resolved.error === 'coach_persona_not_entitled'
+        ? 'That coach is available on Virtual AI Coach or the Autopilot + Virtual AI Coach bundle.'
+        : 'Live coaching calls require Autopilot or Virtual AI Coach.',
+    };
+  }
+  const persona = resolved.persona.id;
+  const provider = liveCallProviderFor(input.callMode);
+
+  // Entitlement tier, kill switch, burst, per-user month and global day (throws CoachMediaRefused).
+  await claimCoachMediaCall(env, input.userId, input.callMode === 'video' ? 'live_video' : 'live_voice', input.accessTier, now, fetcher);
+
+  if (!provider.configured(env, persona) || !env.SUPABASE_SECRET_KEY) return mapStartRefusal(input.callMode, 'provider_not_configured');
+
+  await ensureMonthlyLiveAllowance(env, input.userId, input.accessTier, now);
+  const maxSeconds = COACH_MEDIA_LIMITS.liveVoiceMaxCallSeconds[input.accessTier as 'cindy_only' | 'full_coach'];
+
+  let callId: string = crypto.randomUUID();
+  let opened = await openCall(env, { callId, userId: input.userId, provider, personaId: persona, clientRequestId: input.clientRequestId, maxSeconds });
+
+  if (!opened.opened && opened.reason === 'call_in_progress' && opened.openCallId) {
+    // A call left open (the app was killed, or a lost hang-up): end it at the vendor first.
+    const old = await getCall(env, opened.openCallId);
+    const finished = old ? await finishLiveCall(env, old, 'replaced', fetcher, now) : { settled: false as const, pending: true as const };
+    if (!finished.settled) {
+      return { ok: false, status: 409, error: 'call_in_progress', message: 'Your last call is still closing. Try again in a few seconds.' };
+    }
+    callId = crypto.randomUUID();
+    opened = await openCall(env, { callId, userId: input.userId, provider, personaId: persona, clientRequestId: input.clientRequestId, maxSeconds });
+  }
+
+  if (opened.replayed) {
+    if (opened.opened && opened.join && opened.callId && opened.personaId && opened.mode) {
+      return {
+        ok: true, replayed: true, callId: opened.callId, mode: opened.mode, provider: provider.id, personaId: opened.personaId,
+        join: opened.join, maxDurationSeconds: Number(opened.reservedSeconds ?? 0), balanceAfterReserveSeconds: 0, aiDisclosureLine: COACH_AI_DISCLOSURE_LINE,
+      };
+    }
+    if (opened.reason === 'call_starting') return { ok: false, status: 409, error: 'call_starting', message: 'Your call is connecting. One moment.' };
+    return { ok: false, status: 409, error: 'call_already_ended', message: 'That call has ended. Start a new one.' };
+  }
+
+  if (!opened.opened) {
+    if (opened.reason === 'minutes_depleted') {
+      return {
+        ok: false,
+        status: 403,
+        error: 'live_voice_minutes_depleted',
+        message: input.accessTier === 'cindy_only'
+          ? "You've used this month's 15 live minutes with Cindy Mercer. Text coaching keeps working, or upgrade to the Autopilot + Virtual AI Coach bundle for 60 minutes a month."
+          : "You've used this month's 60 live minutes. Text and voice-note coaching keep working, and live minutes reset next month.",
+        remainingSeconds: 0,
+      };
+    }
+    if (opened.reason === 'provider_cap') {
+      return {
+        ok: false,
+        status: 429,
+        error: input.callMode === 'video' ? 'live_video_capacity' : 'live_voice_capacity',
+        message: input.callMode === 'video' ? 'Video calls are full right now. A voice call works now, and no minutes were used.' : 'Live calls are full right now. Text coaching keeps working, and no minutes were used.',
+        ...(input.callMode === 'video' ? { fallback: 'voice' as const } : {}),
+      };
+    }
+    return { ok: false, status: 409, error: 'call_in_progress', message: 'Your last call is still closing. Try again in a few seconds.' };
+  }
+
+  const sessionContext = buildLiveCallContext({ promptOverlay: resolved.profile.promptOverlay, mode: input.operatingMode, graph: input.graph });
+  const started = await provider.startSession({ env, callId, personaId: persona, maxSeconds: Number(opened.reservedSeconds), sessionContext, callbackUrl: input.callbackUrl, fetcher });
+  if (!started.ok) {
+    // Nothing was created at the vendor: release every reserved second and record no cost.
+    await settleCall(env, callId, 0, 0, 0, `start_failed:${started.error}`).catch(() => undefined);
+    return mapStartRefusal(input.callMode, started.error);
+  }
+
+  const attached = await serviceRpc<boolean>(env, 'apm_service_coach_attach_live_call', { p_call_id: callId, p_provider_session_id: started.providerSessionId, p_join: started.join });
+  if (attached !== true) {
+    await provider.endSession(env, started.providerSessionId, fetcher);
+    return { ok: false, status: 409, error: 'call_already_ended', message: 'That call has ended. Start a new one.' };
+  }
+
+  return {
+    ok: true,
+    replayed: false,
+    callId,
+    mode: input.callMode,
+    provider: provider.id,
+    personaId: persona,
+    join: started.join,
+    maxDurationSeconds: Number(opened.reservedSeconds),
+    balanceAfterReserveSeconds: Number(opened.balanceAfter ?? 0),
+    aiDisclosureLine: COACH_AI_DISCLOSURE_LINE,
+  };
+}
+
+/** Hang-up from the app. The app sends no length: the server ends the session and reads the vendor. */
+export async function endLiveCall(input: { env: ApiEnv; userId: string; callId: string; safetyTriggered?: boolean; fetcher?: typeof fetch; now?: Date }):
+  Promise<{ found: false } | ({ found: true; callId: string } & FinishOutcome)> {
+  const call = await getCall(input.env, input.callId);
+  if (!call || call.userId !== input.userId) return { found: false };
+  const outcome = await finishLiveCall(input.env, call, 'hangup', input.fetcher ?? fetch, input.now);
+  if (input.safetyTriggered) {
+    await recordAudit(input.env, input.userId, { actor: 'system', type: 'coaching.safety_stop' }, { level: 'crisis', signals: ['live_call_safety_stop'] }, 'live_voice_call', input.callId).catch(() => undefined);
+  }
+  return { found: true, callId: input.callId, ...outcome };
+}
+
+/** Tavus callback: verified, then the call is settled from the vendor's API (never the callback body's numbers). */
+export async function handleTavusWebhook(env: ApiEnv, request: Request, fetcher: typeof fetch = fetch): Promise<{ status: 200 | 202 | 400 | 401 | 503; body: Record<string, unknown> }> {
+  if (!env.TAVUS_WEBHOOK_SECRET || env.TAVUS_WEBHOOK_SECRET.length < 32) return { status: 503, body: { error: 'webhook_not_configured' } };
+  const raw = await request.text();
+  if (raw.length > 512_000) return { status: 400, body: { error: 'too_large' } };
+  if (!(await verifyTavusSignature(env.TAVUS_WEBHOOK_SECRET, raw, request.headers.get('x-tavus-signature')))) {
+    return { status: 401, body: { error: 'invalid_signature' } };
+  }
+  let event: { event_type?: unknown; conversation_id?: unknown };
+  try { event = JSON.parse(raw); } catch { return { status: 400, body: { error: 'invalid_json' } }; }
+  if (event.event_type !== 'system.shutdown' || typeof event.conversation_id !== 'string') return { status: 200, body: { ok: true, ignored: true } };
+  const call = await serviceRpc<StoredLiveCall | null>(env, 'apm_service_coach_get_live_call_by_session', { p_provider: 'tavus', p_provider_session_id: event.conversation_id });
+  if (!call || !call.callId) return { status: 200, body: { ok: true, ignored: true } };
+  const outcome = await finishLiveCall(env, call, 'webhook', fetcher);
+  return { status: outcome.settled ? 200 : 202, body: { ok: true, settled: outcome.settled } };
+}
+
+/** Cron (every 15 minutes): end and settle every call past its own limit. */
+export async function reapStaleLiveCalls(env: ApiEnv, fetcher: typeof fetch = fetch, now: Date = new Date()): Promise<{ stale: number; settled: number; pending: number }> {
+  if (!env.SUPABASE_SECRET_KEY) return { stale: 0, settled: 0, pending: 0 };
+  const stale = await serviceRpc<StoredLiveCall[]>(env, 'apm_service_coach_stale_live_calls', { p_grace_seconds: LIVE_CALL_STALE_GRACE_SECONDS });
+  let settled = 0; let pending = 0;
+  for (const row of Array.isArray(stale) ? stale : []) {
+    const call: StoredLiveCall = { ...row, status: row.providerSessionId ? 'active' : 'opening' };
+    const outcome = await finishLiveCall(env, call, 'cron', fetcher, now).catch(() => ({ settled: false as const, pending: true as const }));
+    if (outcome.settled) settled += 1; else pending += 1;
+  }
+  return { stale: Array.isArray(stale) ? stale.length : 0, settled, pending };
+}

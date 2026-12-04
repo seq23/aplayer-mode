@@ -1,6 +1,7 @@
 import type { ApiEnv } from './env';
 import {
   coachDynamicClipsEnabled,
+  coachLiveVideoEnabled,
   coachLiveVoiceEnabled,
   coachMediaGlobalDailyCapMicroUsd,
   coachVoiceEnabled,
@@ -141,8 +142,8 @@ export async function claimPaidCall(env: ApiEnv, userId: string, now: Date = new
 // Virtual AI Coach media guardrails (docs/39 §5.2 — fail-closed in Postgres)
 // ---------------------------------------------------------------------------
 
-export type CoachMediaKind = 'voice_note' | 'dynamic_clip' | 'live_voice';
-export type CoachMediaProvider = 'elevenlabs' | 'd_id' | 'heygen';
+export type CoachMediaKind = 'voice_note' | 'dynamic_clip' | 'live_voice' | 'live_video';
+export type CoachMediaProvider = 'elevenlabs' | 'd_id' | 'heygen' | 'tavus';
 export type CoachMediaRefusal =
   | 'coach_access_required'
   | 'media_disabled'
@@ -274,7 +275,7 @@ export async function recordCoachMediaUsage(
 }
 
 /**
- * Fail-closed gate before EVERY billed ElevenLabs, D-ID, or HeyGen call:
+ * Fail-closed gate before EVERY billed ElevenLabs, Tavus, D-ID, or HeyGen call:
  *   1. Entitlement tier check (Tier 1/2 refused).
  *   2. Independent feature kill switch check.
  *   3. Per-user burst rate limiter.
@@ -301,6 +302,7 @@ export async function claimCoachMediaCall(
   if (kind === 'voice_note' && !coachVoiceEnabled(env)) throw new CoachMediaRefused('media_disabled');
   if (kind === 'dynamic_clip' && !coachDynamicClipsEnabled(env)) throw new CoachMediaRefused('media_disabled');
   if (kind === 'live_voice' && !coachLiveVoiceEnabled(env)) throw new CoachMediaRefused('media_disabled');
+  if (kind === 'live_video' && !coachLiveVideoEnabled(env)) throw new CoachMediaRefused('media_disabled');
 
   const burstLimit = COACH_MEDIA_LIMITS.burstPerUserPerMinute[accessTier];
   if (!(await limiterAllows(env.PAID_CALL_LIMITER, `coach-media:${userId}`, burstLimit, now.getTime()))) {

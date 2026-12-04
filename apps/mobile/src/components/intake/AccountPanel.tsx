@@ -101,7 +101,7 @@ export function AccountPanel({ title, sub, onDone, onLater, laterLabel = 'Back' 
       {error ? <Reason>{error}</Reason> : null}
       <Card tone="muted">
         <CardTitle>Your account keeps your plan private and safe.</CardTitle>
-        <Muted>No passwords. Private-life AI uses zero-retention, no-training routes only.</Muted>
+        <Muted>No passwords. Text AI uses zero-retention, no-training routes only. Live coach calls use the vendors named in Privacy.</Muted>
         <LinkButton role="link" label="How APM protects your data" onPress={() => router.push('/settings/privacy')} />
       </Card>
     </View>

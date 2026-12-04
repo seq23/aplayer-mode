@@ -7,6 +7,7 @@ import { runDataRightsErasures } from './dataRights';
 import { runIntakeMaintenance } from './intakeRepository';
 import { runSuiteProposals } from './proposalProducers';
 import { runRenewalReminders } from './renewalReminders';
+import { reapStaleLiveCalls } from './coach/liveCalls';
 
 declare const __APM_BUILD_SHA__: string;
 declare const __APM_RUNTIME_ENVIRONMENT__: string;
@@ -36,6 +37,13 @@ export default {
       runBillingSweep(env).then(
         (result) => console.log('APM billing sweep', { cron: controller.cron, ...result }),
         (error: unknown) => console.error('APM billing sweep failed', { cron: controller.cron, message: error instanceof Error ? error.message : String(error) }),
+      ),
+    );
+    // Live coach calls past their own limit: end at the vendor and settle from the vendor's record.
+    ctx.waitUntil(
+      reapStaleLiveCalls(env).then(
+        (result) => console.log('APM live call reaper', { cron: controller.cron, ...result }),
+        (error: unknown) => console.error('NAMED STOP [LIVE_CALL_REAPER_FAILED]', { cron: controller.cron, message: error instanceof Error ? error.message : String(error) }),
       ),
     );
     // Right to deletion: the privileged erasure processor (dataRights.ts, migration 0043).

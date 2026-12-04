@@ -93,7 +93,7 @@ export interface ApiEnv {
   COACH_MEDIA_BUCKET?: CoachMediaR2Bucket;
   /** Optional HTTPS CDN origin for pre-rendered Layer 1 roster clips (e.g. `https://media.aplayermode.com`). */
   COACH_MEDIA_BASE_URL?: string;
-  /** Server-only Worker secret: ElevenLabs Scale/Pro API key (zero-retention enabled). */
+  /** Server-only Worker secret: ElevenLabs API key (pay-as-you-go; zero retention is NOT claimed). */
   ELEVENLABS_API_KEY?: string;
   /** Server-only Worker secret: JSON map of personaId -> { voiceId, agentId, portraitUrl }. */
   ELEVENLABS_AGENT_MAP?: string;
@@ -111,6 +111,16 @@ export interface ApiEnv {
   COACH_DYNAMIC_CLIPS_ENABLED?: string;
   /** Independent kill switch for Layer 4 live real-time voice calls. Off unless 'true'. */
   COACH_LIVE_VOICE_ENABLED?: string;
+  /** Independent kill switch for live video calls (Tavus). Off unless 'true'. */
+  COACH_LIVE_VIDEO_ENABLED?: string;
+  /** Server-only Worker secret: Tavus API key (live video avatar). */
+  TAVUS_API_KEY?: string;
+  /** Server-only Worker secret: JSON map of personaId -> { palId, faceId } (Tavus PAL + stock face). */
+  TAVUS_PAL_MAP?: string;
+  /** Server-only Worker secret: >=32-char secret Tavus signs each callback with (X-Tavus-Signature). */
+  TAVUS_WEBHOOK_SECRET?: string;
+  /** JSON {"tavus": microUsd, "elevenlabs": microUsd}: account-wide spend cap per vendor over the rolling window. */
+  COACH_PROVIDER_CAPS_MICROUSD?: string;
 }
 
 export function requireSupabaseConfig(env: ApiEnv): { url: string; publishableKey: string } {
@@ -160,4 +170,20 @@ export function coachMediaGlobalDailyCapMicroUsd(env: ApiEnv): number {
   const parsed = Number(env.COACH_MEDIA_GLOBAL_DAILY_MICROUSD ?? '');
   if (Number.isFinite(parsed) && parsed > 0) return Math.floor(parsed);
   return COACH_MEDIA_LIMITS.globalDailyMicroUsdDefault;
+}
+
+export function coachLiveVideoEnabled(env: ApiEnv): boolean {
+  return env.COACH_LIVE_VIDEO_ENABLED === 'true';
+}
+
+/** Account-wide cap for one live-call vendor: the deploy's override when it parses, else the policy default. */
+export function coachProviderCapMicroUsd(env: ApiEnv, provider: 'tavus' | 'elevenlabs'): number {
+  try {
+    const parsed = JSON.parse(env.COACH_PROVIDER_CAPS_MICROUSD ?? '{}') as Record<string, unknown>;
+    const value = Number(parsed?.[provider]);
+    if (Number.isFinite(value) && value >= 0) return Math.floor(value);
+  } catch {
+    // An unreadable override falls back to the (lower) policy default, never to "no cap".
+  }
+  return COACH_MEDIA_LIMITS.liveCallProviderCapMicroUsdDefault[provider];
 }

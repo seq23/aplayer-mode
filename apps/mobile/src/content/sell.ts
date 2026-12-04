@@ -18,7 +18,7 @@ export const QUICK_SETUP_MINUTES = setupMinutes(Math.max(...GAMES.map(([game]) =
 
 export const CTA_LABEL = 'Start: reduce my load';
 export const HAVE_ACCOUNT_LABEL = 'I already have an account';
-export const PRIVACY_LINE = 'Your data is yours. Private-life AI runs only on zero-retention, no-training routes.';
+export const PRIVACY_LINE = 'Your data is yours. Text AI runs only on zero-retention, no-training routes. Live coach calls use the voice and video vendors named in Privacy.';
 export const PRIVACY_LINK_LABEL = 'How APM protects your data';
 export const WELCOME_PLATE = 'Your brain stops holding every project, role, rule and restart alone.';
 /** The last line of the welcome page (spry brain: no income or results promised; not advice). */
