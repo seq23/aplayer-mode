@@ -118,6 +118,8 @@ export function CardTitle({ children, tone }: { children: ReactNode; tone?: Tone
 export function Body({ children, muted = false, strong = false, tone, align }: { children: ReactNode; muted?: boolean; strong?: boolean; tone?: Tone; align?: 'left' | 'center' }) {
   return <Txt variant={strong ? 'bodyStrong' : 'body'} tone={tone ?? (muted ? 'inkMuted' : 'ink')} align={align}>{children}</Txt>;
 }
+/** A coach's initials inside a large call portrait (Outfit, display size). */
+export function Initials({ children, tone = 'onAccent' }: { children: ReactNode; tone?: Tone }) { return <Txt variant="display" tone={tone}>{children}</Txt>; }
 /** Small secondary text. */
 export function Muted({ children, align }: { children: ReactNode; align?: 'left' | 'center' }) { return <Txt variant="small" tone="inkMuted" align={align}>{children}</Txt>; }
 export function Small({ children, strong = false, tone = 'ink', strike }: { children: ReactNode; strong?: boolean; tone?: Tone; strike?: boolean }) {

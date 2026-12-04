@@ -15,7 +15,7 @@ import { callRuntimePlatform, openAppSettings } from '../../media/callRuntime';
 import { formatCallClock, formatRemainingMinutes } from '../../media/liveVoiceClient';
 import { useCoachCall } from '../../media/useCoachCall';
 import { radius, spacing, useTheme, useThemedStyles, type Theme } from '../../theme';
-import { Body, Button, CallControl, Card, CardTitle, ErrorState, Fill, Label, Muted, Pill, Row, Small, Stack } from '../ui';
+import { Body, Button, CallControl, Card, CardTitle, ErrorState, Fill, Initials, Label, Muted, Pill, Row, Small, Stack } from '../ui';
 import { CoachVideoView } from './CoachVideoView';
 import { personaInitials } from './roster';
 
@@ -285,7 +285,7 @@ function Portrait({ persona, size }: { persona: CoachPersonaRosterItem; size: nu
     <Image source={{ uri: persona.clips.portraitUrl }} style={box} accessibilityLabel={label} />
   ) : (
     <View style={[s.monogram, box]} accessible accessibilityRole="image" accessibilityLabel={label}>
-      <Small strong tone="onAccent">{personaInitials(persona.displayName)}</Small>
+      {size >= 120 ? <Initials>{personaInitials(persona.displayName)}</Initials> : <Small strong tone="onAccent">{personaInitials(persona.displayName)}</Small>}
     </View>
   );
 }

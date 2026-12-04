@@ -632,7 +632,8 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
       aiDisclosureLine: COACH_AI_DISCLOSURE_LINE, replayed: false,
     };
   }
-  if (is('POST', 'apm/coach/live/*/end')) return { callId: seg[3], settled: true, replayed: false, chargedSeconds: 0, refundedSeconds: 0, remainingSeconds: 0 };
+  // The silent sample uses no minutes, so the balance after it is the balance before it.
+  if (is('POST', 'apm/coach/live/*/end')) return { callId: seg[3], settled: true, replayed: false, chargedSeconds: 0, refundedSeconds: 0, remainingSeconds: planResponse().coachAccess.liveVoiceSecondsRemaining };
   if (is('POST', 'apm/coach')) return coachTurn(body as never);
   if (is('POST', 'apm/coach/report')) return { reportId: id() };
   if (is('POST', 'apm/content/report')) return { reportId: id() };
