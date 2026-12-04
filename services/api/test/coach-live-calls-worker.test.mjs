@@ -192,6 +192,7 @@ test('video start: one Tavus session per tap, created only for an entitled perso
     const sent = m.calls.tavusCreate[0].body;
     assert.equal(sent.persona_id, 'pal_monique_grant');
     assert.equal(sent.replica_id, 'face_monique_grant');
+    assert.equal(sent.custom_greeting, "Hi, it's Monique Grant, your AI coach. What do you want to work on?", 'the coach greets first, by name, and says it is an AI');
     assert.match(sent.conversational_context, /988/, 'safety stop rides in every call');
     assert.equal(sent.callback_url, 'https://api.aplayermode.com/v1/webhooks/tavus');
     assert.equal(sent.callback_secret, TAVUS_SECRET);

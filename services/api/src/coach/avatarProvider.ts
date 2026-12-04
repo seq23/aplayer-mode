@@ -140,6 +140,8 @@ export const tavusProvider: LiveCallProvider = {
           replica_id: binding.faceId,
           conversation_name: `apm-${callId}`,
           conversational_context: sessionContext,
+          // The coach speaks first, as the voice agent does, so joining feels like a call picked up.
+          custom_greeting: `Hi, it's ${COACH_PERSONAS.find((p) => p.id === personaId)?.displayName ?? 'your coach'}, your AI coach. What do you want to work on?`,
           callback_url: callbackUrl,
           callback_secret: env.TAVUS_WEBHOOK_SECRET,
           require_auth: true,
