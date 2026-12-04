@@ -444,7 +444,7 @@ test("Cindy's fictional-character small print is on her coach card, the call car
   }
 });
 
-test('no show, network or company name anywhere in the app or the store text', async () => {
+test('no show, network or company name, and no six-coach copy, anywhere in the app or the store text', async () => {
   const banned = /\b(billions|showtime|paramount|wendy)\b/i;
   const roots = [appDir, fileURLToPath(new URL('../../../packages/policy/src/', import.meta.url)), fileURLToPath(new URL('../../../packages/domain/src/', import.meta.url))];
   const skip = new Set(['node_modules', 'dist', 'test', '.expo', 'android', 'ios', 'screenshots', 'android-capture']);
@@ -459,6 +459,8 @@ test('no show, network or company name anywhere in the app or the store text', a
         scanned += 1;
         const text = await readFile(path, 'utf8');
         if (banned.test(text)) hits.push(path);
+        // Her ruling 4 Dec 2026: one coach. Nothing in the app or store text sells six.
+        if (/\ball 6\b|\b6 AI\b|\bsix AI\b|\b6 coaches\b/i.test(text)) hits.push(`${path} (six coaches)`);
       }
     }
   }

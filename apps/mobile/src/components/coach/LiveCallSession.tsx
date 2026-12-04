@@ -138,7 +138,7 @@ export function LiveCallSession({ tier, persona, accessToken, liveSecondsRemaini
           <CardTitle>Monthly live minutes used</CardTitle>
           <Body>
             {tier === 'cindy_only'
-              ? 'You have used this month’s 15 live minutes with Cindy Mercer. Text coaching keeps working right away, or move to the Autopilot + Virtual AI Coach bundle for 60 minutes a month and all 6 AI coaches.'
+              ? 'You have used this month’s 15 live minutes with Cindy Mercer. Text coaching keeps working right away, or move to the Autopilot + Virtual AI Coach bundle for 60 minutes a month.'
               : 'You have used this month’s 60 live minutes. Text and voice-note coaching keep working, and your live minutes reset next billing month.'}
           </Body>
           {tier === 'cindy_only' && onUpgradeToBundle ? (
