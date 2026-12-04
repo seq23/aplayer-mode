@@ -60,6 +60,14 @@ export interface LiveCallProvider {
   microUsdPerSecond: number;
   /** The vendor bills at least this many seconds once a session is created. */
   minBilledSeconds: number;
+  /**
+   * How long the join credential handed to the app stays usable. Until it has expired (plus a
+   * margin), "no such session" at the vendor is NOT proof the call never started: the app could
+   * still connect with it.
+   */
+  joinValidSeconds: number;
+  /** Worst case a session we created but could not see bills before the vendor ends it on its own. */
+  unseenSessionWorstSeconds: number;
   configured(env: ApiEnv, personaId: CoachPersonaId): boolean;
   startSession(input: StartSessionInput): Promise<StartSessionResult>;
   /** Ends the vendor session. True when the vendor confirms it is (now) ended. */
@@ -114,6 +122,8 @@ export const tavusProvider: LiveCallProvider = {
   mode: 'video',
   microUsdPerSecond: TAVUS_MICROUSD_PER_SECOND,
   minBilledSeconds: TAVUS_MIN_BILLED_SECONDS,
+  joinValidSeconds: 0,
+  unseenSessionWorstSeconds: 45, // participant_absent_timeout
   configured(env, personaId) {
     return Boolean(env.TAVUS_API_KEY && (env.TAVUS_WEBHOOK_SECRET?.length ?? 0) >= 32 && parseTavusPalMap(env)[personaId]);
   },
@@ -202,6 +212,8 @@ export const elevenLabsVoiceProvider: LiveCallProvider = {
   mode: 'voice',
   microUsdPerSecond: ELEVENLABS_LIVE_MICROUSD_PER_SECOND,
   minBilledSeconds: 0,
+  joinValidSeconds: 900, // signed conversation URL / token lifetime
+  unseenSessionWorstSeconds: 0, // no conversation exists until the app connects
   configured(env, personaId) {
     return Boolean(env.ELEVENLABS_API_KEY && parseElevenLabsAgentMap(env)[personaId]?.agentId);
   },

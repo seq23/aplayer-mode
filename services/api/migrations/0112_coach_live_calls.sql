@@ -33,7 +33,11 @@ create table if not exists private.coach_live_calls (
   persona_id text not null check (char_length(persona_id) between 1 and 64),
   client_request_id text not null check (char_length(client_request_id) between 8 and 80),
   provider_session_id text unique check (provider_session_id is null or char_length(provider_session_id) between 1 and 200),
-  status text not null default 'opening' check (status in ('opening','active','settled')),
+  -- closing: the person hung up but the vendor cannot confirm the end yet (a join credential that
+  -- is still valid, a session still running, or an unreadable vendor). It keeps its minute
+  -- reservation and its worst-case cost on the cap until settled from the vendor's record, and
+  -- no longer blocks the person's next call.
+  status text not null default 'opening' check (status in ('opening','active','closing','settled')),
   reserved_seconds integer not null check (reserved_seconds between 1 and 900),
   reserve_microusd bigint not null check (reserve_microusd >= 0),
   user_seconds integer check (user_seconds is null or user_seconds >= 0),
@@ -61,6 +65,42 @@ create policy coach_live_calls_server_only on private.coach_live_calls for all t
 insert into private.data_rights_tables (table_schema, table_name, user_column, redact_columns)
 values ('private', 'coach_live_calls', 'user_id', array[]::text[])
 on conflict do nothing;
+
+-- Vendor spend with no person attached, so erasing an account never lowers a vendor's cap.
+-- Every media usage event is copied here as it is written; the cap reads only this table.
+create table if not exists private.coach_provider_spend (
+  id bigint generated always as identity primary key,
+  provider text not null check (char_length(provider) between 1 and 40),
+  cost_microusd bigint not null check (cost_microusd >= 0),
+  units integer,
+  reference_id text,
+  created_at timestamptz not null default now()
+);
+create index if not exists coach_provider_spend_provider_created_idx
+  on private.coach_provider_spend (provider, created_at desc);
+alter table private.coach_provider_spend enable row level security;
+revoke all on table private.coach_provider_spend from public, anon, authenticated;
+drop policy if exists coach_provider_spend_server_only on private.coach_provider_spend;
+create policy coach_provider_spend_server_only on private.coach_provider_spend for all to service_role using (true) with check (true);
+
+create or replace function private.apm_coach_copy_provider_spend()
+returns trigger language plpgsql security definer set search_path = ''
+as $$
+begin
+  insert into private.coach_provider_spend (provider, cost_microusd, units, reference_id, created_at)
+  values (new.provider, greatest(coalesce(new.cost_microusd, 0), 0), new.units, new.reference_id, coalesce(new.created_at, now()));
+  return new;
+end;
+$$;
+revoke all on function private.apm_coach_copy_provider_spend() from public, anon, authenticated;
+drop trigger if exists coach_media_usage_copy_provider_spend on public.coach_media_usage_events;
+create trigger coach_media_usage_copy_provider_spend after insert on public.coach_media_usage_events
+  for each row execute function private.apm_coach_copy_provider_spend();
+-- Spend already recorded before this migration.
+insert into private.coach_provider_spend (provider, cost_microusd, units, reference_id, created_at)
+select e.provider, greatest(e.cost_microusd, 0), e.units, e.reference_id, e.created_at
+  from public.coach_media_usage_events e
+ where e.created_at >= now() - interval '62 days';
 
 -- ---------------------------------------------------------------------------
 -- 3. Open: cap check + minute reservation + row, in one transaction.
@@ -118,20 +158,22 @@ begin
   end if;
 
   select * into v_open from private.coach_live_calls
-   where user_id = p_user_id and status <> 'settled'
+   where user_id = p_user_id and status in ('opening','active')
    order by created_at desc limit 1;
   if v_open.call_id is not null then
     return jsonb_build_object('opened', false, 'replayed', false, 'reason', 'call_in_progress',
       'openCallId', v_open.call_id, 'openProvider', v_open.provider, 'openProviderSessionId', v_open.provider_session_id);
   end if;
 
-  select coalesce(sum(greatest(e.cost_microusd, 0)), 0) into v_spent
-    from public.coach_media_usage_events e
-   where e.provider = p_provider
-     and e.created_at >= now() - make_interval(days => p_window_days);
+  -- In flight first, then spend: a call that settles between the two reads is then counted at
+  -- least once (as a reservation or as spend), never zero times.
   select coalesce(sum(c.reserve_microusd), 0) into v_in_flight
     from private.coach_live_calls c
    where c.provider = p_provider and c.status <> 'settled';
+  select coalesce(sum(s.cost_microusd), 0) into v_spent
+    from private.coach_provider_spend s
+   where s.provider = p_provider
+     and s.created_at >= now() - make_interval(days => p_window_days);
 
   -- Worst case for this call: every reservable second plus the vendor's minimum.
   v_reserve_microusd := (greatest(p_max_seconds, p_min_billed_seconds))::bigint * p_microusd_per_second;
@@ -147,8 +189,9 @@ begin
   end if;
 
   insert into private.coach_live_calls (call_id, user_id, provider, mode, persona_id, client_request_id, reserved_seconds, reserve_microusd)
-  values (p_call_id, p_user_id, p_provider, p_mode, p_persona_id, p_client_request_id, v_reserved,
-          (greatest(v_reserved, p_min_billed_seconds))::bigint * p_microusd_per_second);
+  -- The cap holds the vendor's worst case (p_max_seconds, the vendor's own cutoff), never the
+  -- person's smaller reservation: ElevenLabs cannot be ended by the server.
+  values (p_call_id, p_user_id, p_provider, p_mode, p_persona_id, p_client_request_id, v_reserved, v_reserve_microusd);
 
   return jsonb_build_object('opened', true, 'replayed', false, 'callId', p_call_id, 'status', 'opening',
     'provider', p_provider, 'reservedSeconds', v_reserved, 'balanceAfter', (v_reservation->>'balanceAfter')::integer);
@@ -172,6 +215,25 @@ begin
   update private.coach_live_calls
      set provider_session_id = p_provider_session_id, status = 'active', join_payload = p_join
    where call_id = p_call_id and status = 'opening' and provider_session_id is null;
+  get diagnostics v_rows = row_count;
+  return v_rows = 1;
+end;
+$$;
+
+-- Hung up, end not yet confirmed by the vendor: stays counted (reservation and worst-case cost)
+-- until settled, but no longer blocks the person's next call.
+create or replace function private.apm_coach_mark_live_call_closing(p_call_id uuid)
+returns boolean
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $$
+declare v_rows integer;
+begin
+  if p_call_id is null then raise exception 'coach_invalid_request' using errcode = '22023'; end if;
+  update private.coach_live_calls set status = 'closing'
+   where call_id = p_call_id and status in ('active','closing') and provider_session_id is not null;
   get diagnostics v_rows = row_count;
   return v_rows = 1;
 end;
@@ -279,6 +341,9 @@ as $$ select private.apm_coach_attach_live_call(p_call_id, p_provider_session_id
 create or replace function public.apm_service_coach_get_live_call_by_session(p_provider text, p_provider_session_id text)
 returns jsonb language sql stable security invoker set search_path = ''
 as $$ select private.apm_coach_get_live_call_by_session(p_provider, p_provider_session_id); $$;
+create or replace function public.apm_service_coach_mark_live_call_closing(p_call_id uuid)
+returns boolean language sql volatile security invoker set search_path = ''
+as $$ select private.apm_coach_mark_live_call_closing(p_call_id); $$;
 create or replace function public.apm_service_coach_settle_live_call(p_call_id uuid, p_user_seconds integer, p_billed_seconds integer, p_cost_microusd bigint, p_source text)
 returns jsonb language sql volatile security invoker set search_path = ''
 as $$ select private.apm_coach_settle_live_call(p_call_id, p_user_seconds, p_billed_seconds, p_cost_microusd, p_source); $$;
@@ -292,6 +357,8 @@ as $$ select private.apm_coach_stale_live_calls(p_grace_seconds); $$;
 revoke all on function private.apm_coach_open_live_call(uuid, uuid, text, text, text, text, integer, integer, integer, bigint, integer) from public, anon, authenticated;
 revoke all on function private.apm_coach_attach_live_call(uuid, text, jsonb) from public, anon, authenticated;
 revoke all on function private.apm_coach_settle_live_call(uuid, integer, integer, bigint, text) from public, anon, authenticated;
+revoke all on function private.apm_coach_mark_live_call_closing(uuid) from public, anon, authenticated;
+revoke all on function public.apm_service_coach_mark_live_call_closing(uuid) from public, anon, authenticated;
 revoke all on function private.apm_coach_get_live_call(uuid) from public, anon, authenticated;
 revoke all on function private.apm_coach_get_live_call_by_session(text, text) from public, anon, authenticated;
 revoke all on function private.apm_coach_stale_live_calls(integer) from public, anon, authenticated;
@@ -305,6 +372,8 @@ revoke all on function public.apm_service_coach_stale_live_calls(integer) from p
 grant execute on function private.apm_coach_open_live_call(uuid, uuid, text, text, text, text, integer, integer, integer, bigint, integer) to service_role;
 grant execute on function private.apm_coach_attach_live_call(uuid, text, jsonb) to service_role;
 grant execute on function private.apm_coach_settle_live_call(uuid, integer, integer, bigint, text) to service_role;
+grant execute on function private.apm_coach_mark_live_call_closing(uuid) to service_role;
+grant execute on function public.apm_service_coach_mark_live_call_closing(uuid) to service_role;
 grant execute on function private.apm_coach_get_live_call(uuid) to service_role;
 grant execute on function private.apm_coach_get_live_call_by_session(text, text) to service_role;
 grant execute on function private.apm_coach_stale_live_calls(integer) to service_role;

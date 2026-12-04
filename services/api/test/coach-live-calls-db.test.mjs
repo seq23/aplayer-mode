@@ -78,6 +78,7 @@ test('spend counts over a rolling 31 days: 30-day-old spend still blocks, 32-day
   const blocked = await open(call(7), C, 'req-c-0001');
   assert.equal(blocked.reason, 'provider_cap', 'spend from 30 days ago still counts (no month boundary reset)');
   await h.admin(`update public.coach_media_usage_events set created_at = now() - interval '32 days' where user_id = $1`, [C]);
+  await h.admin(`update private.coach_provider_spend set created_at = now() - interval '32 days' where provider = 'tavus' and units = 900`);
   const ok = await open(call(7), C, 'req-c-0001', { max: 300 });
   assert.equal(ok.opened, true);
   await settle(call(7), 0, 0, 0);
@@ -88,7 +89,35 @@ test('a client-written negative cost cannot lower the vendor spend', async () =>
   await rejects(h.as(C, `insert into public.coach_media_usage_events (user_id, kind, provider, units, cost_microusd) values ($1, 'live_video', 'tavus', 0, 0)`, [C]), /permission denied|row-level security|violates/);
   const r = await open(call(8), C, 'req-c-0002', { max: 60 });
   assert.equal(r.reason, 'provider_cap');
+  // Erasing the person's usage rows (account deletion) never lowers the vendor's spend.
   await h.admin(`delete from public.coach_media_usage_events where user_id = $1`, [C]);
+  const still = await open(call(8), C, 'req-c-0002', { max: 60 });
+  assert.equal(still.reason, 'provider_cap', 'vendor spend is kept with no person attached');
+  await h.admin(`delete from private.coach_provider_spend where provider = 'tavus'`);
+});
+
+test('the cap holds the vendor cutoff even when the person has few minutes left', async () => {
+  const D = U(14);
+  await h.admin(`insert into auth.users (id, email) values ($1, 'd@example.test')`, [D]);
+  await h.service(`select public.apm_service_coach_ensure_monthly_grant($1, to_char(now() at time zone 'UTC', 'YYYY-MM'), 90)`, [D]);
+  const r = await open(call(40), D, 'req-d-0001', { provider: 'elevenlabs', mode: 'voice', max: 900, rate: 2000, min: 0, cap: 4_000_000 });
+  assert.equal(r.opened, true);
+  assert.equal(r.reservedSeconds, 90, 'the person reserves only what they have');
+  const row = (await h.admin(`select reserve_microusd from private.coach_live_calls where call_id = $1`, [call(40)])).rows[0];
+  assert.equal(Number(row.reserve_microusd), 900 * 2000, 'the cap reserves the vendor worst case');
+  // Hung up but not confirmed ended: closing still counts on the cap and the minutes, but does not block the next call.
+  await h.service(`select public.apm_service_coach_attach_live_call($1, 'conv_x1', '{}'::jsonb)`, [call(40)]);
+  assert.equal((await h.service(`select public.apm_service_coach_mark_live_call_closing($1) as r`, [call(40)])).rows[0].r, true);
+  const blocked = await open(call(41), D, 'req-d-0002', { provider: 'elevenlabs', mode: 'voice', max: 900, rate: 2000, min: 0, cap: 3_000_000 });
+  assert.equal(blocked.reason, 'provider_cap', 'a closing call still holds its worst case on the cap');
+  assert.equal(Number(blocked.inFlightMicroUsd), 1_800_000);
+  const next = await open(call(42), D, 'req-d-0003', { provider: 'elevenlabs', mode: 'voice', max: 900, rate: 2000, min: 0, cap: 4_000_000 });
+  assert.equal(next.reason, 'minutes_depleted', 'the closing call still holds the person\'s minutes');
+  await settle(call(40), 0, 0, 0);
+  assert.equal((await h.service(`select public.apm_service_coach_mark_live_call_closing($1) as r`, [call(40)])).rows[0].r, false, 'a settled call is never reopened');
+  const after = await open(call(43), D, 'req-d-0004', { provider: 'elevenlabs', mode: 'voice', max: 900, rate: 2000, min: 0, cap: 4_000_000 });
+  assert.equal(after.opened, true, 'a closing call does not block the person\'s next call');
+  await settle(call(43), 0, 0, 0);
 });
 
 test('no minutes left refuses without a row or a reservation', async () => {
@@ -122,4 +151,6 @@ test('stale calls are listed for the cron; lookups by vendor session work; only 
     await rejects(h.asRole('anon', null, sql[0], sql[1]), /permission denied/);
   }
   await rejects(h.as(C, `select * from private.coach_live_calls`), /permission denied/);
+  await rejects(h.as(C, `select public.apm_service_coach_mark_live_call_closing($1)`, [call(1)]), /permission denied/);
+  await rejects(h.as(C, `select * from private.coach_provider_spend`), /permission denied/);
 });

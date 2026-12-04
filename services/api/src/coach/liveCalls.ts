@@ -33,6 +33,8 @@ import { trackRulesForCoaching } from './tracks';
 export const LIVE_CALL_STALE_GRACE_SECONDS = 120;
 /** A call the vendor cannot report for this long is closed at worst-case cost and no charge to the person. */
 export const LIVE_CALL_UNREADABLE_GIVE_UP_MS = 24 * 3_600_000;
+/** Margin past a join credential's lifetime before "no such session" counts as never started. */
+export const LIVE_CALL_JOIN_EXPIRY_MARGIN_SECONDS = 120;
 
 export function buildLiveCallContext(input: {
   promptOverlay: string;
@@ -69,7 +71,7 @@ interface StoredLiveCall {
   mode: LiveCallMode;
   personaId: CoachPersonaId;
   providerSessionId: string | null;
-  status: 'opening' | 'active' | 'settled';
+  status: 'opening' | 'active' | 'closing' | 'settled';
   reservedSeconds: number;
   createdAt: string;
   userSeconds?: number | null;
@@ -149,7 +151,7 @@ export async function finishLiveCall(env: ApiEnv, call: StoredLiveCall, source: 
     // Start never got a vendor id back. If the start is still in flight, leave it alone.
     if (!(ageMs > 120_000)) return { settled: false, pending: true };
     // Worst case: a session we could not see ran until the vendor's no-show timeout.
-    const ghostSeconds = provider.id === 'tavus' ? 45 : 0;
+    const ghostSeconds = provider.unseenSessionWorstSeconds;
     const settled = await settleCall(env, call.callId, 0, ghostSeconds, ghostSeconds * provider.microUsdPerSecond, `${source}:no_session`);
     return { settled: true, replayed: settled.replayed, chargedSeconds: 0, remainingSeconds: Number(settled.balanceAfter ?? 0) };
   }
@@ -161,15 +163,21 @@ export async function finishLiveCall(env: ApiEnv, call: StoredLiveCall, source: 
     const settled = await settleCall(env, call.callId, userSeconds, usage.billedSeconds, usage.billedSeconds * provider.microUsdPerSecond, source);
     return { settled: true, replayed: Boolean(settled.replayed), chargedSeconds: Number(settled.chargedSeconds ?? 0), remainingSeconds: Number(settled.balanceAfter ?? 0) };
   }
-  if (usage.state === 'never_started') {
+  // "No such session" is proof of a call that never started only once the app's join credential
+  // can no longer be used; before that, an end-then-join would be a free, uncapped call.
+  const joinExpired = ageMs > (provider.joinValidSeconds + LIVE_CALL_JOIN_EXPIRY_MARGIN_SECONDS) * 1000;
+  if (usage.state === 'never_started' && joinExpired) {
     const settled = await settleCall(env, call.callId, 0, 0, 0, `${source}:never_started`);
     return { settled: true, replayed: Boolean(settled.replayed), chargedSeconds: 0, remainingSeconds: Number(settled.balanceAfter ?? 0) };
   }
-  if (usage.state === 'unknown' && ageMs > LIVE_CALL_UNREADABLE_GIVE_UP_MS) {
+  if ((usage.state === 'unknown' || usage.state === 'active') && ageMs > LIVE_CALL_UNREADABLE_GIVE_UP_MS) {
     const worst = Math.max(call.reservedSeconds, provider.minBilledSeconds);
-    const settled = await settleCall(env, call.callId, 0, worst, worst * provider.microUsdPerSecond, `${source}:vendor_unreadable`);
+    const settled = await settleCall(env, call.callId, 0, worst, worst * provider.microUsdPerSecond, `${source}:vendor_${usage.state}`);
     return { settled: true, replayed: Boolean(settled.replayed), chargedSeconds: 0, remainingSeconds: Number(settled.balanceAfter ?? 0) };
   }
+  // Not confirmed ended: keep it counted (minutes and worst-case cost) for the cron, but let the
+  // person start their next call.
+  await serviceRpc<boolean>(env, 'apm_service_coach_mark_live_call_closing', { p_call_id: call.callId }).catch(() => false);
   return { settled: false, pending: true };
 }
 
@@ -241,7 +249,10 @@ export async function startLiveCall(input: {
     // A call left open (the app was killed, or a lost hang-up): end it at the vendor first.
     const old = await getCall(env, opened.openCallId);
     const finished = old ? await finishLiveCall(env, old, 'replaced', fetcher, now) : { settled: false as const, pending: true as const };
-    if (!finished.settled) {
+    // A call the vendor has not confirmed ended is now 'closing' (still counted) and no longer
+    // blocks; only a call whose start is still in flight does.
+    const stillOpen = !finished.settled ? await getCall(env, opened.openCallId) : null;
+    if (!finished.settled && stillOpen?.status !== 'closing') {
       return { ok: false, status: 409, error: 'call_in_progress', message: 'Your last call is still closing. Try again in a few seconds.' };
     }
     callId = crypto.randomUUID();
@@ -286,8 +297,11 @@ export async function startLiveCall(input: {
   const sessionContext = buildLiveCallContext({ promptOverlay: resolved.profile.promptOverlay, mode: input.operatingMode, graph: input.graph });
   const started = await provider.startSession({ env, callId, personaId: persona, maxSeconds: Number(opened.reservedSeconds), sessionContext, callbackUrl: input.callbackUrl, fetcher });
   if (!started.ok) {
-    // Nothing was created at the vendor: release every reserved second and record no cost.
-    await settleCall(env, callId, 0, 0, 0, `start_failed:${started.error}`).catch(() => undefined);
+    // Release every reserved second: the person is never charged for a failed start.
+    // A start that failed or could not be read may still have created a session at the vendor:
+    // book that session's worst case (Tavus: its 45 s absent timeout) against the cap.
+    const ghost = started.error === 'provider_not_configured' ? 0 : provider.unseenSessionWorstSeconds;
+    await settleCall(env, callId, 0, ghost, ghost * provider.microUsdPerSecond, `start_failed:${started.error}`).catch(() => undefined);
     return mapStartRefusal(input.callMode, started.error);
   }
 

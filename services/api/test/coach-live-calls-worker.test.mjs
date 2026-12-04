@@ -54,7 +54,7 @@ const env = (over = {}) => ({
 
 /** In-memory stand-in for the 0112 RPCs (their SQL is proven in coach-live-calls-db.test.mjs) plus the vendors. */
 function backend({ entitled = true, tavusCreate = 200, tavusCreateMessage = '', tavusRead = 'ended', elRead = 'done', spentMicroUsd = 0, balance = 3600 } = {}) {
-  const calls = { tavusCreate: [], tavusEnd: [], tavusGet: [], elSigned: [], elGet: [], open: [], settle: [], attach: [] };
+  const calls = { reserve: [], closing: [], tavusCreate: [], tavusEnd: [], tavusGet: [], elSigned: [], elGet: [], open: [], settle: [], attach: [] };
   const rows = new Map();
   let convSeq = 0;
   const original = globalThis.fetch;
@@ -105,13 +105,14 @@ function backend({ entitled = true, tavusCreate = 200, tavusCreateMessage = '', 
       calls.open.push(body);
       const existing = [...rows.values()].find((r) => r.userId === body.p_user_id && r.clientRequestId === body.p_client_request_id);
       if (existing) return json({ opened: existing.status !== 'settled', replayed: true, callId: existing.callId, status: existing.status, providerSessionId: existing.providerSessionId, reservedSeconds: existing.reservedSeconds, join: existing.join, personaId: existing.personaId, mode: existing.mode, reason: existing.status === 'settled' ? 'call_already_ended' : existing.status === 'opening' ? 'call_starting' : null });
-      const open = [...rows.values()].find((r) => r.userId === body.p_user_id && r.status !== 'settled');
+      const open = [...rows.values()].find((r) => r.userId === body.p_user_id && (r.status === 'opening' || r.status === 'active'));
       if (open) return json({ opened: false, replayed: false, reason: 'call_in_progress', openCallId: open.callId });
       const inFlight = [...rows.values()].filter((r) => r.provider === body.p_provider && r.status !== 'settled').reduce((a, r) => a + r.reserve, 0);
       const reserve = Math.max(body.p_max_seconds, body.p_min_billed_seconds) * body.p_microusd_per_second;
       if (spentMicroUsd + inFlight + reserve > body.p_cap_microusd) return json({ opened: false, replayed: false, reason: 'provider_cap' });
       if (balance <= 0) return json({ opened: false, replayed: false, reason: 'minutes_depleted' });
       const reserved = Math.min(balance, body.p_max_seconds);
+      calls.reserve.push(reserve);
       rows.set(body.p_call_id, { callId: body.p_call_id, userId: body.p_user_id, provider: body.p_provider, mode: body.p_mode, personaId: body.p_persona_id, clientRequestId: body.p_client_request_id, status: 'opening', providerSessionId: null, reservedSeconds: reserved, reserve, createdAt: new Date().toISOString(), join: null });
       return json({ opened: true, replayed: false, callId: body.p_call_id, status: 'opening', reservedSeconds: reserved, balanceAfter: balance - reserved });
     }
@@ -120,6 +121,13 @@ function backend({ entitled = true, tavusCreate = 200, tavusCreateMessage = '', 
       const r = rows.get(body.p_call_id);
       if (!r || r.status !== 'opening') return json(false);
       Object.assign(r, { status: 'active', providerSessionId: body.p_provider_session_id, join: body.p_join });
+      return json(true);
+    }
+    if (href.includes('/rpc/apm_service_coach_mark_live_call_closing')) {
+      calls.closing.push(body.p_call_id);
+      const r = rows.get(body.p_call_id);
+      if (!r || !r.providerSessionId || !['active', 'closing'].includes(r.status)) return json(false);
+      r.status = 'closing';
       return json(true);
     }
     if (href.includes('/rpc/apm_service_coach_settle_live_call')) {
@@ -229,7 +237,7 @@ test('an unreadable or still-running vendor is never settled as ended or free', 
     assert.equal(s.p_user_seconds, 0);
     assert.equal(s.p_billed_seconds, 900);
     assert.equal(s.p_cost_microusd, 900 * 5834);
-    assert.equal(s.p_source, 'cron:vendor_unreadable');
+    assert.equal(s.p_source, 'cron:vendor_unknown');
   } finally { m.restore(); }
 });
 
@@ -241,7 +249,7 @@ test('outage, exhausted vendor minutes, account-wide cap and kill switch: plain 
     const body = await res.json();
     assert.equal(body.fallback, 'voice');
     assert.match(body.message, /No minutes were used/);
-    assert.deepEqual(m.calls.settle.map((s) => [s.p_user_seconds, s.p_billed_seconds, s.p_cost_microusd]), [[0, 0, 0]], 'every reserved second is released');
+    assert.deepEqual(m.calls.settle.map((s) => [s.p_user_seconds, s.p_billed_seconds, s.p_cost_microusd]), [[0, 45, 45 * 5834]], 'every reserved second is released; the cap books the unseen session\'s worst case');
   } finally { m.restore(); }
 
   m = backend({ tavusCreate: 400, tavusCreateMessage: 'Out of conversational minutes for your plan' });
@@ -330,9 +338,54 @@ test('voice: session variables (988 included) instead of a prompt override; leng
   m = backend({ elRead: 'missing' });
   try {
     const { callId } = await (await start({ mode: 'voice', clientRequestId: 'tap-voice-0002' })).json();
-    await end(callId, {});
-    assert.deepEqual([m.calls.settle[0].p_user_seconds, m.calls.settle[0].p_cost_microusd], [0, 0], 'a call that never connected costs nothing');
+    // End straight after start: ElevenLabs has no conversation yet (404), but the join credential
+    // is still valid for ~15 min, so the app could still connect. Never settled as free here.
+    const res = await end(callId, {});
+    assert.equal(res.status, 202, 'not settled while the join credential can still be used');
+    assert.equal(m.calls.settle.length, 0, 'a 404 inside the join window is not proof of a never-started call');
+    assert.equal(m.rows.get(callId).status, 'closing', 'kept counted at worst case, minutes still reserved');
+    assert.equal(m.calls.reserve[0], 900 * 2000, 'the cap holds the vendor cutoff, not the minutes the person had left');
+    // It no longer blocks the person's next call.
+    assert.equal((await start({ mode: 'voice', clientRequestId: 'tap-voice-0003' })).status, 200);
+    // Once the credential has expired (plus margin), the cron settles it free from the vendor's 404.
+    const row = m.rows.get(callId);
+    const tooSoon = await live.finishLiveCall(env(), row, 'cron', fetch, new Date(Date.parse(row.createdAt) + 1000 * 1000));
+    assert.equal(tooSoon.settled, false);
+    const after = await live.finishLiveCall(env(), row, 'cron', fetch, new Date(Date.parse(row.createdAt) + 1021 * 1000));
+    assert.equal(after.settled, true);
+    assert.deepEqual([m.calls.settle.at(-1).p_user_seconds, m.calls.settle.at(-1).p_cost_microusd, m.calls.settle.at(-1).p_source], [0, 0, 'cron:never_started'], 'a call that never connected costs nothing');
   } finally { m.restore(); }
+  // A low balance never lowers the vendor-cap hold.
+  m = backend({ balance: 90 });
+  try {
+    const res = await start({ mode: 'voice', clientRequestId: 'tap-voice-low1' });
+    assert.equal(res.status, 200);
+    assert.equal(m.calls.reserve[0], 900 * 2000);
+  } finally { m.restore(); }
+});
+
+test('a session still "active" a day after hang-up is closed at worst case, never left open forever', async () => {
+  const m = backend({ tavusRead: 'active' });
+  try {
+    const { callId } = await (await start({ mode: 'video', clientRequestId: 'tap-active-day' })).json();
+    assert.equal((await end(callId, {})).status, 202);
+    Object.assign(m.rows.get(callId), { stale: true, createdAt: new Date(Date.now() - 25 * 3_600_000).toISOString() });
+    assert.deepEqual(await live.reapStaleLiveCalls(env(), fetch), { stale: 1, settled: 1, pending: 0 });
+    const s = m.calls.settle.at(-1);
+    assert.deepEqual([s.p_user_seconds, s.p_billed_seconds, s.p_source], [0, 900, 'cron:vendor_active']);
+  } finally { m.restore(); }
+});
+
+test('a failed or unreadable Tavus start books its 45 s absent-timeout worst case, never $0; the person pays nothing', async () => {
+  for (const tavusCreate of [500, 402]) {
+    const m = backend({ tavusCreate, tavusCreateMessage: tavusCreate === 402 ? 'out of conversational minutes' : '' });
+    try {
+      const res = await start({ mode: 'video', clientRequestId: `tap-fail-${tavusCreate}` });
+      assert.notEqual(res.status, 200);
+      const s = m.calls.settle.at(-1);
+      assert.deepEqual([s.p_user_seconds, s.p_billed_seconds, s.p_cost_microusd], [0, 45, 45 * 5834]);
+    } finally { m.restore(); }
+  }
 });
 
 test('every promised minute fits under the per-user cap even when all of it is video, plus every voice note', () => {
