@@ -74,3 +74,19 @@ export function personaInitials(displayName: string): string {
   if (parts.length === 1) return parts[0]!.slice(0, 2).toUpperCase();
   return `${parts[0]![0] ?? ''}${parts[parts.length - 1]![0] ?? ''}`.toUpperCase();
 }
+
+export type CoachPortraitSource = { kind: 'remote'; uri: string } | { kind: 'bundled' } | { kind: 'initials' };
+
+/**
+ * The order a coach portrait tries its sources: the server's R2 portrait only when one is set
+ * (an https URL), then the bundled official avatar, then initials. Each failed image load moves
+ * to the next one, so an empty or missing R2 object never hides the bundled face.
+ */
+export function coachPortraitSources(remoteUrl: string | null | undefined, hasBundled: boolean): CoachPortraitSource[] {
+  const out: CoachPortraitSource[] = [];
+  const uri = typeof remoteUrl === 'string' ? remoteUrl.trim() : '';
+  if (/^https:\/\/\S+$/i.test(uri)) out.push({ kind: 'remote', uri });
+  if (hasBundled) out.push({ kind: 'bundled' });
+  out.push({ kind: 'initials' });
+  return out;
+}

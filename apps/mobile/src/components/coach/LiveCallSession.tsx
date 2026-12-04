@@ -3,7 +3,7 @@
 // CoachCallController (src/media/avatarSession.ts): the server gate, the hang-up and the settle
 // live there, so this file only shows the phase it is in.
 import { useEffect, useRef, useState } from 'react';
-import { Animated, Image, Modal, StatusBar, StyleSheet, View } from 'react-native';
+import { Animated, Modal, StatusBar, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { COACH_AI_DISCLOSURE_LINE, COACH_LIVE_NOTICE, type CoachAccessTier } from '@apm/policy';
@@ -15,9 +15,9 @@ import { callRuntimePlatform, openAppSettings } from '../../media/callRuntime';
 import { formatCallClock, formatRemainingMinutes } from '../../media/liveVoiceClient';
 import { useCoachCall } from '../../media/useCoachCall';
 import { radius, spacing, useTheme, useThemedStyles, type Theme } from '../../theme';
-import { Body, Button, CallControl, Card, CardTitle, ErrorState, Fill, Initials, Label, Muted, Pill, Row, Small, Stack } from '../ui';
+import { Body, Button, CallControl, Card, CardTitle, ErrorState, Fill, Label, Muted, Pill, Row, Small, Stack } from '../ui';
 import { CoachVideoView } from './CoachVideoView';
-import { personaInitials } from './roster';
+import { CoachAvatar } from './CoachAvatar';
 
 export interface LiveCallSessionProps {
   tier: CoachAccessTier;
@@ -82,7 +82,7 @@ export function LiveCallSession({ tier, persona, accessToken, liveSecondsRemaini
       </Row>
 
       <Row gap="sm" align="center">
-        <Portrait persona={persona} size={52} />
+        <CoachAvatar persona={persona} size={52} />
         <Fill>
           <CardTitle>{persona.displayName}</CardTitle>
           <Small tone="inkMuted">{persona.tagline}</Small>
@@ -227,7 +227,7 @@ function CallScreen({ persona, view, elapsedSeconds, visible, onMute, onEnd, onU
           ) : (
             <View style={s.center}>
               <SpeakingRing speaking={live && view.coachSpeaking}>
-                <Portrait persona={persona} size={168} />
+                <CoachAvatar persona={persona} size={168} />
               </SpeakingRing>
               <CardTitle tone="onCall">{persona.displayName}</CardTitle>
               <Body tone="onCallMuted" align="center">{status}</Body>
@@ -277,21 +277,7 @@ function SpeakingRing({ speaking, children }: { speaking: boolean; children: Rea
   );
 }
 
-function Portrait({ persona, size }: { persona: CoachPersonaRosterItem; size: number }) {
-  const s = useThemedStyles(cardStyles);
-  const label = `${persona.displayName}, AI coaching persona`;
-  const box = { width: size, height: size, borderRadius: radius.pill };
-  return persona.clips?.portraitUrl ? (
-    <Image source={{ uri: persona.clips.portraitUrl }} style={box} accessibilityLabel={label} />
-  ) : (
-    <View style={[s.monogram, box]} accessible accessibilityRole="image" accessibilityLabel={label}>
-      {size >= 120 ? <Initials>{personaInitials(persona.displayName)}</Initials> : <Small strong tone="onAccent">{personaInitials(persona.displayName)}</Small>}
-    </View>
-  );
-}
-
 const cardStyles = ({ colors }: Theme) => ({
-  monogram: { backgroundColor: colors.accent, alignItems: 'center' as const, justifyContent: 'center' as const },
   notice: { borderRadius: radius.md, padding: spacing.md, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.line },
 });
 

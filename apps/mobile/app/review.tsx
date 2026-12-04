@@ -12,6 +12,7 @@ import {
   type DynamicClipStatusResponse,
   type WeeklyDebriefView,
 } from '../src/api/apmApi';
+import { CoachAvatar } from '../src/components/coach/CoachAvatar';
 import { CoachClipPlayer } from '../src/components/coach/CoachClipPlayer';
 import { coachAccessTier } from '../src/billing/access';
 import { useLifeGraph } from '../src/state/lifeGraph';
@@ -138,6 +139,7 @@ export default function WeeklyReviewScreen() {
               />
             ) : (
               <Card tone="feature">
+                <CoachAvatar persona={activePersona} size={56} ring="idle" />
                 <Label tone="accent">Virtual AI Coach</Label>
                 <CardTitle>Watch your Weekly Debrief</CardTitle>
                 <Body muted>

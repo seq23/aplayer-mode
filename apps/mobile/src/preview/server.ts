@@ -44,6 +44,8 @@ interface State {
   mode: ModeState;
   coach?: { id: string; session: CoachSessionState; messages: string[] };
   coachPersonaId?: CoachPersonaId;
+  /** Which coach tier the sample Autopilot plan shows: 'cindy' = Tier 3 (default), 'all' = the full coach tier. */
+  previewCoach?: 'all' | 'cindy';
   coachVoiceAutoplay?: boolean;
   /** The one-tap live-call notice version accepted in this browser (the server stores it in the app). */
   liveNoticeVersion?: string;
@@ -86,6 +88,12 @@ let s: State = (() => {
   return fresh();
 })();
 const save = () => writeSync(KEY, JSON.stringify(s));
+// Preview only: open any page with `?coach=all` to see all 6 coaches (full coach tier) or `?coach=cindy`
+// for Tier 3 (Cindy only); the choice is kept until changed.
+{
+  const coachParam = new URLSearchParams((globalThis as { location?: { search?: string } }).location?.search ?? '').get('coach');
+  if (coachParam === 'all' || coachParam === 'cindy') { s.previewCoach = coachParam; save(); }
+}
 /** A v4-shaped id (some screens and the real API validate the shape). */
 const id = () => { s.seq += 1; return `00000000-0000-4000-8000-${String(s.seq).padStart(12, '0')}`; };
 
@@ -340,7 +348,7 @@ function planResponse() {
   const usable = raw.status === 'active' || raw.status === 'trialing';
   const policy = productPlanPolicies[raw.plan];
   const level = usable ? maxAutonomyForPlan(raw.plan, 'calendar') : 0;
-  const coachTier: 'none' | 'cindy_only' | 'full_coach' = usable && raw.plan === 'autopilot' ? (raw.includesVirtualCoach ? 'full_coach' : 'cindy_only') : 'none';
+  const coachTier: 'none' | 'cindy_only' | 'full_coach' = usable && raw.plan === 'autopilot' ? (raw.includesVirtualCoach || s.previewCoach === 'all' ? 'full_coach' : 'cindy_only') : 'none';
   return {
     entitlement: { ...raw, hasPlan: Boolean(s.graph.entitlement), displayName: s.graph.entitlement ? policy.displayName : 'No plan yet', promise: policy.promise, capabilities: usable ? capabilitiesForPlan(raw.plan) : [], maxAutonomyLevel: level, maxAutonomyLabel: autonomyLabels[level] },
     coachAccess: {

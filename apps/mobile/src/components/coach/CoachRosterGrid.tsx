@@ -1,10 +1,11 @@
 import { virtualCoachCopy } from '../../content/sell';
-import { Image, View } from 'react-native';
+import { View } from 'react-native';
 import { COACH_AI_DISCLOSURE_LINE, type CoachAccessTier, type CoachPersonaId } from '@apm/policy';
 import type { CoachPersonaRosterItem } from '../../api/apmApi';
 import { radius, spacing, useThemedStyles, type Theme } from '../../theme';
 import { Body, Button, Card, CardTitle, Fill, Label, LinkButton, Muted, Pill, Row, Small, Stack } from '../ui';
-import { coachRosterRows, personaInitials, visibleRosterForTier } from './roster';
+import { CoachAvatar } from './CoachAvatar';
+import { coachRosterRows, visibleRosterForTier } from './roster';
 
 export interface CoachRosterGridProps {
   tier: CoachAccessTier;
@@ -48,7 +49,7 @@ export function CoachRosterGrid({
           <Pill tone="solid">AI persona</Pill>
         </Row>
         <Row gap="sm" align="center">
-          <CoachPortrait persona={cindy} active />
+          <CoachAvatar persona={cindy} size={56} ring="active" />
           <Fill>
             <CardTitle>{cindy.displayName}</CardTitle>
             <Small tone="inkMuted">{cindy.tagline}</Small>
@@ -91,8 +92,8 @@ export function CoachRosterGrid({
             return (
               <View key={persona.id} style={[s.cell, active && s.cellActive]}>
                 <Stack gap="xs">
-                  <Row justify="space-between" align="flex-start" gap="xs">
-                    <CoachPortrait persona={persona} active={active} />
+                  <Row justify="space-between" align="flex-start" gap="xs" wrap>
+                    <CoachAvatar persona={persona} size={56} ring={active ? 'active' : 'idle'} />
                     {active ? <Pill tone="solid">Active</Pill> : <Pill>AI</Pill>}
                   </Row>
                   <CardTitle>{persona.displayName}</CardTitle>
@@ -126,32 +127,6 @@ export function CoachRosterGrid({
   );
 }
 
-function CoachPortrait({ persona, active }: { persona: CoachPersonaRosterItem; active: boolean }) {
-  const s = useThemedStyles(rosterStyles);
-  const portraitUrl = persona.clips?.portraitUrl;
-  if (portraitUrl) {
-    return (
-      <View style={[s.portraitRing, active && s.portraitRingActive]}>
-        <Image
-          source={{ uri: portraitUrl }}
-          style={s.portraitImage}
-          accessibilityLabel={`${persona.displayName}, AI coaching persona`}
-        />
-      </View>
-    );
-  }
-  return (
-    <View
-      accessible
-      accessibilityRole="image"
-      accessibilityLabel={`${persona.displayName}, AI coaching persona`}
-      style={[s.portraitRing, active && s.portraitRingActive, s.monogram]}
-    >
-      <Small strong tone={active ? 'onAccent' : 'ink'}>{personaInitials(persona.displayName)}</Small>
-    </View>
-  );
-}
-
 const rosterStyles = ({ colors }: Theme) => ({
   gridRow: {
     flexDirection: 'row' as const,
@@ -170,26 +145,5 @@ const rosterStyles = ({ colors }: Theme) => ({
     backgroundColor: colors.accentSoft,
     borderColor: colors.accent,
     borderWidth: 2,
-  },
-  portraitRing: {
-    width: 48,
-    height: 48,
-    borderRadius: radius.pill,
-    borderWidth: 2,
-    borderColor: colors.line,
-    overflow: 'hidden' as const,
-    alignItems: 'center' as const,
-    justifyContent: 'center' as const,
-  },
-  portraitRingActive: {
-    borderColor: colors.accent,
-  },
-  portraitImage: {
-    width: 44,
-    height: 44,
-    borderRadius: radius.pill,
-  },
-  monogram: {
-    backgroundColor: colors.surfaceMuted,
   },
 });

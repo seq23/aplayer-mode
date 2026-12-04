@@ -363,3 +363,60 @@ test('screen wiring, privacy declarations, app.json permissions, and zero Phase 
     assert.doesNotMatch(text, /https?:\/\/media\.aplayermode\.com/i, `${file} must not hardcode R2 media URLs`);
   }
 });
+
+/** Width and height of a baseline/progressive JPEG, read from its SOF marker. */
+function jpegSize(buf) {
+  assert.equal(buf.readUInt16BE(0), 0xffd8, 'not a JPEG');
+  let i = 2;
+  while (i < buf.length) {
+    const marker = buf.readUInt16BE(i);
+    const len = buf.readUInt16BE(i + 2);
+    if (marker >= 0xffc0 && marker <= 0xffc3) return { height: buf.readUInt16BE(i + 5), width: buf.readUInt16BE(i + 7) };
+    i += 2 + len;
+  }
+  throw new Error('no SOF marker');
+}
+
+test('coach portraits: R2 only when set, then her bundled avatar, then initials', () => {
+  const kinds = (list) => list.map((s) => s.kind);
+  const r2 = 'https://media.example/roster/cindy_mercer/portrait.jpg';
+  assert.deepEqual(roster.coachPortraitSources(r2, true), [{ kind: 'remote', uri: r2 }, { kind: 'bundled' }, { kind: 'initials' }]);
+  // No R2 portrait (server switch off, empty bucket) -> the bundled face, never initials first.
+  for (const empty of [null, undefined, '', '   ', 'http://insecure.example/p.jpg', 'javascript:alert(1)', 'https://']) {
+    assert.deepEqual(kinds(roster.coachPortraitSources(empty, true)), ['bundled', 'initials'], String(empty));
+  }
+  // A persona with no bundled image falls back to initials only after R2.
+  assert.deepEqual(kinds(roster.coachPortraitSources(r2, false)), ['remote', 'initials']);
+  assert.deepEqual(kinds(roster.coachPortraitSources(null, false)), ['initials']);
+});
+
+test('coach portraits: every persona id has a bundled, phone-sized official avatar', async () => {
+  const mapSrc = await src('src/components/coach/coachPortraits.ts');
+  const entries = [...mapSrc.matchAll(/^\s+([a-z_]+): require\('\.\.\/\.\.\/\.\.\/assets\/coaches\/([a-z_]+\.jpg)'\),$/gm)];
+  assert.deepEqual(entries.map((m) => m[1]), policy.COACH_PERSONAS.map((p) => p.id), 'one entry per persona, canonical order');
+  const files = await readdir(join(appDir, 'assets/coaches'));
+  assert.deepEqual(files.sort(), policy.COACH_PERSONAS.map((p) => `${p.id}.jpg`).sort(), 'only the six JPGs (no 1024 px PNGs) in the bundle');
+  for (const [, id, file] of entries) {
+    assert.equal(file, `${id}.jpg`, `${id} maps to its own face`);
+    const buf = await readFile(join(appDir, 'assets/coaches', file));
+    const { width, height } = jpegSize(buf);
+    assert.equal(width, height, `${file} is square`);
+    assert.ok(width >= 504 && width <= 600, `${file} is ${width}px: sharp at 3x for the 168 pt call portrait, no larger`);
+    assert.ok(buf.length <= 90_000, `${file} is ${buf.length} bytes`);
+  }
+});
+
+test('coach portraits: every coach surface uses CoachAvatar, faces follow the tier', async () => {
+  const avatarSrc = await src('src/components/coach/CoachAvatar.tsx');
+  assert.match(avatarSrc, /coachPortraitSources\(remote, Boolean\(bundled\)\)/);
+  assert.match(avatarSrc, /onError=\{\(\) => setStep\(\(n\) => n \+ 1\)\}/);
+  assert.match(avatarSrc, /const faces = visibleRosterForTier\(tier, personas\);\s*if \(faces\.length === 0\) return null;/);
+  for (const file of ['src/components/coach/CoachRosterGrid.tsx', 'src/components/coach/LiveCallSession.tsx']) {
+    const text = await src(file);
+    assert.match(text, /<CoachAvatar persona=/, `${file} shows the coach's face`);
+    assert.doesNotMatch(text, /portraitUrl/, `${file} must not read the R2 URL itself (it would skip the bundled face)`);
+  }
+  assert.match(await src('app/settings/plan.tsx'), /<CoachFaceRow tier=\{coachAccess\.tier\} \/>/);
+  assert.match(await src('src/billing/PlanChoice.tsx'), /<CoachFaceRow tier=\{coachAccess\?\.tier \?\? 'none'\} \/>/);
+  assert.match(await src('app/review.tsx'), /<CoachAvatar persona=\{activePersona\}/);
+});

@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react';
 import { Body, Button, Card, CardTitle, KeyValue, Label, Muted, Screen } from '../../src/components/ui';
 import { fetchWebBillingPortal, type ProductPlanResponse } from '../../src/api/apmApi';
 import { PlanChoice } from '../../src/billing/PlanChoice';
+import { CoachFaceRow } from '../../src/components/coach/CoachAvatar';
 import { coachDuplicateBillingCopy, storeManageUrl } from '../../src/billing/catalog';
 import { appDistribution, billingAvailability, managementUrl } from '../../src/billing/purchases';
 import { webCheckoutAllowed } from '../../src/billing/distribution';
@@ -81,6 +82,7 @@ export default function PlanScreen() {
               ? (coachAccess.standalone ? 'Virtual AI Coach (Standalone)' : 'All 6 AI coaches active')
               : 'Cindy Mercer (included with Autopilot)'}
           </CardTitle>
+          <CoachFaceRow tier={coachAccess.tier} />
           {coachAccess.liveCalls === true ? (
             <KeyValue
               label="Live voice minutes left this month"
