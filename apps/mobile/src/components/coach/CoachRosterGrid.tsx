@@ -1,3 +1,4 @@
+import { virtualCoachCopy } from '../../content/sell';
 import { Image, View } from 'react-native';
 import { COACH_AI_DISCLOSURE_LINE, type CoachAccessTier, type CoachPersonaId } from '@apm/policy';
 import type { CoachPersonaRosterItem } from '../../api/apmApi';
@@ -13,6 +14,8 @@ export interface CoachRosterGridProps {
   onSelectPersona: (personaId: CoachPersonaId) => void;
   onPreviewIntro?: (persona: CoachPersonaRosterItem) => void;
   onExploreBundle?: () => void;
+  /** Server switch: live minutes are offered only while live calls are on. */
+  liveCalls?: boolean;
 }
 
 /**
@@ -29,6 +32,7 @@ export function CoachRosterGrid({
   onSelectPersona,
   onPreviewIntro,
   onExploreBundle,
+  liveCalls = false,
 }: CoachRosterGridProps) {
   const s = useThemedStyles(rosterStyles);
   const visible = visibleRosterForTier(tier, personas);
@@ -62,7 +66,7 @@ export function CoachRosterGrid({
         <Muted>{cindy.aiDisclosureLine || COACH_AI_DISCLOSURE_LINE}</Muted>
         {onExploreBundle ? (
           <LinkButton
-            label="Want all 6 AI coaches and 60 live voice min/mo? See the Autopilot + Virtual AI Coach bundle"
+            label={virtualCoachCopy({ liveCalls, videoRecaps: false }).bundleLink}
             onPress={onExploreBundle}
           />
         ) : null}

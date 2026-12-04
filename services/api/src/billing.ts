@@ -9,6 +9,7 @@ import {
   type CoachPersonaId,
 } from '@apm/policy';
 import type { ApiEnv } from './env';
+import { coachDynamicClipsEnabled, coachLiveVoiceEnabled } from './env';
 import { SERVICE_ROLE_TOKEN, SupabaseRestError, supabaseRest } from './db';
 import { entitlementIsUsable } from './entitlement';
 import { coachDynamicClipCount, coachMediaUsageCount, utcDayStart, utcMonthStart } from './paidCalls';
@@ -588,6 +589,9 @@ export interface CoachAccessSummary {
   voiceNotesRemainingToday: number;
   activePersonaId: CoachPersonaId | null;
   voiceAutoplay: boolean;
+  /** The production switches the app's copy follows: live calls and video recaps are only sold while on. */
+  liveCalls: boolean;
+  videoRecaps: boolean;
   coachAddon: {
     status: CoachAddonRow['status'];
     store: CoachAddonRow['provider'];
@@ -675,6 +679,8 @@ export async function fetchCoachAccessSummary(
     voiceNotesRemainingToday,
     activePersonaId,
     voiceAutoplay,
+    liveCalls: coachLiveVoiceEnabled(env),
+    videoRecaps: coachDynamicClipsEnabled(env),
     coachAddon: addon && addon.provider
       ? {
           status: addon.status,

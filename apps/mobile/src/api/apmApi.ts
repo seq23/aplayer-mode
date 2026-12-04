@@ -196,6 +196,9 @@ export interface CoachAccessView {
   voiceNotesRemainingToday: number;
   activePersonaId: CoachPersonaId | null;
   voiceAutoplay: boolean;
+  /** Server switches: live calls / video recaps are shown and sold only while true (missing = off). */
+  liveCalls?: boolean;
+  videoRecaps?: boolean;
   coachAddon: {
     status: 'active' | 'trialing' | 'past_due' | 'cancelled' | 'expired';
     store: 'app_store' | 'google_play' | 'web' | null;
@@ -262,6 +265,8 @@ export interface BillingOfferingResponse {
   offeringId: string;
   /** Group 2 Virtual AI Coach offering id (`coach_addon`). */
   coachOfferingId?: string;
+  /** Live calls and video recaps are sold only while these production switches are on (missing = off). */
+  coachLive?: { liveCalls: boolean; videoRecaps: boolean };
   founding: boolean;
   reservedUntil: string | null;
   appUserId: string;

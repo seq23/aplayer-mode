@@ -215,11 +215,12 @@ export const elevenLabsVoiceProvider: LiveCallProvider = {
   joinValidSeconds: 900, // signed conversation URL / token lifetime
   unseenSessionWorstSeconds: 0, // no conversation exists until the app connects
   configured(env, personaId) {
-    return Boolean(env.ELEVENLABS_API_KEY && parseElevenLabsAgentMap(env)[personaId]?.agentId);
+    // No webhook secret, no voice call: zero-retention calls settle only from the signed webhook.
+    return Boolean(env.ELEVENLABS_API_KEY && (env.ELEVENLABS_WEBHOOK_SECRET?.length ?? 0) >= 20 && parseElevenLabsAgentMap(env)[personaId]?.agentId);
   },
   async startSession({ env, personaId, sessionContext, fetcher }) {
     const agentId = parseElevenLabsAgentMap(env)[personaId]?.agentId;
-    if (!env.ELEVENLABS_API_KEY || !agentId) return { ok: false, error: 'provider_not_configured' };
+    if (!env.ELEVENLABS_API_KEY || !agentId || (env.ELEVENLABS_WEBHOOK_SECRET?.length ?? 0) < 20) return { ok: false, error: 'provider_not_configured' };
     try {
       // include_conversation_id fixes the conversation id inside the signed URL and makes the
       // signature single-use, so the server knows exactly which conversation to read and settle.
@@ -284,6 +285,32 @@ export async function verifyTavusSignature(secret: string | undefined, rawBody: 
   const mac = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(rawBody)));
   const expected = [...mac].map((b) => b.toString(16).padStart(2, '0')).join('');
   const given = signature.trim().toLowerCase();
+  let diff = 0;
+  for (let i = 0; i < expected.length; i += 1) diff |= expected.charCodeAt(i) ^ given.charCodeAt(i);
+  return diff === 0;
+}
+
+/** ElevenLabs signs post-call webhooks as `t=<unix seconds>,v0=<hex HMAC-SHA256 of "<t>.<raw body>">`. */
+export const ELEVENLABS_WEBHOOK_TOLERANCE_SECONDS = 30 * 60;
+
+/**
+ * Constant-time check of the ElevenLabs-Signature header. A stale timestamp (outside 30 min) is
+ * refused so a captured webhook cannot be replayed later.
+ */
+export async function verifyElevenLabsSignature(secret: string | undefined, rawBody: string, header: string | null, nowMs: number = Date.now()): Promise<boolean> {
+  if (!secret || secret.length < 20 || !header) return false;
+  const parts = new Map<string, string>();
+  for (const piece of header.split(',')) {
+    const at = piece.indexOf('=');
+    if (at > 0) parts.set(piece.slice(0, at).trim(), piece.slice(at + 1).trim());
+  }
+  const t = parts.get('t') ?? '';
+  const given = (parts.get('v0') ?? '').toLowerCase();
+  if (!/^\d{9,11}$/.test(t) || !/^[0-9a-f]{64}$/.test(given)) return false;
+  if (Math.abs(nowMs / 1000 - Number(t)) > ELEVENLABS_WEBHOOK_TOLERANCE_SECONDS) return false;
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const mac = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${t}.${rawBody}`)));
+  const expected = [...mac].map((b) => b.toString(16).padStart(2, '0')).join('');
   let diff = 0;
   for (let i = 0; i < expected.length; i += 1) diff |= expected.charCodeAt(i) ^ given.charCodeAt(i);
   return diff === 0;

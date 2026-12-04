@@ -301,7 +301,8 @@ set search_path = ''
 as $$
   select jsonb_build_object('callId', c.call_id, 'userId', c.user_id, 'provider', c.provider, 'mode', c.mode,
     'personaId', c.persona_id, 'providerSessionId', c.provider_session_id, 'status', c.status,
-    'reservedSeconds', c.reserved_seconds, 'createdAt', c.created_at, 'userSeconds', c.user_seconds)
+    'reservedSeconds', c.reserved_seconds, 'reserveMicroUsd', c.reserve_microusd, 'createdAt', c.created_at,
+    'userSeconds', c.user_seconds)
     from private.coach_live_calls c where c.call_id = p_call_id;
 $$;
 
@@ -326,7 +327,7 @@ set search_path = ''
 as $$
   select coalesce(jsonb_agg(jsonb_build_object('callId', c.call_id, 'userId', c.user_id, 'provider', c.provider,
            'mode', c.mode, 'providerSessionId', c.provider_session_id, 'createdAt', c.created_at,
-           'reservedSeconds', c.reserved_seconds) order by c.created_at), '[]'::jsonb)
+           'reservedSeconds', c.reserved_seconds, 'reserveMicroUsd', c.reserve_microusd) order by c.created_at), '[]'::jsonb)
     from private.coach_live_calls c
    where c.status <> 'settled'
      and c.created_at < now() - make_interval(secs => c.reserved_seconds + greatest(coalesce(p_grace_seconds, 0), 0));

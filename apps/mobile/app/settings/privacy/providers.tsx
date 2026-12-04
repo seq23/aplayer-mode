@@ -69,6 +69,11 @@ export default function ProvidersScreen() {
 
       <SectionTitle>Voice & video coaching providers</SectionTitle>
       <View style={uiStyles.stack}>
+        {/* Named for everyone, whatever their plan: the welcome screen and the account panel send people here. */}
+        <Card>
+          <CardTitle>ElevenLabs and Tavus</CardTitle>
+          <Body muted>ElevenLabs makes coach voice notes and carries live voice calls. Tavus carries live video calls. On a call they receive the coaching context for that call (your north star, hard boundaries, current focus and active tracks), what you say, and on video your camera picture. Voice notes send the coach's reply text. They may keep call data, such as recordings and transcripts, under their own policies.</Body>
+        </Card>
         {mediaProviders.length ? mediaProviders.map((provider) => (
           <Card key={provider.provider_id}>
             <View style={uiStyles.row}>
@@ -84,7 +89,7 @@ export default function ProvidersScreen() {
             <KeyValue label="Last privacy review" value={provider.last_policy_reviewed_at || 'Not recorded'} />
             {provider.policy_notes ? <Body muted>{provider.policy_notes}</Body> : null}
           </Card>
-        )) : <Card><Body muted>Voice and video coaching providers are listed here when your plan includes them.</Body></Card>}
+        )) : null}
       </View>
 
       <SectionTitle>Live model registry</SectionTitle>

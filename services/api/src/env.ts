@@ -97,6 +97,8 @@ export interface ApiEnv {
   ELEVENLABS_API_KEY?: string;
   /** Server-only Worker secret: JSON map of personaId -> { voiceId, agentId, portraitUrl }. */
   ELEVENLABS_AGENT_MAP?: string;
+  /** HMAC secret of the ElevenLabs post-call webhook (workspace webhook "APM coach calls"); settles voice calls. */
+  ELEVENLABS_WEBHOOK_SECRET?: string;
   /** Server-only Worker secret: D-ID API key (primary async talking-photo renderer). */
   DID_API_KEY?: string;
   /** Server-only Worker secret: HeyGen API key (fallback async talking-photo renderer). */

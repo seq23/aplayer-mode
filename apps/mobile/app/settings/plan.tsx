@@ -81,14 +81,18 @@ export default function PlanScreen() {
               ? (coachAccess.standalone ? 'Virtual AI Coach (Standalone)' : 'All 6 AI coaches active')
               : 'Cindy Mercer (included with Autopilot)'}
           </CardTitle>
-          <KeyValue
-            label="Live voice minutes left this month"
-            value={`${Math.floor(Math.max(0, coachAccess.liveVoiceSecondsRemaining) / 60)} min`}
-          />
-          <KeyValue
-            label="Dynamic video recaps left this month"
-            value={`${Math.max(0, coachAccess.dynamicClipsRemaining)} clips`}
-          />
+          {coachAccess.liveCalls === true ? (
+            <KeyValue
+              label="Live voice minutes left this month"
+              value={`${Math.floor(Math.max(0, coachAccess.liveVoiceSecondsRemaining) / 60)} min`}
+            />
+          ) : null}
+          {coachAccess.videoRecaps === true ? (
+            <KeyValue
+              label="Video recaps left this month"
+              value={`${Math.max(0, coachAccess.dynamicClipsRemaining)} clips`}
+            />
+          ) : null}
           <KeyValue
             label="Voice notes left today"
             value={`${Math.max(0, coachAccess.voiceNotesRemainingToday)} turns`}

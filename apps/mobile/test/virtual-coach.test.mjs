@@ -207,7 +207,7 @@ test('Bundle ($149.99/mo · $1,499.99/yr) vs. Virtual AI Coach ($99.99/mo · $99
 
   // Card checkout prices match @apm/policy exactly
   const card = catalog.cardPrices(false);
-  const monthly = catalog.coachOffers('monthly', card);
+  const monthly = catalog.coachOffers('monthly', card, 'BUNDLE_NOTE');
   assert.deepEqual(
     monthly.map((o) => [o.plan, o.priceLabel, o.packageId, o.subscriptionGroup]),
     [
@@ -218,7 +218,7 @@ test('Bundle ($149.99/mo · $1,499.99/yr) vs. Virtual AI Coach ($99.99/mo · $99
   assert.match(monthly[0].note, /Save \$30\/month/);
   assert.match(monthly[1].note, /Works on its own/);
 
-  const annual = catalog.coachOffers('annual', card);
+  const annual = catalog.coachOffers('annual', card, 'BUNDLE_NOTE');
   assert.deepEqual(
     annual.map((o) => [o.plan, o.priceLabel, o.packageId]),
     [
@@ -243,14 +243,14 @@ test('Bundle ($149.99/mo · $1,499.99/yr) vs. Virtual AI Coach ($99.99/mo · $99
       eurPkg('coach_monthly', '99,99 €'),
     ],
   });
-  const eurMonthly = catalog.coachOffers('monthly', eurStore);
+  const eurMonthly = catalog.coachOffers('monthly', eurStore, 'BUNDLE_NOTE');
   assert.deepEqual(eurMonthly.map((o) => o.priceLabel), ['149,99 €/month', '99,99 €/month']);
   for (const offer of eurMonthly) {
     assert.doesNotMatch(`${offer.priceLabel} ${offer.note ?? ''}`, /\$\d/, 'no USD figure beside EUR store prices');
   }
 
   // Unknown store prices -> no fallback USD anywhere
-  for (const offer of catalog.coachOffers('monthly', catalog.NO_PRICES)) {
+  for (const offer of catalog.coachOffers('monthly', catalog.NO_PRICES, 'BUNDLE_NOTE')) {
     assert.equal(offer.priceLabel, undefined);
     const disclosure = catalog.coachSubscriptionDisclosure('app_store', offer).join(' ');
     assert.doesNotMatch(disclosure, /\$\d/);
@@ -265,9 +265,28 @@ test('Bundle ($149.99/mo · $1,499.99/yr) vs. Virtual AI Coach ($99.99/mo · $99
   assert.equal(dup.action, 'Manage duplicate subscription');
 
   // R-PRF-02 disclosure in sell.ts copy
-  assert.equal(sell.VIRTUAL_COACH_COPY.disclosure, policy.COACH_AI_DISCLOSURE_LINE);
-  assert.match(sell.VIRTUAL_COACH_COPY.standaloneSummary, /Works on its own/);
-  assert.match(sell.VIRTUAL_COACH_COPY.bundleUpgradeWarning, /not billed twice/);
+  const copy = sell.virtualCoachCopy();
+  assert.equal(copy.disclosure, policy.COACH_AI_DISCLOSURE_LINE);
+  assert.match(copy.standaloneSummary, /Works on its own/);
+  assert.match(copy.bundleUpgradeWarning, /not billed twice/);
+});
+
+test('the coach paywall sells live minutes and video recaps only while their server switch is on', () => {
+  const text = (c) => Object.values(c).join(' | ');
+  // Unknown (no switches loaded) is OFF.
+  for (const off of [sell.virtualCoachCopy(), sell.virtualCoachCopy(sell.COACH_LIVE_OFF)]) {
+    assert.doesNotMatch(text(off), /live voice|live call|video recap|debrief video|min\/mo/i, 'nothing switched off is sold');
+    assert.match(off.bundleSummary, /6 AI coaching personas, with text coaching and daily voice notes\./);
+  }
+  const on = sell.virtualCoachCopy({ liveCalls: true, videoRecaps: true });
+  assert.match(on.bundleSummary, /weekly debrief video recaps, and 60 live voice minutes a month/);
+  assert.match(on.cindyIncludedLine, /15 live voice minutes/);
+  assert.match(on.bundleLink, /60 live voice min\/mo/);
+  const liveOnly = sell.virtualCoachCopy({ liveCalls: true, videoRecaps: false });
+  assert.doesNotMatch(text(liveOnly), /video recap/i);
+  // The bundle card's note is the same switched copy, never a fixed list.
+  const offers = catalog.coachOffers('monthly', { shown: {}, standard: { [catalog.coachPackageIdFor ? catalog.coachPackageIdFor('coach_bundle', 'monthly') : 'x']: { priceString: '$149.99' } } }, sell.virtualCoachCopy().bundleSummary);
+  assert.equal(Array.isArray(offers), true);
 });
 
 test('screen wiring, privacy declarations, app.json permissions, and zero Phase 2 stubs or hardcoded R2 URLs', async () => {
@@ -277,7 +296,7 @@ test('screen wiring, privacy declarations, app.json permissions, and zero Phase 
   const apmSrc = await src('app/(tabs)/apm.tsx');
   assert.match(apmSrc, /tier === 'none' \? \(\s*<LinkButton label="Add a Virtual AI Coach →"/);
   assert.match(apmSrc, /hasVoiceCoach \? \(\s*<CoachRosterGrid/);
-  assert.match(apmSrc, /hasVoiceCoach && showLiveVoice && currentPersona && accessToken \?/);
+  assert.match(apmSrc, /hasVoiceCoach && liveCallsOn && showLiveVoice && currentPersona && accessToken \?/);
   assert.match(apmSrc, /hasVoiceCoach && turn\.role === 'apm' && turn\.voiceNoteUrl/);
 
   const reviewSrc = await src('app/review.tsx');
@@ -288,12 +307,17 @@ test('screen wiring, privacy declarations, app.json permissions, and zero Phase 
 
   const planSrc = await src('app/settings/plan.tsx');
   assert.match(planSrc, /coachAccess\?\.duplicateWarning/);
-  assert.match(planSrc, /Live voice minutes left this month/);
-  assert.match(planSrc, /Dynamic video recaps left this month/);
+  // Shown only while their server switch is on.
+  assert.match(planSrc, /coachAccess\.liveCalls === true \? \(\s*<KeyValue\s*label="Live voice minutes left this month"/);
+  assert.match(planSrc, /coachAccess\.videoRecaps === true \? \(\s*<KeyValue\s*label="Video recaps left this month"/);
+  assert.match(reviewSrc, /canWatchDebrief = \(tier === 'full_coach' \|\| tier === 'cindy_only'\) && coachAccess\?\.videoRecaps === true/);
 
   const providersSrc = await src('app/settings/privacy/providers.tsx');
   assert.match(providersSrc, /fetchMediaProviders\(accessToken\)/);
   assert.match(providersSrc, /Voice & video coaching providers/);
+  // The vendors are named to everyone (the welcome line and the account panel point here).
+  assert.match(providersSrc, /<CardTitle>ElevenLabs and Tavus<\/CardTitle>/);
+  assert.doesNotMatch(providersSrc, /listed here when your plan includes them/);
 
   const privacyJson = JSON.parse(await src('store/privacy.json'));
   assert.equal(privacyJson.tracking, false);

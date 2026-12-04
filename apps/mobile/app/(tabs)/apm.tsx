@@ -102,6 +102,8 @@ export default function ApmScreen() {
 
   const tier = roster?.tier ?? coachAccessTier({ entitlement: graph.entitlement, coachAccess });
   const hasVoiceCoach = tier === 'cindy_only' || tier === 'full_coach';
+  // Live calls are offered only while the server's production switch is on (missing = off).
+  const liveCallsOn = coachAccess?.liveCalls === true;
   const visiblePersonas = visibleRosterForTier(tier, roster?.personas);
   const currentPersona: CoachPersonaRosterItem | undefined = hasVoiceCoach
     ? (visiblePersonas.find((p) => p.id === (activePersonaId ?? roster?.activePersonaId ?? coachAccess?.activePersonaId ?? CINDY_PERSONA_ID)) ?? visiblePersonas[0])
@@ -268,6 +270,7 @@ export default function ApmScreen() {
           onSelectPersona={(id) => void selectPersona(id)}
           onPreviewIntro={openIntroClip}
           onExploreBundle={tier === 'cindy_only' ? () => router.push('/settings/plan') : undefined}
+          liveCalls={liveCallsOn}
         />
       ) : null}
 
@@ -284,7 +287,7 @@ export default function ApmScreen() {
         />
       ) : null}
 
-      {hasVoiceCoach && showLiveVoice && currentPersona && accessToken ? (
+      {hasVoiceCoach && liveCallsOn && showLiveVoice && currentPersona && accessToken ? (
         <LiveVoiceSession
           tier={tier}
           persona={currentPersona}
@@ -318,14 +321,14 @@ export default function ApmScreen() {
             <Button label={coachingBusy ? 'Starting…' : activeMode === 'executive_review' ? 'Run Executive Review' : 'Start coaching'} large icon="message-circle" busy={coachingBusy} onPress={() => send({})} />
           </>
         ) : null}
-        {hasVoiceCoach && currentPersona ? (
+        {hasVoiceCoach && currentPersona && (liveCallsOn || activeModeClipUrl) ? (
           <Row wrap gap="xs">
-            <Button
+            {liveCallsOn ? <Button
               label={showLiveVoice ? 'Hide live voice' : liveVoiceSeconds > 0 ? `Live voice call (${Math.floor(liveVoiceSeconds / 60)} min)` : 'Live voice minutes used'}
               icon="phone"
               variant="secondary"
               onPress={() => setShowLiveVoice((v) => !v)}
-            />
+            /> : null}
             {activeModeClipUrl ? (
               <Button label="Watch mode briefing" icon="play-circle" variant="ghost" onPress={openModeClip} />
             ) : null}

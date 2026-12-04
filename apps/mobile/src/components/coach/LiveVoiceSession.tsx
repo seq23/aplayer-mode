@@ -132,7 +132,7 @@ export function LiveVoiceSession({
 
       if (!joined.ok) {
         setPhase('ready');
-        setError('Live voice is unavailable on this device. Unused minutes were returned.');
+        setError('Live voice is unavailable on this device. A call that never connected uses no minutes; they show again within the hour.');
         await settleCall(started.callId, false);
         return;
       }

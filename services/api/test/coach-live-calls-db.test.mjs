@@ -105,6 +105,9 @@ test('the cap holds the vendor cutoff even when the person has few minutes left'
   assert.equal(r.reservedSeconds, 90, 'the person reserves only what they have');
   const row = (await h.admin(`select reserve_microusd from private.coach_live_calls where call_id = $1`, [call(40)])).rows[0];
   assert.equal(Number(row.reserve_microusd), 900 * 2000, 'the cap reserves the vendor worst case');
+  // The settle path reads the booked worst case back (get by id, by vendor session, and the cron list).
+  const got = (await h.service(`select public.apm_service_coach_get_live_call($1) as r`, [call(40)])).rows[0].r;
+  assert.equal(Number(got.reserveMicroUsd), 900 * 2000, 'get_live_call returns the booked vendor worst case');
   // Hung up but not confirmed ended: closing still counts on the cap and the minutes, but does not block the next call.
   await h.service(`select public.apm_service_coach_attach_live_call($1, 'conv_x1', '{}'::jsonb)`, [call(40)]);
   assert.equal((await h.service(`select public.apm_service_coach_mark_live_call_closing($1) as r`, [call(40)])).rows[0].r, true);

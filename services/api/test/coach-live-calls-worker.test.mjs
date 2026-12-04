@@ -38,13 +38,14 @@ const USER = '00000000-0000-4000-8000-0000000000a1';
 const TAVUS_KEY = 'tavus_live_key_do_not_leak_0123456789';
 const EL_KEY = 'el_live_key_do_not_leak_0123456789';
 const TAVUS_SECRET = 'tavus_whsec_0123456789abcdef0123456789abcdef';
+const EL_WEBHOOK_SECRET = 'wsec_el_0123456789abcdef0123456789abcdef';
 const allow = { limit: async () => ({ success: true }) };
 const PERSONAS = ['cindy_mercer', 'monique_grant', 'darius_brooks', 'grant_whitaker', 'mei_ling_chen', 'kenji_sato'];
 const env = (over = {}) => ({
   SUPABASE_URL: 'https://example.supabase.co', SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_test', SUPABASE_SECRET_KEY: 'sb_secret_test',
   PAID_CALL_LIMITER: allow, RECONCILE_LIMITER: allow,
   COACH_LIVE_VOICE_ENABLED: 'true', COACH_LIVE_VIDEO_ENABLED: 'true', COACH_VOICE_ENABLED: 'true',
-  ELEVENLABS_API_KEY: EL_KEY,
+  ELEVENLABS_API_KEY: EL_KEY, ELEVENLABS_WEBHOOK_SECRET: EL_WEBHOOK_SECRET,
   ELEVENLABS_AGENT_MAP: JSON.stringify(Object.fromEntries(PERSONAS.map((p) => [p, { voiceId: `voice_${p}`, agentId: `agent_${p}` }]))),
   TAVUS_API_KEY: TAVUS_KEY, TAVUS_WEBHOOK_SECRET: TAVUS_SECRET,
   TAVUS_PAL_MAP: JSON.stringify(Object.fromEntries(PERSONAS.map((p) => [p, { palId: `pal_${p}`, faceId: `face_${p}` }]))),
@@ -113,7 +114,7 @@ function backend({ entitled = true, tavusCreate = 200, tavusCreateMessage = '', 
       if (balance <= 0) return json({ opened: false, replayed: false, reason: 'minutes_depleted' });
       const reserved = Math.min(balance, body.p_max_seconds);
       calls.reserve.push(reserve);
-      rows.set(body.p_call_id, { callId: body.p_call_id, userId: body.p_user_id, provider: body.p_provider, mode: body.p_mode, personaId: body.p_persona_id, clientRequestId: body.p_client_request_id, status: 'opening', providerSessionId: null, reservedSeconds: reserved, reserve, createdAt: new Date().toISOString(), join: null });
+      rows.set(body.p_call_id, { callId: body.p_call_id, userId: body.p_user_id, provider: body.p_provider, mode: body.p_mode, personaId: body.p_persona_id, clientRequestId: body.p_client_request_id, status: 'opening', providerSessionId: null, reservedSeconds: reserved, reserve, reserveMicroUsd: reserve, createdAt: new Date().toISOString(), join: null });
       return json({ opened: true, replayed: false, callId: body.p_call_id, status: 'opening', reservedSeconds: reserved, balanceAfter: balance - reserved });
     }
     if (href.includes('/rpc/apm_service_coach_attach_live_call')) {
@@ -318,7 +319,7 @@ test('Tavus callbacks: a bad or missing signature is refused; a signed shutdown 
   } finally { m.restore(); }
 });
 
-test('voice: session variables (988 included) instead of a prompt override; length from ElevenLabs, never-joined is free', async () => {
+test('voice: session variables (988 included) instead of a prompt override; length from ElevenLabs; a 404 is never free', async () => {
   let m = backend();
   try {
     const res = await start({ mode: 'voice', personaId: 'cindy_mercer', clientRequestId: 'tap-voice-0001' });
@@ -347,13 +348,15 @@ test('voice: session variables (988 included) instead of a prompt override; leng
     assert.equal(m.calls.reserve[0], 900 * 2000, 'the cap holds the vendor cutoff, not the minutes the person had left');
     // It no longer blocks the person's next call.
     assert.equal((await start({ mode: 'voice', clientRequestId: 'tap-voice-0003' })).status, 200);
-    // Once the credential has expired (plus margin), the cron settles it free from the vendor's 404.
+    // Once the credential has expired (plus margin), a 404 is still no proof of a free call
+    // (zero-retention agents 404 real calls): the cap books the vendor's cutoff, the person pays nothing.
     const row = m.rows.get(callId);
     const tooSoon = await live.finishLiveCall(env(), row, 'cron', fetch, new Date(Date.parse(row.createdAt) + 1000 * 1000));
     assert.equal(tooSoon.settled, false);
     const after = await live.finishLiveCall(env(), row, 'cron', fetch, new Date(Date.parse(row.createdAt) + 1021 * 1000));
     assert.equal(after.settled, true);
-    assert.deepEqual([m.calls.settle.at(-1).p_user_seconds, m.calls.settle.at(-1).p_cost_microusd, m.calls.settle.at(-1).p_source], [0, 0, 'cron:never_started'], 'a call that never connected costs nothing');
+    const s404 = m.calls.settle.at(-1);
+    assert.deepEqual([s404.p_user_seconds, s404.p_billed_seconds, s404.p_cost_microusd, s404.p_source], [0, 900, 900 * 2000, 'cron:vendor_not_found'], 'a 404 after the join window is booked at the vendor worst case, never $0');
   } finally { m.restore(); }
   // A low balance never lowers the vendor-cap hold.
   m = backend({ balance: 90 });
@@ -362,6 +365,64 @@ test('voice: session variables (988 included) instead of a prompt override; leng
     assert.equal(res.status, 200);
     assert.equal(m.calls.reserve[0], 900 * 2000);
   } finally { m.restore(); }
+});
+
+test('a voice call still unreadable a day later books the vendor cutoff, not the few seconds the person had left', async () => {
+  const m = backend({ elRead: 'unknown', balance: 90 });
+  try {
+    const { callId } = await (await start({ mode: 'voice', clientRequestId: 'tap-el-lowbal-day' })).json();
+    assert.equal(m.rows.get(callId).reservedSeconds, 90, 'the person reserved only the 90 s they had');
+    Object.assign(m.rows.get(callId), { stale: true, createdAt: new Date(Date.now() - 25 * 3_600_000).toISOString() });
+    assert.deepEqual(await live.reapStaleLiveCalls(env(), fetch), { stale: 1, settled: 1, pending: 0 });
+    const s = m.calls.settle.at(-1);
+    assert.deepEqual([s.p_user_seconds, s.p_billed_seconds, s.p_cost_microusd, s.p_source], [0, 900, 900 * 2000, 'cron:vendor_unknown']);
+  } finally { m.restore(); }
+});
+
+function elSign(body, secret = EL_WEBHOOK_SECRET, t = Math.floor(Date.now() / 1000)) {
+  return `t=${t},v0=${createHmac('sha256', secret).update(`${t}.${body}`).digest('hex')}`;
+}
+const elHook = (body, signature) => entry.fetch(new Request('https://api.aplayermode.com/v1/webhooks/elevenlabs', {
+  method: 'POST', headers: { 'content-type': 'application/json', ...(signature ? { 'elevenlabs-signature': signature } : {}) }, body,
+}), env());
+
+test('voice settles from the signed ElevenLabs post-call webhook (zero retention: the API 404s real calls)', async () => {
+  const m = backend({ elRead: 'missing' });
+  try {
+    const { callId } = await (await start({ mode: 'voice', clientRequestId: 'tap-el-hook-1' })).json();
+    const sessionId = m.rows.get(callId).providerSessionId;
+    assert.equal((await end(callId, {})).status, 202, 'the 404 at hang-up is not read as free');
+    const payload = JSON.stringify({ type: 'post_call_transcription', event_timestamp: 1, data: { agent_id: 'agent_cindy_mercer', conversation_id: sessionId, status: 'done', metadata: { call_duration_secs: 312.4 } } });
+    // Unsigned, wrong secret, tampered body and a replay from an hour ago are all refused, and settle nothing.
+    assert.equal((await elHook(payload)).status, 401);
+    assert.equal((await elHook(payload, elSign(payload, 'wsec_wrong_secret_0123456789abcdef'))).status, 401);
+    assert.equal((await elHook(payload.replace('312.4', '1.0'), elSign(payload))).status, 401);
+    assert.equal((await elHook(payload, elSign(payload, EL_WEBHOOK_SECRET, Math.floor(Date.now() / 1000) - 3600))).status, 401);
+    assert.equal(m.calls.settle.length, 0);
+    const ok = await elHook(payload, elSign(payload));
+    assert.equal(ok.status, 200);
+    const s = m.calls.settle.at(-1);
+    assert.deepEqual([s.p_user_seconds, s.p_billed_seconds, s.p_cost_microusd, s.p_source], [313, 313, 313 * 2000, 'webhook']);
+    // A second delivery settles nothing more.
+    assert.equal((await elHook(payload, elSign(payload))).status, 200);
+    assert.equal(m.calls.settle.length, 1);
+  } finally { m.restore(); }
+  // The person is never charged past what they reserved; the cap still books what ElevenLabs bills.
+  const low = backend({ elRead: 'missing', balance: 90 });
+  try {
+    const { callId } = await (await start({ mode: 'voice', clientRequestId: 'tap-el-hook-2' })).json();
+    const payload = JSON.stringify({ type: 'post_call_transcription', data: { conversation_id: low.rows.get(callId).providerSessionId, metadata: { call_duration_secs: 600 } } });
+    assert.equal((await elHook(payload, elSign(payload))).status, 200);
+    const s = low.calls.settle.at(-1);
+    assert.deepEqual([s.p_user_seconds, s.p_billed_seconds, s.p_cost_microusd], [90, 600, 600 * 2000]);
+  } finally { low.restore(); }
+  // No webhook secret: voice refuses to start rather than run calls it cannot settle.
+  const off = backend();
+  try {
+    const res = await start({ mode: 'voice', clientRequestId: 'tap-el-nosecret' }, env({ ELEVENLABS_WEBHOOK_SECRET: '' }));
+    assert.notEqual(res.status, 200);
+    assert.equal(off.calls.elSigned.length, 0, 'no ElevenLabs session is created');
+  } finally { off.restore(); }
 });
 
 test('a session still "active" a day after hang-up is closed at worst case, never left open forever', async () => {

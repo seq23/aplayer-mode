@@ -38,7 +38,8 @@ export default function WeeklyReviewScreen() {
   const mountedRef = useRef(true);
 
   const tier = coachAccessTier({ entitlement: graph.entitlement, coachAccess });
-  const canWatchDebrief = tier === 'full_coach' || tier === 'cindy_only';
+  // Video recaps are offered only while the server's switch is on (missing = off).
+  const canWatchDebrief = (tier === 'full_coach' || tier === 'cindy_only') && coachAccess?.videoRecaps === true;
   const clipsRemaining = coachAccess?.dynamicClipsRemaining ?? (canWatchDebrief ? 1 : 0);
   const activePersona = coachPersonaById(coachAccess?.activePersonaId ?? CINDY_PERSONA_ID) ?? coachPersonaById(CINDY_PERSONA_ID)!;
 

@@ -12,6 +12,7 @@ import { claimIntakeInstall, deleteAuthUser, finishIntakeInstall, getIntakeDraft
 import { synthesizeIntake } from './intakeSynthesis';
 import { AGE_GATE_OPEN_ROUTES, AGE_REQUIRED_BODY, AgeConfirmationRequired, ageConfirmed, carryConsents, CONSUMER_HEALTH_POLICY_VERSION, getConsentState, HEALTH_REQUIRED_BODY, healthConsentActive, recordConsent, withoutHealthData } from './consent';
 import type { ApiEnv } from './env';
+import { coachDynamicClipsEnabled, coachLiveVoiceEnabled } from './env';
 import { restErrorMessage, serviceRpc, SERVICE_ROLE_TOKEN, SupabaseRestError, supabaseRest } from './db';
 import { claimPrecheckout, attachPrecheckout, billingOfferingFor, fetchCoachAccessSummary, foundingPlaces, foundingPlacesFrom, handleRevenueCatWebhook, reconcileBillingFor, webCustomerPortalFor, type CoachAccessSummary } from './billing';
 import {
@@ -52,7 +53,7 @@ import { syncEmailSignals } from './connectors/email';
 import { closeCoachingSession, coach } from './coaching';
 import { createDynamicClip, getDynamicClipForUser, handleAvatarWebhook, serializeDynamicClip } from './avatar';
 import { synthesizeVoiceNote } from './voice';
-import { endLiveCall, handleTavusWebhook, startLiveCall } from './coach/liveCalls';
+import { endLiveCall, handleElevenLabsWebhook, handleTavusWebhook, startLiveCall } from './coach/liveCalls';
 import { reviewLogin } from './reviewLogin';
 import { CoachMediaRefused, coachMediaRefusalResponse, limiterAllows, PaidCallRefused, paidRefusal, paidRouteAllowed } from './paidCalls';
 import { LAUNCH_UPDATES_ORIGINS, launchUpdatesSignup } from './launchUpdates';
@@ -740,6 +741,13 @@ app.post('/v1/webhooks/tavus', async (c) => {
   return c.json(result.body, result.status);
 });
 
+// ElevenLabs post-call webhook: the coach voice agents keep no conversation (zero retention), so
+// this signed callback (ElevenLabs-Signature, HMAC-SHA256 over "<t>.<raw body>") settles voice.
+app.post('/v1/webhooks/elevenlabs', async (c) => {
+  const result = await handleElevenLabsWebhook(c.env, c.req.raw);
+  return c.json(result.body, result.status);
+});
+
 // Which RevenueCat offering the paywall may show. The server decides Founding 100.
 app.get('/v1/billing/offering', async (c) => {
   const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
@@ -753,6 +761,8 @@ app.get('/v1/billing/offering', async (c) => {
     spotsLeft,
     offeringId: offering.offering === 'founding' ? REVENUECAT_CONFIG.foundingOffering : REVENUECAT_CONFIG.defaultOffering,
     coachOfferingId: COACH_REVENUECAT_CONFIG.coachOffering,
+    // The paywall sells live calls and video recaps only while their production switch is on.
+    coachLive: { liveCalls: coachLiveVoiceEnabled(c.env), videoRecaps: coachDynamicClipsEnabled(c.env) },
     appUserId: user.id,
     products: BILLING_PRODUCTS.filter((item) => offering.offering === 'founding' || item.offer === 'standard').map(({ productId, store, plan, period, offer }) => ({ productId, store, plan, period, offer })),
     coachProducts: COACH_BILLING_PRODUCTS.map(({ productId, store, plan, period, offer, entitlementScope }) => ({ productId, store, plan, period, offer, entitlementScope })),

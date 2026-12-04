@@ -9,6 +9,7 @@ import { ensureMonthlyLiveAllowance } from '../voice';
 import {
   liveCallProviderById,
   liveCallProviderFor,
+  verifyElevenLabsSignature,
   verifyTavusSignature,
   type LiveCallJoin,
   type LiveCallMode,
@@ -73,8 +74,26 @@ interface StoredLiveCall {
   providerSessionId: string | null;
   status: 'opening' | 'active' | 'closing' | 'settled';
   reservedSeconds: number;
+  /** What the open booked on the vendor cap: the vendor's own cutoff (agent max) at its rate. */
+  reserveMicroUsd?: number | null;
   createdAt: string;
   userSeconds?: number | null;
+}
+
+/** The longest any live call can run at a vendor (the open RPC refuses a longer cutoff). */
+const LIVE_CALL_VENDOR_MAX_SECONDS = 900;
+
+/**
+ * The vendor-side worst case of one call, as booked at open (the vendor's own cutoff, never the
+ * minutes the person had left). A row without it is booked at the longest call any vendor runs.
+ */
+function worstCaseBooking(call: StoredLiveCall, provider: LiveCallProvider): { billedSeconds: number; costMicroUsd: number } {
+  const booked = Number(call.reserveMicroUsd);
+  if (Number.isFinite(booked) && booked > 0) {
+    return { billedSeconds: Math.ceil(booked / provider.microUsdPerSecond), costMicroUsd: booked };
+  }
+  const seconds = Math.max(LIVE_CALL_VENDOR_MAX_SECONDS, provider.minBilledSeconds);
+  return { billedSeconds: seconds, costMicroUsd: seconds * provider.microUsdPerSecond };
 }
 
 interface OpenResult {
@@ -163,16 +182,20 @@ export async function finishLiveCall(env: ApiEnv, call: StoredLiveCall, source: 
     const settled = await settleCall(env, call.callId, userSeconds, usage.billedSeconds, usage.billedSeconds * provider.microUsdPerSecond, source);
     return { settled: true, replayed: Boolean(settled.replayed), chargedSeconds: Number(settled.chargedSeconds ?? 0), remainingSeconds: Number(settled.balanceAfter ?? 0) };
   }
-  // "No such session" is proof of a call that never started only once the app's join credential
-  // can no longer be used; before that, an end-then-join would be a free, uncapped call.
+  // "No such session" never proves a call was free once its join credential was handed out:
+  // ElevenLabs' zero-retention agents return 404 for calls that really ran (their length comes
+  // only in the signed post-call webhook). So a 404 waits for that webhook while the credential
+  // can still be used, and after that it is booked at the vendor's worst case on the cap. The
+  // person is not charged for a call nobody can prove happened.
   const joinExpired = ageMs > (provider.joinValidSeconds + LIVE_CALL_JOIN_EXPIRY_MARGIN_SECONDS) * 1000;
   if (usage.state === 'never_started' && joinExpired) {
-    const settled = await settleCall(env, call.callId, 0, 0, 0, `${source}:never_started`);
+    const worst = worstCaseBooking(call, provider);
+    const settled = await settleCall(env, call.callId, 0, worst.billedSeconds, worst.costMicroUsd, `${source}:vendor_not_found`);
     return { settled: true, replayed: Boolean(settled.replayed), chargedSeconds: 0, remainingSeconds: Number(settled.balanceAfter ?? 0) };
   }
   if ((usage.state === 'unknown' || usage.state === 'active') && ageMs > LIVE_CALL_UNREADABLE_GIVE_UP_MS) {
-    const worst = Math.max(call.reservedSeconds, provider.minBilledSeconds);
-    const settled = await settleCall(env, call.callId, 0, worst, worst * provider.microUsdPerSecond, `${source}:vendor_${usage.state}`);
+    const worst = worstCaseBooking(call, provider);
+    const settled = await settleCall(env, call.callId, 0, worst.billedSeconds, worst.costMicroUsd, `${source}:vendor_${usage.state}`);
     return { settled: true, replayed: Boolean(settled.replayed), chargedSeconds: 0, remainingSeconds: Number(settled.balanceAfter ?? 0) };
   }
   // Not confirmed ended: keep it counted (minutes and worst-case cost) for the cron, but let the
@@ -352,6 +375,32 @@ export async function handleTavusWebhook(env: ApiEnv, request: Request, fetcher:
   if (!call || !call.callId) return { status: 200, body: { ok: true, ignored: true } };
   const outcome = await finishLiveCall(env, call, 'webhook', fetcher);
   return { status: outcome.settled ? 200 : 202, body: { ok: true, settled: outcome.settled } };
+}
+
+/**
+ * ElevenLabs post-call webhook: the ONLY record of a zero-retention voice call. Verified by its
+ * HMAC signature (and a 30-minute timestamp window), then settled from the signed length.
+ * The person is charged at most what they reserved; the cap books what ElevenLabs bills.
+ */
+export async function handleElevenLabsWebhook(env: ApiEnv, request: Request, nowMs: number = Date.now()): Promise<{ status: 200 | 202 | 400 | 401 | 503; body: Record<string, unknown> }> {
+  if (!env.ELEVENLABS_WEBHOOK_SECRET || env.ELEVENLABS_WEBHOOK_SECRET.length < 20) return { status: 503, body: { error: 'webhook_not_configured' } };
+  const raw = await request.text();
+  if (raw.length > 2_000_000) return { status: 400, body: { error: 'too_large' } };
+  if (!(await verifyElevenLabsSignature(env.ELEVENLABS_WEBHOOK_SECRET, raw, request.headers.get('elevenlabs-signature'), nowMs))) {
+    return { status: 401, body: { error: 'invalid_signature' } };
+  }
+  let event: { type?: unknown; data?: { conversation_id?: unknown; metadata?: { call_duration_secs?: unknown } } };
+  try { event = JSON.parse(raw); } catch { return { status: 400, body: { error: 'invalid_json' } }; }
+  if (event.type !== 'post_call_transcription' || typeof event.data?.conversation_id !== 'string') return { status: 200, body: { ok: true, ignored: true } };
+  const call = await serviceRpc<StoredLiveCall | null>(env, 'apm_service_coach_get_live_call_by_session', { p_provider: 'elevenlabs', p_provider_session_id: event.data.conversation_id });
+  if (!call || !call.callId) return { status: 200, body: { ok: true, ignored: true } };
+  if (call.status === 'settled') return { status: 200, body: { ok: true, settled: true, replayed: true } };
+  const provider = liveCallProviderById('elevenlabs');
+  const seconds = Number(event.data.metadata?.call_duration_secs);
+  if (!provider || !Number.isFinite(seconds) || seconds < 0) return { status: 400, body: { error: 'invalid_request' } };
+  const billed = Math.ceil(seconds);
+  await settleCall(env, call.callId, Math.min(billed, call.reservedSeconds), billed, billed * provider.microUsdPerSecond, 'webhook');
+  return { status: 200, body: { ok: true, settled: true } };
 }
 
 /** Cron (every 15 minutes): end and settle every call past its own limit. */
