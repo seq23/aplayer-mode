@@ -272,7 +272,7 @@ Nothing in this section is executed by an agent without explicit approval and **
    - `DID_API_KEY` (primary dynamic talking-photo provider)
    - `HEYGEN_API_KEY` (fallback dynamic talking-photo provider)
    - `AVATAR_WEBHOOK_SECRET` (≥32-char shared secret for D-ID/HeyGen callback verification)
-2a. **Tavus video faces (4 Dec 2026).** `TAVUS_PAL_MAP` (vault `APM_TAVUS_PAL_MAP`, staging Worker secret; set on production only when video goes live) maps each coach to a Tavus persona ("APM Coach <Name>", perception off, same rules and 988 stop as the voice agents) and a Tavus stock face picked to match the roster table: Cindy Mercer = Deborah `r042bf0ddb46`, Monique Grant = Emily `r12de861fc9f`, Darius Brooks = Darius `rccbeedfc684`, Grant Whitaker = Thomas `rff4f230c435`, Mei-Ling Chen = Lucy `r4067604db72`, Kenji Sato = Shane `r7473bbefa5d`. The Free plan refuses the Darius face ("This replica is not available on your current plan"), so a Darius video call fails as "unavailable" until a paid plan, and the 4 Dec test calls showed a TAVUS watermark on the video. Video calls use each face's own stock voice, not the coach's ElevenLabs voice.
+2a. **Coach faces (her order, 4 Dec 2026): the official avatars are her Drive images** (Cindy Mercer's headshot, plus one official portrait made for each of the other 5 in the same style). No stock Tavus faces and no stock replica voices, ever. Video stays off until Tavus can build each coach's replica from these avatars; `TAVUS_PAL_MAP` is unset everywhere until then.
 3. **Likeness, Voice Rights & Asset Handoff (Owner Action):**
    - **Cindy Mercer (Verified Drive Asset Inventory — Spry Labs Synthetic AI Character):**
      - Drive path: `TwinAgent-AI Avatar - April-May 2026 / Cindy Mercer`
