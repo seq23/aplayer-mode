@@ -360,12 +360,16 @@ test('voice: session variables (988 included) instead of a prompt override; leng
     assert.equal(m.calls.reserve[0], 900 * 2000, 'the cap holds the vendor cutoff, not the minutes the person had left');
     // It no longer blocks the person's next call.
     assert.equal((await start({ mode: 'voice', clientRequestId: 'tap-voice-0003' })).status, 200);
-    // Once the credential has expired (plus margin), a 404 is still no proof of a free call
-    // (zero-retention agents 404 real calls): the cap books the vendor's cutoff, the person pays nothing.
+    // A call joined in the last second of the 15-min join window can run the vendor's full 900 s
+    // before its webhook charges the person: no 404 booking until join window + 900 s + margin.
     const row = m.rows.get(callId);
-    const tooSoon = await live.finishLiveCall(env(), row, 'cron', fetch, new Date(Date.parse(row.createdAt) + 1000 * 1000));
+    const lateJoinStillTalking = await live.finishLiveCall(env(), row, 'cron', fetch, new Date(Date.parse(row.createdAt) + 1021 * 1000));
+    assert.equal(lateJoinStillTalking.settled, false, 'a late-joined call is still running: the cron must not book it (the person would pay 0)');
+    const tooSoon = await live.finishLiveCall(env(), row, 'cron', fetch, new Date(Date.parse(row.createdAt) + 1919 * 1000));
     assert.equal(tooSoon.settled, false);
-    const after = await live.finishLiveCall(env(), row, 'cron', fetch, new Date(Date.parse(row.createdAt) + 1021 * 1000));
+    // After that, a 404 is still no proof of a free call (zero-retention agents 404 real calls):
+    // the cap books the vendor's cutoff, the person pays nothing.
+    const after = await live.finishLiveCall(env(), row, 'cron', fetch, new Date(Date.parse(row.createdAt) + 1921 * 1000));
     assert.equal(after.settled, true);
     const s404 = m.calls.settle.at(-1);
     assert.deepEqual([s404.p_user_seconds, s404.p_billed_seconds, s404.p_cost_microusd, s404.p_source], [0, 900, 900 * 2000, 'cron:vendor_not_found'], 'a 404 after the join window is booked at the vendor worst case, never $0');

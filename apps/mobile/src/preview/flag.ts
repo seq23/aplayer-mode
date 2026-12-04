@@ -10,4 +10,8 @@ export const PREVIEW_COPY = {
   skipNote: 'Preview only. In the phone app there is no skip here: Day 1 starts with a plan.',
   notifications: 'Notifications are switched off in this preview. In the phone app, this is where your phone asks once.',
   signIn: 'Preview: no real sign-in. Any email and any 6 digits work, and nothing is sent.',
+  sampleCall: 'Preview: a silent sample call. Nothing connects and no minutes are used. In the phone app you hear your coach.',
 } as const;
+
+/** The sample server's live-call token: the call view runs the silent sample call for it, never a vendor. */
+export const PREVIEW_CALL_TOKEN = 'preview-sample-call-no-vendor';

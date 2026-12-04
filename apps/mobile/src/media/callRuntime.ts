@@ -11,4 +11,4 @@ export function openAppSettings(): void {
   // Browsers have no app settings page; the call screen's copy says where to allow the mic.
 }
 
-export const callRuntimePlatform = 'web' as const;
+export const callRuntimePlatform: 'web' | 'native' = 'web';

@@ -84,6 +84,29 @@
         { "wait": 1500, "id": "autopilot" },
         { "sweep": true }
       ]
+    },
+    {
+      "name": "live-call",
+      "start": "/",
+      "steps": [
+        { "tap": "I already have an account" },
+        { "tap": { "role": "button", "name": "Email me a 6-digit code" } },
+        { "fill": "Email address", "value": "appreview@aplayermode.com" },
+        { "tap": { "role": "button", "name": "Email me a 6-digit code" } },
+        { "see": "Your review code", "id": "review-code-box" },
+        { "fill": "Review code", "value": "q7Rt2Wx9Lm4Np8Zs" },
+        { "tap": { "role": "button", "name": "Verify and continue" } },
+        { "wait": 1500 },
+        { "goto": "/apm" },
+        { "wait": 1500 },
+        { "tap": { "role": "button", "name": "/^Live call \\(/" }, "then": "Voice call with Cindy Mercer", "id": "live-card" },
+        { "tap": { "role": "button", "name": "Voice call with Cindy Mercer" }, "then": "Before your first live call", "id": "live-notice" },
+        { "tap": { "role": "button", "name": "Continue to the call" }, "then": "/Listening|is speaking/", "id": "live-call-screen" },
+        { "tap": { "role": "button", "name": "End call" }, "then": "Call ended.", "id": "live-ended" },
+        { "tap": { "role": "button", "name": "Voice call with Cindy Mercer" }, "then": "/Listening|is speaking/", "id": "live-second-call-no-notice" },
+        { "tap": { "role": "button", "name": "End call" }, "then": "Call ended." },
+        { "sweep": true }
+      ]
     }
   ],
   "route_storage": { "apm.preview.session.v1": { "kind": "account" }, "apm.preview.state.v1": { "consents": {"ageConfirmedAt": "2026-11-27T12:00:00.000Z", "healthData": {"decision": "declined", "recordedAt": "2026-11-27T12:00:00.000Z", "policyVersion": "2026-10-08"}} } },
@@ -91,6 +114,7 @@
     { "text": "Everything APM knows about you and everything it did, made on the spot as one file you download or share. No support ticket.", "on": "signed-in:signed-export", "built": "signed-in:export-done" }
   ],
   "native_only": [
+    { "feature": "live coach call audio and the Tavus video room", "why": "the preview runs a silent sample call (no vendor, no microphone, no audio) and has no video switch; the real voice and video calls need the phone build", "simulator": "the CI native build plus the recorded 30-second voice and video call proofs on the PR" },
     { "feature": "in-app purchase and Restore purchases", "why": "the web preview has no store: Restore purchases only shows where a store exists (PlanChoice), and buying is preview-only", "simulator": "a sandbox purchase on the simulator build (GitHub macOS runner, free: public repo)" },
     { "feature": "Sign in with Apple and Google", "why": "the preview's sign-in buttons make the sample account at once; the real sheets only exist on a phone", "simulator": "the simulator build" },
     { "feature": "notifications and health data", "why": "push, local notifications and HealthKit only exist on a phone", "simulator": "the simulator build" }

@@ -16,9 +16,11 @@ import {
 import { ApiError, plainError } from '../api/errors';
 import { requestCallPermissions, type CallPermission } from './callRuntime';
 import { connectLiveVoice, type LiveVoiceConnection, type LiveVoiceHandlers, type VoiceJoin } from './liveVoiceClient';
+import { PREVIEW, PREVIEW_CALL_TOKEN } from '../preview/flag';
+import { connectSampleCall } from '../preview/sampleCall';
 
 /** For tests only. */
-export const __test = { ApiError };
+export const __test = { ApiError, COACH_LIVE_NOTICE_VERSION };
 
 export type CoachCallMode = 'voice' | 'video';
 
@@ -62,8 +64,12 @@ export interface CallView {
   videoUrl?: string;
   disclosure?: string;
   muted: boolean;
+  /** Voice: the coach is talking right now (the ring on the call screen). */
+  coachSpeaking: boolean;
   /** When the call went live (ms since epoch), for the on-screen clock. */
   liveSince?: number;
+  /** How the last call ended (shown on the card after the call screen closes). */
+  endedBy?: HangUpReason;
   error?: string;
 }
 
@@ -81,7 +87,10 @@ const defaultDeps: CoachCallDeps = {
   start: (input, token) => startCoachCall(input, token),
   end: (callId, input, token) => endLiveCall(callId, input, token),
   acceptNotice: (version, token) => acceptLiveNotice(version, token),
-  connectVoice: (join, handlers, opts) => connectLiveVoice(join, handlers, { isCancelled: opts.isCancelled }),
+  // Only the preview build, and only for its own sample token, runs the silent sample call.
+  connectVoice: (join, handlers, opts) => PREVIEW && join.conversationToken === PREVIEW_CALL_TOKEN
+    ? connectSampleCall(join, handlers, opts)
+    : connectLiveVoice(join, handlers, { isCancelled: opts.isCancelled }),
   requestPermissions: requestCallPermissions,
 };
 
@@ -99,8 +108,9 @@ export function videoRoomUrl(join: { url: string; token?: string }): string | un
 }
 
 /** Tavus rooms live on tavus.daily.co. Nothing else may open in the call view or get the camera. */
+export const TAVUS_ROOM_ORIGIN = 'https://tavus.daily.co';
 export function isTavusRoomHost(hostname: string): boolean {
-  return hostname === 'tavus.daily.co';
+  return hostname === new URL(TAVUS_ROOM_ORIGIN).hostname;
 }
 
 /**
@@ -122,7 +132,7 @@ export class CoachCallController {
     deps: Partial<CoachCallDeps> = {},
   ) {
     this.deps = { ...defaultDeps, ...deps };
-    this.view = { phase: 'idle', mode: input.mode, maxSeconds: 0, muted: false };
+    this.view = { phase: 'idle', mode: input.mode, maxSeconds: 0, muted: false, coachSpeaking: false };
   }
 
   get current(): CallView {
@@ -145,7 +155,7 @@ export class CoachCallController {
     this.settled = false;
     this.cancelled = false;
     this.voice = null;
-    this.set({ phase: 'checking', error: undefined, callId: undefined, videoUrl: undefined, maxSeconds: 0, muted: false, liveSince: undefined });
+    this.set({ phase: 'checking', error: undefined, callId: undefined, videoUrl: undefined, maxSeconds: 0, muted: false, coachSpeaking: false, liveSince: undefined, endedBy: undefined });
 
     // Permissions first: a refused mic or camera never creates (or bills) a vendor session.
     const needs: CallPermission[] = this.input.mode === 'video' ? ['microphone', 'camera'] : ['microphone'];
@@ -184,6 +194,9 @@ export class CoachCallController {
           this.set({ phase: 'live', liveSince: Date.now() });
           this.armLimit(started.maxDurationSeconds);
         },
+        onCoachSpeaking: (speaking) => {
+          if (!this.settled && this.view.coachSpeaking !== speaking) this.set({ coachSpeaking: speaking });
+        },
         onError: () => void this.hangUp('vendor_error'),
         onClose: () => void this.hangUp('vendor_closed'),
       }, { isCancelled: () => this.cancelled });
@@ -200,8 +213,9 @@ export class CoachCallController {
     this.set({ phase: 'saving_notice', error: undefined });
     try {
       await this.deps.acceptNotice(COACH_LIVE_NOTICE_VERSION, this.input.accessToken);
-    } catch (cause) {
-      return this.set({ phase: 'notice', error: plainError(cause, 'Your answer did not save, so no call started. Try again.') });
+    } catch {
+      // Always this sentence: whatever failed, the point is that nothing started.
+      return this.set({ phase: 'notice', error: 'Your answer did not save, so no call started. Check your connection and try again.' });
     }
     this.set({ phase: 'idle' });
     await this.start();
@@ -228,6 +242,7 @@ export class CoachCallController {
     else if (this.view.phase === 'live' || this.view.phase === 'connecting') {
       this.set({
         phase: 'ended',
+        endedBy: reason,
         error: reason === 'vendor_error' ? 'The call dropped. You are charged only for the time you talked.' : this.view.error,
       });
     } else if (this.view.phase === 'checking') this.set({ phase: 'idle' });
@@ -266,7 +281,7 @@ export class CoachCallController {
     await voice?.close().catch(() => undefined);
     if (this.settled) return;
     this.settled = true;
-    this.set({ videoUrl: undefined });
+    this.set({ videoUrl: undefined, coachSpeaking: false });
     try {
       const out = await this.deps.end(callId, safetyTriggered ? { safetyTriggered: true } : {}, this.input.accessToken);
       if (out.settled && typeof out.remainingSeconds === 'number') this.input.onBalance?.(out.remainingSeconds);

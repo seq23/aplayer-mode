@@ -26,4 +26,4 @@ export function openAppSettings(): void {
   void Linking.openSettings().catch(() => undefined);
 }
 
-export const callRuntimePlatform = 'native' as const;
+export const callRuntimePlatform: 'web' | 'native' = 'native';

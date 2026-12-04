@@ -45,7 +45,7 @@ import { ReportThis } from '../../src/components/ReportThis';
 import { CoachRosterGrid } from '../../src/components/coach/CoachRosterGrid';
 import { CoachClipPlayer } from '../../src/components/coach/CoachClipPlayer';
 import { VoiceInControl, VoiceNoteBar } from '../../src/components/coach/VoiceNotePlayer';
-import { LiveVoiceSession } from '../../src/components/coach/LiveVoiceSession';
+import { LiveCallSession } from '../../src/components/coach/LiveCallSession';
 import { visibleRosterForTier } from '../../src/components/coach/roster';
 import { formatRemainingMinutes } from '../../src/media/liveVoiceClient';
 import { coachAccessTier } from '../../src/billing/access';
@@ -104,6 +104,7 @@ export default function ApmScreen() {
   const hasVoiceCoach = tier === 'cindy_only' || tier === 'full_coach';
   // Live calls are offered only while the server's production switch is on (missing = off).
   const liveCallsOn = coachAccess?.liveCalls === true;
+  const liveVideoOn = liveCallsOn && coachAccess?.liveVideo === true;
   const visiblePersonas = visibleRosterForTier(tier, roster?.personas);
   const currentPersona: CoachPersonaRosterItem | undefined = hasVoiceCoach
     ? (visiblePersonas.find((p) => p.id === (activePersonaId ?? roster?.activePersonaId ?? coachAccess?.activePersonaId ?? CINDY_PERSONA_ID)) ?? visiblePersonas[0])
@@ -288,11 +289,13 @@ export default function ApmScreen() {
       ) : null}
 
       {hasVoiceCoach && liveCallsOn && showLiveVoice && currentPersona && accessToken ? (
-        <LiveVoiceSession
+        <LiveCallSession
+          key={currentPersona.id}
           tier={tier}
           persona={currentPersona}
           accessToken={accessToken}
-          liveVoiceSecondsRemaining={liveVoiceSeconds}
+          liveSecondsRemaining={liveVoiceSeconds}
+          videoOn={liveVideoOn}
           onBalanceChange={setLiveVoiceSeconds}
           onUpgradeToBundle={tier === 'cindy_only' ? () => router.push('/settings/plan') : undefined}
           onClose={() => setShowLiveVoice(false)}
@@ -324,7 +327,7 @@ export default function ApmScreen() {
         {hasVoiceCoach && currentPersona && (liveCallsOn || activeModeClipUrl) ? (
           <Row wrap gap="xs">
             {liveCallsOn ? <Button
-              label={showLiveVoice ? 'Hide live voice' : liveVoiceSeconds > 0 ? `Live voice call (${Math.floor(liveVoiceSeconds / 60)} min)` : 'Live voice minutes used'}
+              label={showLiveVoice ? 'Hide live calls' : liveVoiceSeconds > 0 ? `Live call (${Math.floor(liveVoiceSeconds / 60)} min)` : 'Live minutes used'}
               icon="phone"
               variant="secondary"
               onPress={() => setShowLiveVoice((v) => !v)}

@@ -9,7 +9,7 @@ import {
   type CoachPersonaId,
 } from '@apm/policy';
 import type { ApiEnv } from './env';
-import { coachDynamicClipsEnabled, coachLiveVoiceEnabled } from './env';
+import { coachDynamicClipsEnabled, coachLiveVideoEnabled, coachLiveVoiceEnabled } from './env';
 import { SERVICE_ROLE_TOKEN, SupabaseRestError, supabaseRest } from './db';
 import { entitlementIsUsable } from './entitlement';
 import { coachDynamicClipCount, coachMediaUsageCount, utcDayStart, utcMonthStart } from './paidCalls';
@@ -591,6 +591,8 @@ export interface CoachAccessSummary {
   voiceAutoplay: boolean;
   /** The production switches the app's copy follows: live calls and video recaps are only sold while on. */
   liveCalls: boolean;
+  /** Live video calls (Tavus) have their own switch: the app shows the video button only while true. */
+  liveVideo: boolean;
   videoRecaps: boolean;
   coachAddon: {
     status: CoachAddonRow['status'];
@@ -680,6 +682,7 @@ export async function fetchCoachAccessSummary(
     activePersonaId,
     voiceAutoplay,
     liveCalls: coachLiveVoiceEnabled(env),
+    liveVideo: coachLiveVideoEnabled(env),
     videoRecaps: coachDynamicClipsEnabled(env),
     coachAddon: addon && addon.provider
       ? {

@@ -4,37 +4,35 @@
 // Unmounting the view leaves the room; the call screen also asks the server to end the session.
 import { useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { useTheme } from '../../theme';
 import { WebView } from 'react-native-webview';
-import { isTavusRoomHost } from '../../media/avatarSession';
+import { isTavusRoomHost, TAVUS_ROOM_ORIGIN } from '../../media/avatarSession';
 
 export interface CoachVideoViewProps {
   url: string;
   onFailed: () => void;
 }
 
-function hostOf(url: string): string | undefined {
-  try {
-    return new URL(url).hostname;
-  } catch {
-    return undefined;
-  }
-}
-
 /** Only the Tavus room host loads in the call view; anything else is refused (never opened). */
 export function allowVideoNavigation(url: string): boolean {
   if (url === 'about:blank') return true;
-  const host = hostOf(url);
-  return Boolean(url.startsWith('https://') && host && isTavusRoomHost(host));
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'https:' && isTavusRoomHost(parsed.hostname);
+  } catch {
+    return false;
+  }
 }
 
 export function CoachVideoView({ url, onFailed }: CoachVideoViewProps) {
   const [loading, setLoading] = useState(true);
+  const { colors } = useTheme();
   return (
-    <View style={styles.fill}>
+    <View style={[styles.fill, { backgroundColor: colors.callSurface }]}>
       <WebView
         source={{ uri: url }}
-        style={styles.fill}
-        originWhitelist={['https://tavus.daily.co']}
+        style={[styles.fill, { backgroundColor: colors.callSurface }]}
+        originWhitelist={[TAVUS_ROOM_ORIGIN]}
         onShouldStartLoadWithRequest={(req) => allowVideoNavigation(req.url)}
         // iOS 15+: the room's own host gets the camera and mic without a second web prompt
         // (the app-level prompt with the usage string still shows once); any other host is asked.
@@ -60,7 +58,7 @@ export function CoachVideoView({ url, onFailed }: CoachVideoViewProps) {
       />
       {loading ? (
         <View style={styles.loading} pointerEvents="none">
-          <ActivityIndicator color="#F6F4F0" />
+          <ActivityIndicator color={colors.onCall} accessibilityLabel="Connecting the video call" />
         </View>
       ) : null}
     </View>
@@ -68,6 +66,6 @@ export function CoachVideoView({ url, onFailed }: CoachVideoViewProps) {
 }
 
 const styles = StyleSheet.create({
-  fill: { flex: 1, backgroundColor: '#1E1C19' },
-  loading: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center' },
+  fill: { flex: 1 },
+  loading: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
 });

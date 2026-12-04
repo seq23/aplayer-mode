@@ -1,8 +1,10 @@
 // The Tavus video call on the web app: the Daily room in an iframe that may use the camera and
-// microphone only for itself (allow= names no other origin). Removing the iframe leaves the room.
-import { createElement } from 'react';
+// microphone only for itself (allow= with no origin list means the iframe's own origin only).
+// Removing the iframe leaves the room.
+import { createElement, useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { videoRoomUrl } from '../../media/avatarSession';
+import { useTheme } from '../../theme';
 
 export interface CoachVideoViewProps {
   url: string;
@@ -14,21 +16,23 @@ export function allowVideoNavigation(url: string): boolean {
 }
 
 export function CoachVideoView({ url, onFailed }: CoachVideoViewProps) {
-  if (!allowVideoNavigation(url)) {
-    onFailed();
-    return null;
-  }
+  const { colors } = useTheme();
+  const allowed = allowVideoNavigation(url);
+  useEffect(() => {
+    if (!allowed) onFailed();
+  }, [allowed, onFailed]);
+  if (!allowed) return null;
   return (
-    <View style={styles.fill}>
+    <View style={[styles.fill, { backgroundColor: colors.callSurface }]}>
       {createElement('iframe', {
         src: url,
         title: 'Live video call with your AI coach',
         allow: 'camera; microphone; autoplay; fullscreen',
         referrerPolicy: 'no-referrer',
-        style: { border: 0, width: '100%', height: '100%', background: '#1E1C19' },
+        style: { border: 0, width: '100%', height: '100%', background: colors.callSurface },
       })}
     </View>
   );
 }
 
-const styles = StyleSheet.create({ fill: { flex: 1, backgroundColor: '#1E1C19' } });
+const styles = StyleSheet.create({ fill: { flex: 1 } });

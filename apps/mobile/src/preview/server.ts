@@ -20,11 +20,12 @@ import {
   type DailyAgenda, type GoalPlan, type IntakeInstallPayload, type PlanEntry,
 } from '@apm/planning';
 import {
-  CINDY_PERSONA_ID, COACH_AI_DISCLOSURE_LINE, COACH_BUNDLE_PRICE, COACH_MEDIA_LIMITS, COACH_PERSONAS, COACH_REVENUECAT_CONFIG,
+  CINDY_PERSONA_ID, COACH_AI_DISCLOSURE_LINE, COACH_BUNDLE_PRICE, COACH_LIVE_NOTICE_VERSION, COACH_MEDIA_LIMITS, COACH_PERSONAS, COACH_REVENUECAT_CONFIG,
   PLAN_PRICES, REVENUECAT_CONFIG, VIRTUAL_COACH_ADDON_PRICE, autonomyLabels, capabilitiesForPlan, forbiddenStandingActions, formatUsdCents,
   isCoachPersonaId, maxAutonomyForPlan, productPlanPolicies, standingActionClasses, type CoachPersonaId, type PaidPlan, type ProductPlan,
 } from '@apm/policy';
 import { applyModeToPlan, modeView, transitionMode, type ModeRequest, type ModeState } from '../../../../services/api/src/coach/modes';
+import { PREVIEW_CALL_TOKEN } from './flag';
 import { decideTurn, type CoachSessionState } from '../../../../services/api/src/coach/machine';
 import type { ApiIntakeDraft, ConsentState, NotificationPreferences, TodayState } from '../api/apmApi';
 import { ApiError } from '../api/errors';
@@ -44,6 +45,8 @@ interface State {
   coach?: { id: string; session: CoachSessionState; messages: string[] };
   coachPersonaId?: CoachPersonaId;
   coachVoiceAutoplay?: boolean;
+  /** The one-tap live-call notice version accepted in this browser (the server stores it in the app). */
+  liveNoticeVersion?: string;
   prefs: NotificationPreferences;
   household: boolean;
   autopilotPaused: boolean;
@@ -349,6 +352,10 @@ function planResponse() {
       voiceNotesRemainingToday: coachTier === 'none' ? 0 : COACH_MEDIA_LIMITS.voiceNotesPerDay[coachTier],
       activePersonaId: coachTier === 'none' ? null : (coachTier === 'cindy_only' ? CINDY_PERSONA_ID : (s.coachPersonaId ?? CINDY_PERSONA_ID)),
       voiceAutoplay: s.coachVoiceAutoplay ?? true,
+      // The preview shows live voice calls as a silent sample call (no vendor, no audio) so the
+      // notice and the call screen can be walked; video needs a real room, so it stays off here.
+      liveCalls: coachTier !== 'none',
+      liveVideo: false,
       coachAddon: null,
     },
     coachPlans: [
@@ -605,7 +612,26 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
     if (typeof body.voiceAutoplay === 'boolean') s.coachVoiceAutoplay = body.voiceAutoplay;
     return { personaId, voiceAutoplay: s.coachVoiceAutoplay ?? true, updatedAt: stamp(), aiDisclosureLine: COACH_AI_DISCLOSURE_LINE };
   }
-  if (is('POST', 'apm/coach/clips') || is('POST', 'apm/coach/live/start')) throw new ApiError(503, OFF);
+  if (is('POST', 'apm/coach/clips')) throw new ApiError(503, OFF);
+  if (is('GET', 'apm/coach/live/notice')) return { noticeVersion: COACH_LIVE_NOTICE_VERSION, accepted: s.liveNoticeVersion === COACH_LIVE_NOTICE_VERSION };
+  if (is('POST', 'apm/coach/live/notice')) {
+    if (body.noticeVersion !== COACH_LIVE_NOTICE_VERSION) throw new ApiError(409, { error: 'live_notice_version_mismatch', message: 'The notice changed. Read it again.' });
+    s.liveNoticeVersion = COACH_LIVE_NOTICE_VERSION;
+    return { noticeVersion: COACH_LIVE_NOTICE_VERSION, accepted: true, acceptedAt: stamp() };
+  }
+  if (is('POST', 'apm/coach/live/start')) {
+    const plan = planResponse();
+    if (body.mode !== 'voice' || plan.coachAccess.tier === 'none') throw new ApiError(503, OFF);
+    if (s.liveNoticeVersion !== COACH_LIVE_NOTICE_VERSION) throw new ApiError(403, { error: 'live_notice_required', message: 'Read the short notice about live calls first.' });
+    const personaId = isCoachPersonaId(body.personaId) ? body.personaId : CINDY_PERSONA_ID;
+    return {
+      callId: id(), mode: 'voice', provider: 'preview', personaId,
+      join: { kind: 'elevenlabs_webrtc', conversationToken: PREVIEW_CALL_TOKEN, dynamicVariables: {} },
+      maxDurationSeconds: COACH_MEDIA_LIMITS.liveVoiceMaxCallSeconds[plan.coachAccess.tier],
+      balanceAfterReserveSeconds: plan.coachAccess.liveVoiceSecondsRemaining,
+      aiDisclosureLine: COACH_AI_DISCLOSURE_LINE, replayed: false,
+    };
+  }
   if (is('POST', 'apm/coach/live/*/end')) return { callId: seg[3], settled: true, replayed: false, chargedSeconds: 0, refundedSeconds: 0, remainingSeconds: 0 };
   if (is('POST', 'apm/coach')) return coachTurn(body as never);
   if (is('POST', 'apm/coach/report')) return { reportId: id() };

@@ -190,9 +190,11 @@ export async function finishLiveCall(env: ApiEnv, call: StoredLiveCall, source: 
   // "No such session" never proves a call was free once its join credential was handed out:
   // ElevenLabs' zero-retention agents return 404 for calls that really ran (their length comes
   // only in the signed post-call webhook). So a 404 waits for that webhook while the credential
-  // can still be used, and after that it is booked at the vendor's worst case on the cap. The
-  // person is not charged for a call nobody can prove happened.
-  const joinExpired = ageMs > (provider.joinValidSeconds + LIVE_CALL_JOIN_EXPIRY_MARGIN_SECONDS) * 1000;
+  // can still be used, plus the longest call the vendor allows (a call joined in the last second
+  // of the window can run that long before its webhook arrives and charges the person), plus a
+  // margin. Only after that is it booked at the vendor's worst case on the cap. The person is
+  // not charged for a call nobody can prove happened.
+  const joinExpired = ageMs > (provider.joinValidSeconds + LIVE_CALL_VENDOR_MAX_SECONDS + LIVE_CALL_JOIN_EXPIRY_MARGIN_SECONDS) * 1000;
   if (usage.state === 'never_started' && joinExpired) {
     const worst = worstCaseBooking(call, provider);
     const settled = await settleCall(env, call.callId, 0, worst.billedSeconds, worst.costMicroUsd, `${source}:vendor_not_found`);

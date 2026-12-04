@@ -16,6 +16,8 @@ export interface LiveVoiceHandlers {
   onOpen?: () => void;
   onCoachTranscript?: (text: string) => void;
   onUserTranscript?: (text: string) => void;
+  /** The coach started (true) or stopped (false) talking: drives the speaking ring on the call screen. */
+  onCoachSpeaking?: (speaking: boolean) => void;
   onError?: () => void;
   onClose?: () => void;
 }
@@ -71,6 +73,9 @@ export async function connectLiveVoice(
       if (!text || closed) return;
       if (msg.source === 'ai') handlers.onCoachTranscript?.(text);
       else if (msg.source === 'user') handlers.onUserTranscript?.(text);
+    },
+    onModeChange: (prop: { mode?: string }) => {
+      if (!closed) handlers.onCoachSpeaking?.(prop?.mode === 'speaking');
     },
     onError: () => {
       if (!closed) handlers.onError?.();

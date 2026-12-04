@@ -198,6 +198,8 @@ export interface CoachAccessView {
   voiceAutoplay: boolean;
   /** Server switches: live calls / video recaps are shown and sold only while true (missing = off). */
   liveCalls?: boolean;
+  /** Live VIDEO calls (Tavus): their own switch, off unless the server says true. */
+  liveVideo?: boolean;
   videoRecaps?: boolean;
   coachAddon: {
     status: 'active' | 'trialing' | 'past_due' | 'cancelled' | 'expired';

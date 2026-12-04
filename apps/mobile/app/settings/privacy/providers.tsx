@@ -72,7 +72,7 @@ export default function ProvidersScreen() {
         {/* Named for everyone, whatever their plan: the welcome screen and the account panel send people here. */}
         <Card>
           <CardTitle>ElevenLabs and Tavus</CardTitle>
-          <Body muted>ElevenLabs makes coach voice notes and carries live voice calls. Tavus carries live video calls. On a call they receive the coaching context for that call (your north star, hard boundaries, current focus and active tracks), what you say, and on video your camera picture. Voice notes send the coach's reply text. They may keep call data, such as recordings and transcripts, under their own policies.</Body>
+          <Body muted>ElevenLabs makes coach voice notes and carries live voice calls. Tavus carries live video calls. On a call they receive your north star goal and your current focus (nothing else from your account), what you say, and on video your camera picture. Voice notes send the coach's reply text. They may keep call data, such as recordings and transcripts, under their own policies.</Body>
         </Card>
         {mediaProviders.length ? mediaProviders.map((provider) => (
           <Card key={provider.provider_id}>

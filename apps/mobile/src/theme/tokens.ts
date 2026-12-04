@@ -49,6 +49,16 @@ export interface Palette {
   successSoft: string;
   /** Drop shadow color for raised elements (toast, sticky footer). */
   shadow: string;
+  /** The full-screen live call (ink in both schemes, like any phone call screen). */
+  callSurface: string;
+  onCall: string;
+  onCallMuted: string;
+  /** Round call controls (mute, speaker) and their outline. */
+  callControl: string;
+  callLine: string;
+  /** The hang-up button. */
+  callEnd: string;
+  onCallEnd: string;
 }
 
 /** A · Quiet luxury, light. Values from the direction board; Graphite deepened 6E685F → 655F57 (4.39 → 5.03 on Stone). */
@@ -76,6 +86,13 @@ const light: Palette = {
   success: '#3E4B3C',
   successSoft: '#E3E6DC',
   shadow: '#1E1C19',
+  callSurface: '#1E1C19',
+  onCall: '#F6F4F0',
+  onCallMuted: '#B9B1A4',
+  callControl: '#3A3631',
+  callLine: '#7A7266',
+  callEnd: '#B64A38',
+  onCallEnd: '#F6F4F0',
 };
 
 /**
@@ -107,6 +124,13 @@ const dark: Palette = {
   success: '#A3B49A',
   successSoft: '#2C3329',
   shadow: '#000000',
+  callSurface: '#12110F',
+  onCall: '#EDE7DC',
+  onCallMuted: '#A9A193',
+  callControl: '#2E2A25',
+  callLine: '#7A7266',
+  callEnd: '#E8A090',
+  onCallEnd: '#1B1916',
 };
 
 export const palettes: Readonly<Record<SchemeName, Palette>> = { light, dark };

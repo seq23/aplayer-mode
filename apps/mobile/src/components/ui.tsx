@@ -28,7 +28,7 @@ import { elevation, radius, spacing, tap, useTheme, useThemedStyles, type Palett
  */
 
 export type IconName = React.ComponentProps<typeof Feather>['name'];
-type Tone = keyof Pick<Palette, 'ink' | 'inkMuted' | 'accent' | 'warning' | 'danger' | 'success' | 'onPrimary' | 'onAccent' | 'chipOn' | 'onChipOn' | 'onDanger' | 'brass'>;
+type Tone = keyof Pick<Palette, 'ink' | 'inkMuted' | 'accent' | 'warning' | 'danger' | 'success' | 'onPrimary' | 'onAccent' | 'chipOn' | 'onChipOn' | 'onDanger' | 'brass' | 'onCall' | 'onCallMuted' | 'onCallEnd' | 'callSurface'>;
 
 // ---------------------------------------------------------------- icons and text
 
@@ -348,6 +348,46 @@ const chipStyles = ({ colors }: Theme) => ({
 });
 
 /** A row of single-choice chips (one question at a time, no free-form form walls). */
+/**
+ * A round live-call control (mute, hang up) on the call screen: a 64 pt circle with its icon
+ * and its name under it, like the phone's own call screen. `active` = switched on (muted).
+ */
+export function CallControl({ label, icon, onPress, kind = 'neutral', active = false, accessibilityHint }: {
+  label: string;
+  icon: IconName;
+  onPress: () => void;
+  kind?: 'neutral' | 'end';
+  active?: boolean;
+  accessibilityHint?: string;
+}) {
+  const s = useThemedStyles(callControlStyles);
+  const iconTone: Tone = kind === 'end' ? 'onCallEnd' : active ? 'callSurface' : 'onCall';
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityHint={accessibilityHint}
+      aria-selected={kind === 'neutral' ? active : undefined}
+      onPress={onPress}
+      hitSlop={spacing.xs}
+      style={({ pressed }) => [s.wrap, pressed && s.pressed]}
+    >
+      <View style={[s.circle, kind === 'end' ? s.end : active ? s.active : s.neutral]}>
+        <Icon name={icon} size={26} tone={iconTone} />
+      </View>
+      <Txt variant="small" tone="onCall" align="center">{label}</Txt>
+    </Pressable>
+  );
+}
+const callControlStyles = ({ colors }: Theme) => ({
+  wrap: { alignItems: 'center' as const, gap: spacing.xs, minWidth: 88 },
+  circle: { width: 64, height: 64, borderRadius: radius.pill, alignItems: 'center' as const, justifyContent: 'center' as const, borderWidth: 1 },
+  neutral: { backgroundColor: colors.callControl, borderColor: colors.callLine },
+  active: { backgroundColor: colors.onCall, borderColor: colors.onCall },
+  end: { backgroundColor: colors.callEnd, borderColor: colors.callEnd },
+  pressed: { opacity: 0.8 },
+});
+
 export function ChoiceRow<T extends string | number>({ options, value, onChange }: {
   options: Array<{ id: T; label: string }>;
   value?: T;
