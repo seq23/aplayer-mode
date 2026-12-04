@@ -211,14 +211,24 @@ export const COACH_MEDIA_LIMITS = {
   /**
    * Account-wide spend cap per live-call vendor, in micro-USD over a rolling
    * `liveCallCapWindowDays` window (never a calendar month, so no time zone or vendor billing
-   * date can reset it early). Each default sits below the funded wallet: Tavus Free plan is
-   * about 20 live minutes ($6.00 here is about 17 minutes at the Builder overage rate), and the
-   * ElevenLabs pay-as-you-go balance (23,736 credits on 4 Dec 2026). Override per deploy with
-   * COACH_PROVIDER_CAPS_MICROUSD (JSON) when a wallet is topped up.
+   * date can reset it early). Each default sits at or below the funded wallet: Tavus Starter
+   * ($22/month, 60 conversation minutes, no overage; her yes 4 Dec 2026) is booked at $22 per 60
+   * minutes, so $22.00 here is exactly the plan's 60 minutes; the ElevenLabs pay-as-you-go balance
+   * (23,736 credits on 4 Dec 2026). Override per deploy with COACH_PROVIDER_CAPS_MICROUSD (JSON)
+   * when a plan changes.
    */
   liveCallProviderCapMicroUsdDefault: {
-    tavus: 6_000_000,
+    tavus: 22_000_000,
     elevenlabs: 4_000_000,
+  },
+  /**
+   * Account-wide open live calls per vendor (0114, under the vendor lock). Tavus Starter runs ONE
+   * conversation at a time; a second video start falls back to voice before any vendor call.
+   * ElevenLabs has no limit of ours here (its own refusal maps to "full", text keeps working).
+   */
+  liveCallMaxOpen: {
+    tavus: 1,
+    elevenlabs: 50,
   },
   liveCallCapWindowDays: 31,
   /** Default global daily media circuit breaker in micro-USD ($250.00/UTC day). */

@@ -73,6 +73,36 @@ export interface CallView {
   error?: string;
 }
 
+/** What a start ended in, for the card: a refused video the server says voice can replace. */
+export interface StartOutcome {
+  fallback?: 'voice';
+  code?: string;
+}
+
+/** The plain line shown when a video tap became a voice call. Never an error: the call is on. */
+export function videoFallbackLine(code: string | undefined, coachName: string): string {
+  const why = code === 'live_video_capacity' ? 'Video calls are full right now' : 'Video is not available right now';
+  return `${why}, so ${coachName} is on a voice call with you instead. No minutes were used on video.`;
+}
+
+/**
+ * The "Video call" tap: video first; when the server refuses video and offers voice (Tavus out of
+ * its plan minutes, its one stream taken by another member, or Tavus down), the voice call starts
+ * at once with a plain line. Any other refusal (notice, permissions, the member's own minutes) is
+ * left on the video card as it is.
+ */
+export async function startVideoOrVoice(
+  video: Pick<CoachCallController, 'start'>,
+  voice: Pick<CoachCallController, 'start'>,
+  onFallback: (code: string | undefined) => void,
+): Promise<'video' | 'voice'> {
+  const out = await video.start();
+  if (out.fallback !== 'voice') return 'video';
+  onFallback(out.code);
+  await voice.start();
+  return 'voice';
+}
+
 export type HangUpReason = 'button' | 'limit' | 'background' | 'closed' | 'vendor_closed' | 'vendor_error' | 'safety';
 
 export interface CoachCallDeps {
@@ -149,8 +179,16 @@ export class CoachCallController {
     for (const l of this.listeners) l(this.view);
   }
 
-  /** The tap on "Start call". */
-  async start(): Promise<void> {
+  /**
+   * The tap on "Start call". Resolves to `{ fallback: 'voice' }` when the server refused a VIDEO
+   * start and said a voice call can replace it (no vendor session, no minutes used); the card
+   * then starts voice with a plain line (startVideoOrVoice).
+   */
+  async start(): Promise<StartOutcome> {
+    return (await this.run()) ?? {};
+  }
+
+  private async run(): Promise<StartOutcome | void> {
     if (!['idle', 'ended', 'permission_denied'].includes(this.view.phase)) return;
     this.settled = false;
     this.cancelled = false;
@@ -168,6 +206,10 @@ export class CoachCallController {
       started = await this.deps.start({ mode: this.input.mode, personaId: this.input.personaId }, this.input.accessToken);
     } catch (cause) {
       if (cause instanceof ApiError && cause.code === 'live_notice_required') return this.set({ phase: 'notice' });
+      if (this.input.mode === 'video' && cause instanceof ApiError && cause.fallback === 'voice') {
+        this.set({ phase: 'idle', error: undefined });
+        return { fallback: 'voice', code: cause.code };
+      }
       return this.set({ phase: 'idle', error: plainError(cause, 'Could not start the call right now. Text coaching still works.') });
     }
     this.set({ callId: started.callId, maxSeconds: started.maxDurationSeconds, disclosure: started.aiDisclosureLine });

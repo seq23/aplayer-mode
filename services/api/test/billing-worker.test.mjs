@@ -152,9 +152,14 @@ test('the offering comes from the server for the SESSION user; no route takes a 
     assert.equal(rpc.apikey, 'sb_secret_test');
     assert.ok(body.products.some((p) => p.offer === 'founding'));
     // Live calls and video recaps are sold only while their production switch is on (default off).
-    assert.deepEqual(body.coachLive, { liveCalls: false, videoRecaps: false });
+    assert.deepEqual(body.coachLive, { liveCalls: false, liveVideo: false, videoRecaps: false });
     const on = await (await entry.fetch(new Request('https://api.example.com/v1/billing/offering', { headers: { authorization: 'Bearer user-jwt' } }), { ...env, COACH_LIVE_VOICE_ENABLED: 'true', COACH_DYNAMIC_CLIPS_ENABLED: 'true' })).json();
-    assert.deepEqual(on.coachLive, { liveCalls: true, videoRecaps: true });
+    assert.deepEqual(on.coachLive, { liveCalls: true, liveVideo: false, videoRecaps: true });
+    // Video is sold only with its switch AND live voice (its fallback) on.
+    const video = await (await entry.fetch(new Request('https://api.example.com/v1/billing/offering', { headers: { authorization: 'Bearer user-jwt' } }), { ...env, COACH_LIVE_VOICE_ENABLED: 'true', COACH_LIVE_VIDEO_ENABLED: 'true' })).json();
+    assert.equal(video.coachLive.liveVideo, true);
+    const videoNoVoice = await (await entry.fetch(new Request('https://api.example.com/v1/billing/offering', { headers: { authorization: 'Bearer user-jwt' } }), { ...env, COACH_LIVE_VIDEO_ENABLED: 'true' })).json();
+    assert.equal(videoNoVoice.coachLive.liveVideo, false);
     for (const path of ['/v1/billing/purchase', '/v1/billing/receipt', '/v1/billing/entitlement', '/v1/billing/restore']) {
       const r = await entry.fetch(new Request(`https://api.example.com${path}`, { method: 'POST', headers: { authorization: 'Bearer user-jwt', 'content-type': 'application/json' }, body: JSON.stringify({ plan: 'autopilot' }) }), env);
       assert.equal(r.status, 404, `${path} does not exist`);

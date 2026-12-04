@@ -289,6 +289,12 @@ test('the coach paywall sells live minutes and video recaps only while their ser
   }
   const liveOnly = sell.virtualCoachCopy({ liveCalls: true, videoRecaps: false });
   assert.doesNotMatch(text(liveOnly), /video recap/i);
+  // Live video is sold only while the server says it is on, and never without live calls (its fallback).
+  assert.doesNotMatch(text(liveOnly), /video call/i);
+  assert.doesNotMatch(text(sell.virtualCoachCopy({ liveCalls: false, liveVideo: true, videoRecaps: false })), /video call/i);
+  const video = sell.virtualCoachCopy({ liveCalls: true, liveVideo: true, videoRecaps: false });
+  assert.match(video.bundleSummary, /60 live voice minutes a month, with video calls when available\./);
+  assert.match(video.cindyIncludedLine, /15 live voice minutes a month, with video calls when available\./);
   // The bundle card's note is the same switched copy, never a fixed list.
   const offers = catalog.coachOffers('monthly', { shown: {}, standard: { [catalog.coachPackageIdFor ? catalog.coachPackageIdFor('coach_bundle', 'monthly') : 'x']: { priceString: '$149.99' } } }, sell.virtualCoachCopy().bundleSummary);
   assert.equal(Array.isArray(offers), true);

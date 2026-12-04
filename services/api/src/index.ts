@@ -12,7 +12,7 @@ import { claimIntakeInstall, deleteAuthUser, finishIntakeInstall, getIntakeDraft
 import { synthesizeIntake } from './intakeSynthesis';
 import { AGE_GATE_OPEN_ROUTES, AGE_REQUIRED_BODY, AgeConfirmationRequired, ageConfirmed, carryConsents, CONSUMER_HEALTH_POLICY_VERSION, getConsentState, HEALTH_REQUIRED_BODY, healthConsentActive, recordConsent, withoutHealthData } from './consent';
 import type { ApiEnv } from './env';
-import { coachDynamicClipsEnabled, coachLiveVoiceEnabled } from './env';
+import { coachDynamicClipsEnabled, coachLiveVideoEnabled, coachLiveVoiceEnabled } from './env';
 import { restErrorMessage, serviceRpc, SERVICE_ROLE_TOKEN, SupabaseRestError, supabaseRest } from './db';
 import { claimPrecheckout, attachPrecheckout, billingOfferingFor, fetchCoachAccessSummary, foundingPlaces, foundingPlacesFrom, handleRevenueCatWebhook, reconcileBillingFor, webCustomerPortalFor, type CoachAccessSummary } from './billing';
 import {
@@ -762,7 +762,7 @@ app.get('/v1/billing/offering', async (c) => {
     offeringId: offering.offering === 'founding' ? REVENUECAT_CONFIG.foundingOffering : REVENUECAT_CONFIG.defaultOffering,
     coachOfferingId: COACH_REVENUECAT_CONFIG.coachOffering,
     // The paywall sells live calls and video recaps only while their production switch is on.
-    coachLive: { liveCalls: coachLiveVoiceEnabled(c.env), videoRecaps: coachDynamicClipsEnabled(c.env) },
+    coachLive: { liveCalls: coachLiveVoiceEnabled(c.env), liveVideo: coachLiveVideoEnabled(c.env), videoRecaps: coachDynamicClipsEnabled(c.env) },
     appUserId: user.id,
     products: BILLING_PRODUCTS.filter((item) => offering.offering === 'founding' || item.offer === 'standard').map(({ productId, store, plan, period, offer }) => ({ productId, store, plan, period, offer })),
     coachProducts: COACH_BILLING_PRODUCTS.map(({ productId, store, plan, period, offer, entitlementScope }) => ({ productId, store, plan, period, offer, entitlementScope })),

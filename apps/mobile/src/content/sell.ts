@@ -321,15 +321,25 @@ export const PLAN_SCREEN = {
 /** The server's production switches for the coach's paid extras (GET /v1/billing/offering `coachLive`, coachAccess). */
 export interface CoachLiveSwitches {
   liveCalls: boolean;
+  /** Live video with Cindy (Tavus). Missing (an older server) is off. On only while liveCalls is on. */
+  liveVideo?: boolean;
   videoRecaps: boolean;
 }
 /** Unknown (not loaded, old server) is OFF: the paywall never sells what may not work. */
 export const COACH_LIVE_OFF: CoachLiveSwitches = { liveCalls: false, videoRecaps: false };
 
+/**
+ * Video is shared account-wide and falls back to voice when full, so it is sold "when available".
+ * Used only inside a live-calls line (the server sends liveVideo on only while live voice is on).
+ */
+function videoLine(sw: CoachLiveSwitches): string {
+  return sw.liveVideo === true ? ', with video calls when available' : '';
+}
+
 function coachExtras(sw: CoachLiveSwitches, liveMinutes: number): string {
   const parts = ['text coaching', 'daily voice notes'];
   if (sw.videoRecaps) parts.push('weekly debrief video recaps');
-  if (sw.liveCalls) parts.push(`${liveMinutes} live voice minutes a month`);
+  if (sw.liveCalls) parts.push(`${liveMinutes} live voice minutes a month${videoLine(sw)}`);
   return parts.length === 2 ? parts.join(' and ') : `${parts.slice(0, -1).join(', ')}, and ${parts.at(-1)}`;
 }
 
@@ -347,7 +357,7 @@ export function virtualCoachCopy(sw: CoachLiveSwitches = COACH_LIVE_OFF) {
     bundleUpgradeWarning: 'Already subscribed to Virtual AI Coach separately? After upgrading to this bundle, cancel the separate Virtual AI Coach add-on in your store subscription settings so you are not billed twice.',
     standaloneSummary: `Your AI coach, Cindy Mercer, with ${full}. Works on its own without an Executive OS plan, or stacked with Executive Roundtable or Executive Suite.`,
     cindyIncludedLine: sw.liveCalls
-      ? `Autopilot includes Cindy Mercer (AI persona) with ${COACH_MEDIA_LIMITS.liveVoiceMinutesPerMonth.cindy_only} live voice minutes a month. Upgrade to the bundle for ${COACH_MEDIA_LIMITS.liveVoiceMinutesPerMonth.full_coach} minutes a month.`
+      ? `Autopilot includes Cindy Mercer (AI persona) with ${COACH_MEDIA_LIMITS.liveVoiceMinutesPerMonth.cindy_only} live voice minutes a month${videoLine(sw)}. Upgrade to the bundle for ${COACH_MEDIA_LIMITS.liveVoiceMinutesPerMonth.full_coach} minutes a month.`
       : `Autopilot includes Cindy Mercer (AI persona) for text coaching and ${COACH_MEDIA_LIMITS.voiceNotesPerDay.cindy_only} voice notes a day. Upgrade to the bundle for ${COACH_MEDIA_LIMITS.voiceNotesPerDay.full_coach} a day.`,
     bundleLink: sw.liveCalls
       ? `Want ${COACH_MEDIA_LIMITS.liveVoiceMinutesPerMonth.full_coach} live voice min/mo with Cindy? See the Autopilot + Virtual AI Coach bundle`

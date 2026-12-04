@@ -10,7 +10,7 @@ import { COACH_AI_DISCLOSURE_LINE, COACH_LIVE_NOTICE, type CoachAccessTier } fro
 import type { CoachPersonaRosterItem } from '../../api/apmApi';
 import { openExternal } from '../../links/external';
 import { PREVIEW, PREVIEW_COPY } from '../../preview/flag';
-import type { CallView, CoachCallMode } from '../../media/avatarSession';
+import { startVideoOrVoice, videoFallbackLine, type CallView, type CoachCallMode } from '../../media/avatarSession';
 import { callRuntimePlatform, openAppSettings } from '../../media/callRuntime';
 import { formatCallClock, formatRemainingMinutes } from '../../media/liveVoiceClient';
 import { useCoachCall } from '../../media/useCoachCall';
@@ -52,6 +52,8 @@ export function LiveCallSession({ tier, persona, accessToken, liveSecondsRemaini
   const voice = useCoachCall({ mode: 'voice', personaId: persona.id, accessToken, onBalance: onBalanceChange });
   const video = useCoachCall({ mode: 'video', personaId: persona.id, accessToken, onBalance: onBalanceChange });
   const [mode, setMode] = useState<CoachCallMode>('voice');
+  /** Set when a video tap became a voice call (Tavus full, out of minutes or down). */
+  const [fallbackCode, setFallbackCode] = useState<string | null>(null);
   const call = mode === 'video' && videoOn ? video : voice;
   const { view, controller } = call;
   const onCall = view.phase === 'connecting' || view.phase === 'live';
@@ -61,8 +63,15 @@ export function LiveCallSession({ tier, persona, accessToken, liveSecondsRemaini
   const startCall = (next: CoachCallMode) => {
     if (voice.controller.isOpen() || video.controller.isOpen()) return;
     setMode(next);
-    void (next === 'video' ? video : voice).controller.start();
+    setFallbackCode(null);
+    if (next === 'voice') return void voice.controller.start();
+    void startVideoOrVoice(video.controller, voice.controller, (code) => {
+      setFallbackCode(code ?? '');
+      setMode('voice');
+    });
   };
+  // The line shows only while the voice call it describes is really starting or on.
+  const fallbackLine = fallbackCode !== null && mode === 'voice' && onCall ? videoFallbackLine(fallbackCode || undefined, persona.displayName) : null;
 
   // A call never runs on a dark, locked phone: the screen stays awake while the call is open
   // (iOS sends a locked app to the background, which ends the call).
@@ -177,7 +186,7 @@ export function LiveCallSession({ tier, persona, accessToken, liveSecondsRemaini
       {view.error ? <ErrorState message={view.error} /> : null}
       {onClose && !onCall && view.phase !== 'saving_notice' ? <Button label="Close live calls" variant="ghost" onPress={onClose} /> : null}
 
-      <CallScreen persona={persona} view={view} elapsedSeconds={call.elapsedSeconds} visible={onCall}
+      <CallScreen persona={persona} view={view} elapsedSeconds={call.elapsedSeconds} visible={onCall} fallbackLine={fallbackLine}
         onMute={() => controller.setMuted(!view.muted)}
         onEnd={() => void controller.hangUp('button')}
         onUrgentHelp={() => void controller.hangUp('safety')}
@@ -188,8 +197,9 @@ export function LiveCallSession({ tier, persona, accessToken, liveSecondsRemaini
 }
 
 /** The full-screen call: ink in both schemes, portrait, clock, mute, hang up, urgent help. */
-function CallScreen({ persona, view, elapsedSeconds, visible, onMute, onEnd, onUrgentHelp, onVideoFailed }: {
+function CallScreen({ persona, view, elapsedSeconds, visible, fallbackLine, onMute, onEnd, onUrgentHelp, onVideoFailed }: {
   persona: CoachPersonaRosterItem;
+  fallbackLine: string | null;
   view: CallView;
   elapsedSeconds: number;
   visible: boolean;
@@ -232,6 +242,7 @@ function CallScreen({ persona, view, elapsedSeconds, visible, onMute, onEnd, onU
               </SpeakingRing>
               <CardTitle tone="onCall">{persona.displayName}</CardTitle>
               <Body tone="onCallMuted" align="center">{status}</Body>
+              {fallbackLine ? <View accessibilityRole="alert" accessibilityLiveRegion="polite"><Body tone="onCall" align="center">{fallbackLine}</Body></View> : null}
               {live ? <Small tone="onCallMuted">{`${formatCallClock(left)} left in this call`}</Small> : null}
             </View>
           )}

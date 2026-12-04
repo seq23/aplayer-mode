@@ -54,9 +54,11 @@ const env = (over = {}) => ({
 });
 
 /** In-memory stand-in for the 0112 RPCs (their SQL is proven in coach-live-calls-db.test.mjs) plus the vendors. */
-function backend({ notice = true, entitled = true, tavusCreate = 200, tavusCreateMessage = '', tavusRead = 'ended', elRead = 'done', spentMicroUsd = 0, balance = 3600 } = {}) {
+function backend({ notice = true, entitled = true, tavusCreate = 200, tavusCreateMessage = '', tavusRead = 'ended', elRead = 'done', spentMicroUsd = 0, balance = 3600, otherOpen = [] } = {}) {
   const calls = { notice: [], noticeAccept: [], reserve: [], closing: [], tavusCreate: [], tavusEnd: [], tavusGet: [], elSigned: [], elGet: [], open: [], settle: [], attach: [] };
   const rows = new Map();
+  // Another member's call already open on a vendor (0114's account-wide limit counts it).
+  for (const [i, o] of otherOpen.entries()) rows.set(`other-${i}`, { callId: `other-${i}`, userId: `00000000-0000-4000-8000-0000000000b${i}`, provider: o.provider, mode: o.provider === 'tavus' ? 'video' : 'voice', status: o.status ?? 'active', reserve: 0, clientRequestId: `other-req-${i}` });
   let convSeq = 0;
   const original = globalThis.fetch;
   globalThis.fetch = async (url, init = {}) => {
@@ -119,6 +121,9 @@ function backend({ notice = true, entitled = true, tavusCreate = 200, tavusCreat
       if (existing) return json({ opened: existing.status !== 'settled', replayed: true, callId: existing.callId, status: existing.status, providerSessionId: existing.providerSessionId, reservedSeconds: existing.reservedSeconds, join: existing.join, personaId: existing.personaId, mode: existing.mode, reason: existing.status === 'settled' ? 'call_already_ended' : existing.status === 'opening' ? 'call_starting' : null });
       const open = [...rows.values()].find((r) => r.userId === body.p_user_id && (r.status === 'opening' || r.status === 'active'));
       if (open) return json({ opened: false, replayed: false, reason: 'call_in_progress', openCallId: open.callId });
+      const openOnVendor = [...rows.values()].filter((r) => r.provider === body.p_provider && r.status !== 'settled').length;
+      if (!(body.p_max_open >= 1)) return json({ message: 'coach_invalid_request' }, 400);
+      if (openOnVendor >= body.p_max_open) return json({ opened: false, replayed: false, reason: 'provider_busy', openCalls: openOnVendor });
       const inFlight = [...rows.values()].filter((r) => r.provider === body.p_provider && r.status !== 'settled').reduce((a, r) => a + r.reserve, 0);
       const reserve = Math.max(body.p_max_seconds, body.p_min_billed_seconds) * body.p_microusd_per_second;
       if (spentMicroUsd + inFlight + reserve > body.p_cap_microusd) return json({ opened: false, replayed: false, reason: 'provider_cap' });
@@ -221,7 +226,7 @@ test('hang-up: the app cannot send a length; the server ends the session and set
     const s = m.calls.settle.at(-1);
     assert.equal(s.p_user_seconds, 121, 'charged from the coach joining (18:00:02) to shutdown (18:02:02.4)');
     assert.equal(s.p_billed_seconds, 123, 'vendor charge from creation to shutdown');
-    assert.equal(s.p_cost_microusd, 123 * 5834);
+    assert.equal(s.p_cost_microusd, 123 * provider.TAVUS_MICROUSD_PER_SECOND);
     assert.equal(s.p_source, 'hangup');
     const other = await entry.fetch(new Request(`https://api.aplayermode.com/v1/apm/coach/live/00000000-0000-4000-8000-00000000ffff/end`, { method: 'POST', headers: auth, body: '{}' }), env());
     assert.equal(other.status, 404);
@@ -249,7 +254,7 @@ test('an unreadable or still-running vendor is never settled as ended or free', 
     const s = m.calls.settle.at(-1);
     assert.equal(s.p_user_seconds, 0);
     assert.equal(s.p_billed_seconds, 900);
-    assert.equal(s.p_cost_microusd, 900 * 5834);
+    assert.equal(s.p_cost_microusd, 900 * provider.TAVUS_MICROUSD_PER_SECOND);
     assert.equal(s.p_source, 'cron:vendor_unknown');
   } finally { m.restore(); }
 });
@@ -262,7 +267,7 @@ test('outage, exhausted vendor minutes, account-wide cap and kill switch: plain 
     const body = await res.json();
     assert.equal(body.fallback, 'voice');
     assert.match(body.message, /No minutes were used/);
-    assert.deepEqual(m.calls.settle.map((s) => [s.p_user_seconds, s.p_billed_seconds, s.p_cost_microusd]), [[0, 45, 45 * 5834]], 'every reserved second is released; the cap books the unseen session\'s worst case');
+    assert.deepEqual(m.calls.settle.map((s) => [s.p_user_seconds, s.p_billed_seconds, s.p_cost_microusd]), [[0, 45, 45 * provider.TAVUS_MICROUSD_PER_SECOND]], 'every reserved second is released; the cap books the unseen session\'s worst case');
   } finally { m.restore(); }
 
   m = backend({ tavusCreate: 400, tavusCreateMessage: 'Out of conversational minutes for your plan' });
@@ -293,8 +298,8 @@ test('outage, exhausted vendor minutes, account-wide cap and kill switch: plain 
 });
 
 test('an unreadable cap setting falls back to the policy default, never to no cap', () => {
-  assert.equal(envMod.coachProviderCapMicroUsd({ COACH_PROVIDER_CAPS_MICROUSD: 'not json' }, 'tavus'), 6_000_000);
-  assert.equal(envMod.coachProviderCapMicroUsd({ COACH_PROVIDER_CAPS_MICROUSD: '{"tavus":"lots"}' }, 'tavus'), 6_000_000);
+  assert.equal(envMod.coachProviderCapMicroUsd({ COACH_PROVIDER_CAPS_MICROUSD: 'not json' }, 'tavus'), 22_000_000);
+  assert.equal(envMod.coachProviderCapMicroUsd({ COACH_PROVIDER_CAPS_MICROUSD: '{"tavus":"lots"}' }, 'tavus'), 22_000_000);
   assert.equal(envMod.coachProviderCapMicroUsd({}, 'elevenlabs'), 4_000_000);
   assert.equal(envMod.coachProviderCapMicroUsd({ COACH_PROVIDER_CAPS_MICROUSD: '{"tavus":12000000}' }, 'tavus'), 12_000_000);
 });
@@ -461,7 +466,7 @@ test('a failed or unreadable Tavus start books its 45 s absent-timeout worst cas
       const res = await start({ mode: 'video', clientRequestId: `tap-fail-${tavusCreate}` });
       assert.notEqual(res.status, 200);
       const s = m.calls.settle.at(-1);
-      assert.deepEqual([s.p_user_seconds, s.p_billed_seconds, s.p_cost_microusd], [0, 45, 45 * 5834]);
+      assert.deepEqual([s.p_user_seconds, s.p_billed_seconds, s.p_cost_microusd], [0, 45, 45 * provider.TAVUS_MICROUSD_PER_SECOND]);
     } finally { m.restore(); }
   }
 });
@@ -473,8 +478,52 @@ test('every promised minute fits under the per-user cap even when all of it is v
     const notes = L.voiceNotesPerDay[tier] * L.voiceNoteMaxChars * 15 * 31;
     assert.ok(video + notes <= L.perUserMonthlyMicroUsd[tier], `${tier}: ${video + notes} > ${L.perUserMonthlyMicroUsd[tier]}`);
   }
-  // And each vendor cap stays under its funded wallet (Tavus Free: about 20 minutes).
-  assert.ok(L.liveCallProviderCapMicroUsdDefault.tavus / provider.TAVUS_MICROUSD_PER_SECOND < 20 * 60);
+  // And the Tavus cap never books more than the Starter plan's 60 minutes (no overage exists).
+  assert.ok(L.liveCallProviderCapMicroUsdDefault.tavus / provider.TAVUS_MICROUSD_PER_SECOND <= 60 * 60);
+  assert.ok(L.liveCallProviderCapMicroUsdDefault.tavus / provider.TAVUS_MICROUSD_PER_SECOND > 59 * 60, 'and still sells the minutes she paid for');
+  assert.equal(L.liveCallMaxOpen.tavus, 1, 'Tavus Starter runs one conversation at a time');
+});
+
+test('Tavus Starter runs one stream: a second member tapping video gets voice, and no vendor session is made', async () => {
+  let m = backend({ otherOpen: [{ provider: 'tavus' }] });
+  try {
+    const res = await start({ mode: 'video', clientRequestId: 'tap-busy-0001' });
+    assert.equal(res.status, 429);
+    const body = await res.json();
+    assert.equal(body.error, 'live_video_capacity');
+    assert.equal(body.fallback, 'voice');
+    assert.match(body.message, /no minutes were used/);
+    assert.equal(m.calls.tavusCreate.length, 0, 'no second Tavus conversation is ever created');
+    assert.equal(m.calls.reserve.length, 0, 'nothing reserved from the member');
+    assert.equal(m.calls.open[0].p_max_open, 1);
+  } finally { m.restore(); }
+
+  // A call the vendor has not confirmed ended still holds the stream.
+  m = backend({ otherOpen: [{ provider: 'tavus', status: 'closing' }] });
+  try {
+    assert.equal((await start({ mode: 'video', clientRequestId: 'tap-busy-0002' })).status, 429);
+    assert.equal(m.calls.tavusCreate.length, 0);
+  } finally { m.restore(); }
+
+  // The fallback itself is not blocked: voice starts while the video stream is taken.
+  m = backend({ otherOpen: [{ provider: 'tavus' }] });
+  try {
+    const res = await start({ mode: 'voice', clientRequestId: 'tap-busy-0003' });
+    assert.equal(res.status, 200);
+    assert.equal(m.calls.elSigned.length, 1);
+  } finally { m.restore(); }
+});
+
+test('video is on only while voice is on, so every video refusal has a voice call to fall back to', async () => {
+  assert.equal(envMod.coachLiveVideoEnabled({ COACH_LIVE_VIDEO_ENABLED: 'true', COACH_LIVE_VOICE_ENABLED: 'true' }), true);
+  assert.equal(envMod.coachLiveVideoEnabled({ COACH_LIVE_VIDEO_ENABLED: 'true', COACH_LIVE_VOICE_ENABLED: 'false' }), false);
+  assert.equal(envMod.coachLiveVideoEnabled({ COACH_LIVE_VIDEO_ENABLED: 'true' }), false);
+  const m = backend();
+  try {
+    const res = await start({ mode: 'video', clientRequestId: 'tap-novoice-1' }, env({ COACH_LIVE_VOICE_ENABLED: 'false' }));
+    assert.equal(res.status, 503);
+    assert.equal(m.calls.tavusCreate.length, 0, 'no video without its voice fallback');
+  } finally { m.restore(); }
 });
 
 const notice = (method, body, e = env()) => entry.fetch(new Request('https://api.aplayermode.com/v1/apm/coach/live/notice', { method, headers: auth, ...(body ? { body: JSON.stringify(body) } : {}) }), e);

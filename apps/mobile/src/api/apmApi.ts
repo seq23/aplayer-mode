@@ -268,7 +268,7 @@ export interface BillingOfferingResponse {
   /** Group 2 Virtual AI Coach offering id (`coach_addon`). */
   coachOfferingId?: string;
   /** Live calls and video recaps are sold only while these production switches are on (missing = off). */
-  coachLive?: { liveCalls: boolean; videoRecaps: boolean };
+  coachLive?: { liveCalls: boolean; liveVideo?: boolean; videoRecaps: boolean };
   founding: boolean;
   reservedUntil: string | null;
   appUserId: string;
@@ -455,7 +455,7 @@ async function request<T>(path: string, accessToken: string, options: RequestIni
   }
   if (!response.ok) {
     const requestId = response.headers.get('x-request-id') ?? undefined;
-    const body = await response.json().catch(() => ({})) as { error?: string; message?: string };
+    const body = await response.json().catch(() => ({})) as { error?: string; message?: string; fallback?: unknown };
     throw new ApiError(response.status, body, requestId);
   }
   return response.json() as Promise<T>;

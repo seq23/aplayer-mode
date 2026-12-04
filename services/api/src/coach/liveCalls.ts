@@ -104,7 +104,7 @@ function worstCaseBooking(call: StoredLiveCall, provider: LiveCallProvider): { b
 interface OpenResult {
   opened: boolean;
   replayed: boolean;
-  reason?: 'provider_cap' | 'call_in_progress' | 'minutes_depleted' | 'call_starting' | 'call_already_ended' | null;
+  reason?: 'provider_cap' | 'provider_busy' | 'call_in_progress' | 'minutes_depleted' | 'call_starting' | 'call_already_ended' | null;
   callId?: string;
   status?: string;
   providerSessionId?: string | null;
@@ -217,7 +217,8 @@ async function getCall(env: ApiEnv, callId: string): Promise<StoredLiveCall | nu
 }
 
 async function openCall(env: ApiEnv, args: { callId: string; userId: string; provider: LiveCallProvider; personaId: CoachPersonaId; clientRequestId: string; maxSeconds: number }): Promise<OpenResult> {
-  return serviceRpc<OpenResult>(env, 'apm_service_coach_open_live_call', {
+  // 0114: the account-wide open-call limit (Tavus Starter: one video stream) under the vendor lock.
+  return serviceRpc<OpenResult>(env, 'apm_service_coach_open_live_call_limited', {
     p_call_id: args.callId,
     p_user_id: args.userId,
     p_provider: args.provider.id,
@@ -229,6 +230,7 @@ async function openCall(env: ApiEnv, args: { callId: string; userId: string; pro
     p_min_billed_seconds: args.provider.minBilledSeconds,
     p_cap_microusd: coachProviderCapMicroUsd(env, args.provider.id),
     p_window_days: COACH_MEDIA_LIMITS.liveCallCapWindowDays,
+    p_max_open: COACH_MEDIA_LIMITS.liveCallMaxOpen[args.provider.id],
   });
 }
 
@@ -343,7 +345,9 @@ export async function startLiveCall(input: {
         remainingSeconds: 0,
       };
     }
-    if (opened.reason === 'provider_cap') {
+    // Out of the plan's minutes (provider_cap) or another member on the one video stream
+    // (provider_busy): no vendor session was created, nothing is reserved, voice is offered.
+    if (opened.reason === 'provider_cap' || opened.reason === 'provider_busy') {
       return {
         ok: false,
         status: 429,

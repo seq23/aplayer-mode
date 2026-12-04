@@ -107,6 +107,10 @@
         { "tap": { "role": "button", "name": "End call" }, "then": "Call ended.", "id": "live-ended" },
         { "tap": { "role": "button", "name": "Voice call with Cindy Mercer" }, "then": "/Listening|is speaking/", "id": "live-second-call-no-notice" },
         { "tap": { "role": "button", "name": "End call" }, "then": "Call ended." },
+        { "tap": { "role": "button", "name": "Video call with Cindy Mercer" }, "then": "Video calls are full right now, so Cindy Mercer is on a voice call with you instead", "id": "video-fallback-voice" },
+        { "see": "No minutes were used on video", "id": "video-fallback-no-minutes" },
+        { "see": "Cindy Mercer is a fictional, AI-generated character", "id": "cindy-small-print-fallback-call" },
+        { "tap": { "role": "button", "name": "End call" }, "then": "Call ended." },
         { "sweep": true }
       ]
     }

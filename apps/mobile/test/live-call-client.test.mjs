@@ -269,3 +269,57 @@ test('a join this build cannot handle is ended at once, never left open', async 
   assert.match(c.current.error ?? '', /Update A Player Mode/);
   assert.deepEqual(r.calls.end, [{ callId: 'call-1' }]);
 });
+
+test('video refused with a voice fallback (Tavus full, out of minutes, down): the voice call starts at once, with a plain line', async () => {
+  for (const [status, code] of [[429, 'live_video_capacity'], [503, 'live_video_capacity'], [502, 'live_video_provider_unavailable']]) {
+    const v = rig();
+    const realStart = v.deps.start;
+    v.deps.start = async (input, tok) => {
+      if (input.mode === 'video') { v.calls.start.push(input); throw new ApiError(status, { error: code, message: 'Video calls are full right now.', fallback: 'voice' }); }
+      return realStart(input, tok);
+    };
+    const video = controller(v, 'video');
+    const voice = controller(v, 'voice');
+    const seen = [];
+    const ended = await mod.startVideoOrVoice(video, voice, (c) => seen.push(c));
+    assert.equal(ended, 'voice');
+    assert.deepEqual(seen, [code]);
+    assert.deepEqual(v.calls.start.map((s) => s.mode), ['video', 'voice']);
+    assert.equal(voice.current.phase, 'live', 'the member is on a voice call, not an error');
+    assert.equal(video.current.error, undefined, 'no error is shown for the video attempt');
+    assert.equal(video.current.callId, undefined, 'no video call was opened, so nothing is settled or billed for it');
+    assert.equal(v.calls.end.length, 0);
+    const line = mod.videoFallbackLine(code, 'Cindy Mercer');
+    assert.match(line, /voice call/);
+    assert.match(line, /No minutes were used on video/);
+    assert.doesNotMatch(line, /error|failed|Tavus/i, 'plain words, no vendor name');
+    await voice.hangUp('button');
+  }
+});
+
+test('a video refusal WITHOUT the voice offer (the member\'s own minutes, the notice, a refused camera) never starts voice', async () => {
+  const v = rig();
+  v.deps.start = async (input) => { v.calls.start.push(input); throw new ApiError(403, { error: 'live_voice_minutes_depleted', message: "You've used this month's 60 live minutes." }); };
+  const video = controller(v, 'video'); const voice = controller(v, 'voice');
+  assert.equal(await mod.startVideoOrVoice(video, voice, () => assert.fail('no fallback')), 'video');
+  assert.deepEqual(v.calls.start.map((s) => s.mode), ['video']);
+  assert.match(video.current.error, /60 live minutes/);
+
+  const n = rig({ noticeStored: false, joinKind: 'daily_room' });
+  const nv = controller(n, 'video'); const nvoice = controller(n, 'voice');
+  assert.equal(await mod.startVideoOrVoice(nv, nvoice, () => assert.fail('no fallback')), 'video');
+  assert.equal(nv.current.phase, 'notice');
+
+  const p = rig({ permissions: false });
+  const pv = controller(p, 'video'); const pvoice = controller(p, 'voice');
+  assert.equal(await mod.startVideoOrVoice(pv, pvoice, () => assert.fail('no fallback')), 'video');
+  assert.equal(p.calls.start.length, 0);
+});
+
+test('a voice call is never "fallen back" from: a voice refusal with a stray fallback flag stays an error', async () => {
+  const v = rig();
+  v.deps.start = async () => { throw new ApiError(429, { error: 'live_voice_capacity', message: 'Live calls are full right now.', fallback: 'voice' }); };
+  const voice = controller(v, 'voice');
+  assert.deepEqual(await voice.start(), {});
+  assert.match(voice.current.error, /full/);
+});

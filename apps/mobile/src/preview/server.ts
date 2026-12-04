@@ -361,9 +361,10 @@ function planResponse() {
       activePersonaId: coachTier === 'none' ? null : (coachTier === 'cindy_only' ? CINDY_PERSONA_ID : (s.coachPersonaId ?? CINDY_PERSONA_ID)),
       voiceAutoplay: s.coachVoiceAutoplay ?? true,
       // The preview shows live voice calls as a silent sample call (no vendor, no audio) so the
-      // notice and the call screen can be walked; video needs a real room, so it stays off here.
+      // notice and the call screen can be walked. Video needs a real room, so a video tap here is
+      // the "video calls are full" refusal, which walks the fallback to the sample voice call.
       liveCalls: coachTier !== 'none',
-      liveVideo: false,
+      liveVideo: coachTier !== 'none',
       coachAddon: null,
     },
     coachPlans: [
@@ -629,8 +630,9 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
   }
   if (is('POST', 'apm/coach/live/start')) {
     const plan = planResponse();
-    if (body.mode !== 'voice' || plan.coachAccess.tier === 'none') throw new ApiError(503, OFF);
+    if ((body.mode !== 'voice' && body.mode !== 'video') || plan.coachAccess.tier === 'none') throw new ApiError(503, OFF);
     if (s.liveNoticeVersion !== COACH_LIVE_NOTICE_VERSION) throw new ApiError(403, { error: 'live_notice_required', message: 'Read the short notice about live calls first.' });
+    if (body.mode === 'video') throw new ApiError(429, { error: 'live_video_capacity', message: 'Video calls are full right now. A voice call works now, and no minutes were used.', fallback: 'voice' });
     const personaId = isActiveCoachId(body.personaId) ? body.personaId : CINDY_PERSONA_ID;
     return {
       callId: id(), mode: 'voice', provider: 'preview', personaId,

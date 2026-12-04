@@ -76,8 +76,12 @@ export interface LiveCallProvider {
   usage(env: ApiEnv, providerSessionId: string, fetcher: typeof fetch): Promise<SessionUsage>;
 }
 
-/** Tavus Builder overage, $0.35 a minute, rounded up: 5,834 micro-USD a second. */
-export const TAVUS_MICROUSD_PER_SECOND = 5_834;
+/**
+ * Tavus Starter: $22 a month buys 60 conversation minutes with no overage, so a second is booked
+ * at $22 / 3,600 s, rounded up: 6,112 micro-USD. The account cap (policy
+ * liveCallProviderCapMicroUsdDefault.tavus, $22) is then exactly the plan's 60 minutes.
+ */
+export const TAVUS_MICROUSD_PER_SECOND = 6_112;
 /** Tavus bills each conversation from creation with a 30-second minimum, joined or not. */
 export const TAVUS_MIN_BILLED_SECONDS = 30;
 /** ElevenLabs Agents, conservative: $0.12 a minute = 2,000 micro-USD a second. */
