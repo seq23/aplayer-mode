@@ -6,7 +6,7 @@ agent has to know before it spends anything or ships anything.
 
 ## Company brain
 
-Read `~/Brains/spry.md` before any work (business facts, priorities, voice, settled decisions). New business facts go to the brain via Boss OS, not into this repo or memory. Repo how-tos stay in `docs/`.
+Read `~/Brains/a-player-mode.md` (this app's facts, priorities, voice and settled decisions) and `~/Brains/spry.md` (what every Spry Labs app shares) before any work. New business facts go to the brain via Boss OS, not into this repo or memory. Repo how-tos stay in `docs/`.
 
 ## Cost: nothing paid
 
