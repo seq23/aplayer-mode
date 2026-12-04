@@ -4,7 +4,7 @@ import {
   CINDY_PERSONA_ID,
   COACH_MEDIA_LIMITS,
   coachBillingProductFor,
-  isCoachPersonaId,
+  isActiveCoachId,
   type CoachAccessTier,
   type CoachPersonaId,
 } from '@apm/policy';
@@ -652,7 +652,7 @@ export async function fetchCoachAccessSummary(
   const pref = prefRows[0];
   const { tier, standalone, duplicateWarning } = computeCoachAccessTier(osEntitlement, addon, now);
 
-  const preferredId = pref && isCoachPersonaId(pref.persona_id) ? pref.persona_id : CINDY_PERSONA_ID;
+  const preferredId = pref && isActiveCoachId(pref.persona_id) ? pref.persona_id : CINDY_PERSONA_ID;
   const activePersonaId: CoachPersonaId | null =
     tier === 'none' ? null : tier === 'cindy_only' ? CINDY_PERSONA_ID : preferredId;
   const voiceAutoplay = pref?.voice_autoplay ?? true;

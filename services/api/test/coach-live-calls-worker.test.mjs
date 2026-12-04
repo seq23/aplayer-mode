@@ -181,7 +181,7 @@ test('video start: one Tavus session per tap, created only for an entitled perso
 
   m = backend();
   try {
-    const res = await start({ mode: 'video', personaId: 'monique_grant', clientRequestId: 'tap-video-0001' });
+    const res = await start({ mode: 'video', personaId: 'cindy_mercer', clientRequestId: 'tap-video-0001' });
     assert.equal(res.status, 200);
     const text = await res.text();
     assert.ok(!text.includes(TAVUS_KEY) && !text.includes(EL_KEY) && !text.includes(TAVUS_SECRET), 'no vendor key or secret reaches the app');
@@ -190,9 +190,9 @@ test('video start: one Tavus session per tap, created only for an entitled perso
     assert.equal(body.mode, 'video');
     assert.equal(m.calls.tavusCreate.length, 1);
     const sent = m.calls.tavusCreate[0].body;
-    assert.equal(sent.persona_id, 'pal_monique_grant');
-    assert.equal(sent.replica_id, 'face_monique_grant');
-    assert.equal(sent.custom_greeting, "Hi, it's Monique Grant, your AI coach. What do you want to work on?", 'the coach greets first, by name, and says it is an AI');
+    assert.equal(sent.persona_id, 'pal_cindy_mercer');
+    assert.equal(sent.replica_id, 'face_cindy_mercer');
+    assert.equal(sent.custom_greeting, "Hi, it's Cindy Mercer, your AI coach. What do you want to work on?", 'the coach greets first, by name, and says it is an AI');
     assert.match(sent.conversational_context, /988/, 'safety stop rides in every call');
     assert.equal(sent.callback_url, 'https://api.aplayermode.com/v1/webhooks/tavus');
     assert.equal(sent.callback_secret, TAVUS_SECRET);
@@ -201,7 +201,7 @@ test('video start: one Tavus session per tap, created only for an entitled perso
     assert.ok(sent.properties.participant_left_timeout <= 15, 'an app kill ends the vendor session within seconds');
     assert.ok(sent.properties.participant_absent_timeout <= 60);
 
-    const again = await start({ mode: 'video', personaId: 'monique_grant', clientRequestId: 'tap-video-0001' });
+    const again = await start({ mode: 'video', personaId: 'cindy_mercer', clientRequestId: 'tap-video-0001' });
     assert.equal(again.status, 200);
     const replay = await again.json();
     assert.equal(replay.callId, body.callId);
@@ -532,4 +532,24 @@ test('live-call context sends exactly the goal and focus, nothing else from the 
   assert.deepEqual(memberLines, ['Their north star goal: Run my own studio by 2028', 'Their current focus: Ship the spring line']);
   assert.deepEqual(live.liveCallMemberContext(undefined), {});
   assert.match(live.buildLiveCallContext({ promptOverlay: 'P', mode: 'standard' }), /no goal or focus set yet/);
+});
+
+test('a parked coach is never served by a live call (her ruling 4 Dec 2026: Cindy is the only coach), even with vendor maps that list it', async () => {
+  const m = backend();
+  try {
+    for (const personaId of PERSONAS.filter((p) => p !== 'cindy_mercer')) {
+      for (const mode of ['voice', 'video']) {
+        const res = await start({ mode, personaId, clientRequestId: `parked-${mode}-${personaId}`.slice(0, 60) });
+        assert.equal(res.status, 400, `${mode} call with ${personaId} is refused`);
+      }
+    }
+    assert.equal(m.calls.tavusCreate.length, 0, 'no Tavus session for a parked coach');
+    assert.equal(m.calls.elSigned.length, 0, 'no ElevenLabs session for a parked coach');
+    assert.equal(m.calls.reserve.length, 0, 'no minutes reserved for a parked coach');
+    // No persona asked for: Cindy, never a parked coach.
+    const res = await start({ mode: 'voice', clientRequestId: 'parked-default-0001' });
+    assert.equal(res.status, 200);
+    assert.equal(m.calls.elSigned.length, 1);
+    assert.match(String(m.calls.elSigned[0].url ?? m.calls.elSigned[0]), /agent_cindy_mercer/);
+  } finally { m.restore(); }
 });

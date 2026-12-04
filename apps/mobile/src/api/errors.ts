@@ -31,7 +31,7 @@ const CODE_COPY: Record<string, string> = {
   health_data_consent_required: 'This needs your consent to health data. Turn it on in Settings → Privacy → Consumer health data.',
   policy_version_outdated: 'The health data policy changed. Read the current version, then agree again.',
   coach_access_required: 'Virtual AI Coach features require Autopilot or Virtual AI Coach. See Settings → Your plan.',
-  coach_persona_not_entitled: 'Unlock all 6 AI coaches with Virtual AI Coach or the Autopilot + Virtual AI Coach bundle.',
+  coach_persona_not_entitled: 'Unlock every AI coach with Virtual AI Coach or the Autopilot + Virtual AI Coach bundle.',
   live_voice_minutes_depleted: 'You have used this month’s live voice minutes. Text coaching keeps working, and live minutes reset next month.',
   live_voice_not_configured: 'Live voice coaching is unavailable right now. Text coaching keeps working.',
   voice_notes_daily_cap: 'You reached today’s voice-note limit. Text coaching keeps working, and voice notes reset tomorrow.',

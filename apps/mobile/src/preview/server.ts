@@ -20,9 +20,9 @@ import {
   type DailyAgenda, type GoalPlan, type IntakeInstallPayload, type PlanEntry,
 } from '@apm/planning';
 import {
-  CINDY_PERSONA_ID, COACH_AI_DISCLOSURE_LINE, COACH_BUNDLE_PRICE, COACH_LIVE_NOTICE_VERSION, COACH_MEDIA_LIMITS, COACH_PERSONAS, COACH_REVENUECAT_CONFIG,
+  CINDY_PERSONA_ID, COACH_AI_DISCLOSURE_LINE, COACH_BUNDLE_PRICE, COACH_LIVE_NOTICE_VERSION, COACH_MEDIA_LIMITS, ACTIVE_COACH_PERSONAS, COACH_REVENUECAT_CONFIG,
   PLAN_PRICES, REVENUECAT_CONFIG, VIRTUAL_COACH_ADDON_PRICE, autonomyLabels, capabilitiesForPlan, forbiddenStandingActions, formatUsdCents,
-  isCoachPersonaId, maxAutonomyForPlan, productPlanPolicies, standingActionClasses, type CoachPersonaId, type PaidPlan, type ProductPlan,
+  isActiveCoachId, maxAutonomyForPlan, productPlanPolicies, standingActionClasses, type CoachPersonaId, type PaidPlan, type ProductPlan,
 } from '@apm/policy';
 import { applyModeToPlan, modeView, transitionMode, type ModeRequest, type ModeState } from '../../../../services/api/src/coach/modes';
 import { PREVIEW_CALL_TOKEN } from './flag';
@@ -88,8 +88,8 @@ let s: State = (() => {
   return fresh();
 })();
 const save = () => writeSync(KEY, JSON.stringify(s));
-// Preview only: open any page with `?coach=all` to see all 6 coaches (full coach tier) or `?coach=cindy`
-// for Tier 3 (Cindy only); the choice is kept until changed.
+// Preview only: open any page with `?coach=all` for the full coach tier or `?coach=cindy` for Tier 3;
+// both show Cindy only while she is the one active coach (ACTIVE_COACH_IDS). Kept until changed.
 {
   const coachParam = new URLSearchParams((globalThis as { location?: { search?: string } }).location?.search ?? '').get('coach');
   if (coachParam === 'all' || coachParam === 'cindy') { s.previewCoach = coachParam; save(); }
@@ -605,7 +605,7 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
           liveVoiceMaxCallSeconds: COACH_MEDIA_LIMITS.liveVoiceMaxCallSeconds[tier],
         },
       },
-      personas: COACH_PERSONAS.map((p) => ({
+      personas: ACTIVE_COACH_PERSONAS.map((p) => ({
         id: p.id, displayName: p.displayName, tagline: p.tagline, coachingEdge: p.coachingEdge,
         tierAvailability: p.tierAvailability,
         allowed: tier === 'full_coach' || (tier === 'cindy_only' && p.id === CINDY_PERSONA_ID),
@@ -615,7 +615,7 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
     };
   }
   if (is('PUT', 'apm/coach/persona')) {
-    const personaId = isCoachPersonaId(body.personaId) ? body.personaId : CINDY_PERSONA_ID;
+    const personaId = isActiveCoachId(body.personaId) ? body.personaId : CINDY_PERSONA_ID;
     s.coachPersonaId = personaId;
     if (typeof body.voiceAutoplay === 'boolean') s.coachVoiceAutoplay = body.voiceAutoplay;
     return { personaId, voiceAutoplay: s.coachVoiceAutoplay ?? true, updatedAt: stamp(), aiDisclosureLine: COACH_AI_DISCLOSURE_LINE };
@@ -631,7 +631,7 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
     const plan = planResponse();
     if (body.mode !== 'voice' || plan.coachAccess.tier === 'none') throw new ApiError(503, OFF);
     if (s.liveNoticeVersion !== COACH_LIVE_NOTICE_VERSION) throw new ApiError(403, { error: 'live_notice_required', message: 'Read the short notice about live calls first.' });
-    const personaId = isCoachPersonaId(body.personaId) ? body.personaId : CINDY_PERSONA_ID;
+    const personaId = isActiveCoachId(body.personaId) ? body.personaId : CINDY_PERSONA_ID;
     return {
       callId: id(), mode: 'voice', provider: 'preview', personaId,
       join: { kind: 'elevenlabs_webrtc', conversationToken: PREVIEW_CALL_TOKEN, dynamicVariables: {} },

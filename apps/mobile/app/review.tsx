@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { router } from 'expo-router';
-import { CINDY_PERSONA_ID, COACH_AI_DISCLOSURE_LINE, coachPersonaById } from '@apm/policy';
+import { CINDY_PERSONA_ID, COACH_AI_DISCLOSURE_LINE, coachPersonaById, isActiveCoachId } from '@apm/policy';
 import { Body, Button, Card, CardTitle, ErrorState, KeyValue, Label, LoadingState, Muted, Screen, SectionTitle, TextField } from '../src/components/ui';
 import {
   completeWeeklyReview,
@@ -12,7 +12,7 @@ import {
   type DynamicClipStatusResponse,
   type WeeklyDebriefView,
 } from '../src/api/apmApi';
-import { CoachAvatar } from '../src/components/coach/CoachAvatar';
+import { CoachAvatar, CoachCharacterNotice } from '../src/components/coach/CoachAvatar';
 import { CoachClipPlayer } from '../src/components/coach/CoachClipPlayer';
 import { coachAccessTier } from '../src/billing/access';
 import { useLifeGraph } from '../src/state/lifeGraph';
@@ -42,7 +42,8 @@ export default function WeeklyReviewScreen() {
   // Video recaps are offered only while the server's switch is on (missing = off).
   const canWatchDebrief = (tier === 'full_coach' || tier === 'cindy_only') && coachAccess?.videoRecaps === true;
   const clipsRemaining = coachAccess?.dynamicClipsRemaining ?? (canWatchDebrief ? 1 : 0);
-  const activePersona = coachPersonaById(coachAccess?.activePersonaId ?? CINDY_PERSONA_ID) ?? coachPersonaById(CINDY_PERSONA_ID)!;
+  // A parked coach (not in ACTIVE_COACH_IDS) is never shown: anything else falls back to Cindy.
+  const activePersona = coachPersonaById(isActiveCoachId(coachAccess?.activePersonaId) ? coachAccess!.activePersonaId! : CINDY_PERSONA_ID)!;
 
   useEffect(() => {
     mountedRef.current = true;
@@ -129,7 +130,7 @@ export default function WeeklyReviewScreen() {
             clipState === 'ready' && clip ? (
               <CoachClipPlayer
                 title="Your Weekly Debrief"
-                coachName={coachPersonaById(clip.personaId)?.displayName ?? activePersona.displayName}
+                coachName={isActiveCoachId(clip.personaId) ? coachPersonaById(clip.personaId)!.displayName : activePersona.displayName}
                 videoUrl={resolveApiMediaUrl(clip.mediaUrl)}
                 accessToken={accessToken ?? undefined}
                 transcript={clip.transcript}
@@ -160,6 +161,7 @@ export default function WeeklyReviewScreen() {
                   />
                 ) : null}
                 <Muted>{COACH_AI_DISCLOSURE_LINE}</Muted>
+                <CoachCharacterNotice personaId={activePersona.id} />
               </Card>
             )
           ) : null}

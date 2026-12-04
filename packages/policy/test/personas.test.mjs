@@ -6,7 +6,10 @@ import {
   COACH_MEDIA_LIMITS,
   COACH_PERSONAS,
   COACH_PERSONA_IDS,
+  ACTIVE_COACH_IDS,
+  ACTIVE_COACH_PERSONAS,
   allowedPersonasForAccess,
+  isActiveCoachId,
   coachPersonaById,
   isCoachPersonaId,
 } from '../.test-dist/index.js';
@@ -46,7 +49,19 @@ test('six-coach roster: exact 6 personas, Cindy Mercer sole autopilot_cindy pers
 test('allowedPersonasForAccess enforces strict tier gating', () => {
   assert.deepEqual(allowedPersonasForAccess('none'), []);
   assert.deepEqual(allowedPersonasForAccess('cindy_only').map((p) => p.id), ['cindy_mercer']);
-  assert.deepEqual(allowedPersonasForAccess('full_coach').map((p) => p.id), COACH_PERSONA_IDS);
+  // Her ruling 4 Dec 2026: Cindy is the only coach; the other five are parked.
+  assert.deepEqual(allowedPersonasForAccess('full_coach').map((p) => p.id), ['cindy_mercer']);
+});
+
+test('one switch parks every coach but Cindy (her ruling 4 Dec 2026); their data is kept', () => {
+  assert.deepEqual([...ACTIVE_COACH_IDS], ['cindy_mercer']);
+  assert.deepEqual(ACTIVE_COACH_PERSONAS.map((p) => p.id), ['cindy_mercer']);
+  assert.equal(COACH_PERSONA_IDS.length, 6, 'the parked coaches stay defined (prompts, portraits, voices kept)');
+  for (const id of COACH_PERSONA_IDS) {
+    assert.equal(isActiveCoachId(id), id === 'cindy_mercer', id);
+    assert.ok(coachPersonaById(id), `${id} data kept`);
+  }
+  for (const junk of [null, undefined, '', 'CINDY_MERCER', 'cindy_mercer ', 'all', 42]) assert.equal(isActiveCoachId(junk), false, String(junk));
 });
 
 test('hard media caps & unit-economics guardrails match docs/39', () => {

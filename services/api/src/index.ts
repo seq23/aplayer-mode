@@ -1522,7 +1522,7 @@ app.put('/v1/apm/coach/persona', async (c) => {
     return c.json({
       error: resolved.error,
       message: resolved.error === 'coach_persona_not_entitled'
-        ? 'Unlock all 6 coaches with Virtual AI Coach or the Autopilot + Virtual AI Coach bundle.'
+        ? 'Unlock every AI coach with Virtual AI Coach or the Autopilot + Virtual AI Coach bundle.'
         : 'Choosing an AI coaching persona requires Autopilot or Virtual AI Coach.',
     }, 403);
   }

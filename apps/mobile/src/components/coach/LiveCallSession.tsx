@@ -17,7 +17,7 @@ import { useCoachCall } from '../../media/useCoachCall';
 import { radius, spacing, useTheme, useThemedStyles, type Theme } from '../../theme';
 import { Body, Button, CallControl, Card, CardTitle, ErrorState, Fill, Label, Muted, Pill, Row, Small, Stack } from '../ui';
 import { CoachVideoView } from './CoachVideoView';
-import { CoachAvatar } from './CoachAvatar';
+import { CoachAvatar, CoachCharacterNotice } from './CoachAvatar';
 
 export interface LiveCallSessionProps {
   tier: CoachAccessTier;
@@ -152,6 +152,7 @@ export function LiveCallSession({ tier, persona, accessToken, liveSecondsRemaini
       {!depleted && ['idle', 'ended', 'checking'].includes(view.phase) ? (
         <Stack gap="xs">
           <Muted>{view.disclosure ?? persona.aiDisclosureLine ?? COACH_AI_DISCLOSURE_LINE}</Muted>
+          <CoachCharacterNotice personaId={persona.id} />
           <Button
             label={busy && view.mode === 'voice' ? 'Starting the call…' : `Voice call with ${persona.displayName}`}
             icon="phone"
@@ -238,6 +239,7 @@ function CallScreen({ persona, view, elapsedSeconds, visible, onMute, onEnd, onU
           {view.mode === 'video' ? <Small tone="onCallMuted">{status}</Small> : null}
           {PREVIEW ? <Small tone="onCallMuted">{PREVIEW_COPY.sampleCall}</Small> : null}
           <Small tone="onCallMuted">{view.disclosure ?? persona.aiDisclosureLine ?? COACH_AI_DISCLOSURE_LINE}</Small>
+          <CoachCharacterNotice personaId={persona.id} onCall />
 
           <View style={s.controls}>
             {view.mode === 'voice' ? (

@@ -169,7 +169,7 @@ export function coachOffers(period: BillingPeriod, prices: Prices, bundleSummary
       const perMonth = (prices.standard[coachPackageIdFor(def.plan, 'monthly')] ?? prices.shown[coachPackageIdFor(def.plan, 'monthly')])?.priceString;
       if (perMonth) {
         note = def.plan === 'autopilot_coach'
-          ? `2 months free versus ${perMonth}/month. Includes Autopilot and all 6 AI coaches.`
+          ? `2 months free versus ${perMonth}/month. Includes Autopilot and your AI coach, Cindy Mercer.`
           : `2 months free versus ${perMonth}/month. Works on its own or alongside Executive Roundtable or Executive Suite.`;
       }
     } else if (def.plan === 'autopilot_coach') {
@@ -209,7 +209,7 @@ export function coachDuplicateBillingCopy(store?: BillingChannel | null): { titl
       : 'your subscription settings';
   return {
     title: 'You have two active Virtual AI Coach subscriptions',
-    body: `Your Autopilot + Virtual AI Coach bundle already includes all 6 AI coaches. Cancel your separate Virtual AI Coach add-on in ${where} so you are not billed twice.`,
+    body: `Your Autopilot + Virtual AI Coach bundle already includes your AI coach. Cancel your separate Virtual AI Coach add-on in ${where} so you are not billed twice.`,
     action: 'Manage duplicate subscription',
   };
 }

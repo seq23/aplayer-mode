@@ -10,6 +10,14 @@
 
 export const CINDY_PERSONA_ID = 'cindy_mercer' as const;
 
+/**
+ * Small print wherever Cindy's face or call appears, and in full under Settings → Legal and the
+ * store descriptions (her order 4 Dec 2026). Generic on purpose: no show, network or company is
+ * named anywhere in the app or the store text (a test refuses those names).
+ */
+export const CINDY_CHARACTER_NOTICE =
+  'Cindy Mercer is a fictional, AI-generated character. Any resemblance to any real person, or to any character in film or television, is coincidental.';
+
 export type CoachPersonaId =
   | 'cindy_mercer'
   | 'monique_grant'
@@ -124,14 +132,30 @@ export function coachPersonaById(id: string): CoachPersonaDefinition | undefined
 }
 
 /**
+ * THE switch for which coaches anyone can see or use. Her ruling, 4 Dec 2026: "if we can only afford
+ * one 1 face then cindy is the only coach the others are parked/hidden until we can add more coaches -
+ * users can only use cindy". The other five stay defined above (data, prompts, portraits kept) but are
+ * parked: no screen, roster, preference, call, clip or voice note may serve them. Adding a coach back is
+ * adding its id here.
+ */
+export const ACTIVE_COACH_IDS: readonly [CoachPersonaId, ...CoachPersonaId[]] = [CINDY_PERSONA_ID];
+
+export function isActiveCoachId(value: unknown): value is CoachPersonaId {
+  return typeof value === 'string' && (ACTIVE_COACH_IDS as readonly string[]).includes(value);
+}
+
+/** The active coaches in canonical order (COACH_PERSONAS order, filtered by ACTIVE_COACH_IDS). */
+export const ACTIVE_COACH_PERSONAS: ReadonlyArray<CoachPersonaDefinition> = COACH_PERSONAS.filter((persona) => isActiveCoachId(persona.id));
+
+/**
  * Personas a user may select and hear at the given server-computed access tier:
  *   - none       -> [] (default APM text coach only)
  *   - cindy_only -> [Cindy Mercer] (Tier 3 Autopilot)
- *   - full_coach -> all 6 personas (Virtual AI Coach standalone/stacked or Autopilot + Coach Bundle)
+ *   - full_coach -> every ACTIVE coach (today Cindy Mercer only; ACTIVE_COACH_IDS)
  */
 export function allowedPersonasForAccess(tier: CoachAccessTier): ReadonlyArray<CoachPersonaDefinition> {
-  if (tier === 'full_coach') return COACH_PERSONAS;
-  if (tier === 'cindy_only') return COACH_PERSONAS.filter((persona) => persona.id === CINDY_PERSONA_ID);
+  if (tier === 'full_coach') return ACTIVE_COACH_PERSONAS;
+  if (tier === 'cindy_only') return ACTIVE_COACH_PERSONAS.filter((persona) => persona.id === CINDY_PERSONA_ID);
   return [];
 }
 

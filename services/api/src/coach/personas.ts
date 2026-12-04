@@ -4,7 +4,8 @@ import {
   COACH_AI_DISCLOSURE_LINE,
   COACH_PERSONAS,
   coachPersonaById,
-  isCoachPersonaId,
+  isActiveCoachId,
+  ACTIVE_COACH_PERSONAS,
   type CoachAccessTier,
   type CoachPersonaDefinition,
   type CoachPersonaId,
@@ -71,7 +72,9 @@ export type PersonaResolution =
  * Enforces server-side persona gating:
  *   - none       -> refused (`coach_access_required`)
  *   - cindy_only -> forces `cindy_mercer`; refuses any other requested persona
- *   - full_coach -> allows any of the 6 personas (defaults to preferredId or `cindy_mercer`)
+ *   - full_coach -> allows any ACTIVE persona (defaults to preferredId or `cindy_mercer`)
+ * A parked coach (not in ACTIVE_COACH_IDS) is never served: requested -> refused
+ * (`coach_invalid_persona`); a stored preference for one -> Cindy Mercer.
  */
 export function resolvePersonaForUser(
   accessTier: CoachAccessTier,
@@ -84,7 +87,7 @@ export function resolvePersonaForUser(
 
   let targetId: CoachPersonaId;
   if (requestedId !== undefined && requestedId !== null && requestedId !== '') {
-    if (!isCoachPersonaId(requestedId)) {
+    if (!isActiveCoachId(requestedId)) {
       return { ok: false, error: 'coach_invalid_persona' };
     }
     if (accessTier === 'cindy_only' && requestedId !== CINDY_PERSONA_ID) {
@@ -94,7 +97,7 @@ export function resolvePersonaForUser(
   } else if (accessTier === 'cindy_only') {
     targetId = CINDY_PERSONA_ID;
   } else {
-    targetId = isCoachPersonaId(preferredId) ? preferredId : CINDY_PERSONA_ID;
+    targetId = isActiveCoachId(preferredId) ? preferredId : CINDY_PERSONA_ID;
   }
 
   const persona = coachPersonaById(targetId)!;
@@ -181,7 +184,8 @@ export function personaRosterPayload(
   env: ApiEnv,
   accessTier: CoachAccessTier,
 ) {
-  return COACH_PERSONAS.map((persona) => {
+  // Parked coaches are not listed at all (ACTIVE_COACH_IDS).
+  return ACTIVE_COACH_PERSONAS.map((persona) => {
     const allowed = accessTier === 'full_coach' || (accessTier === 'cindy_only' && persona.id === CINDY_PERSONA_ID);
     return {
       id: persona.id,

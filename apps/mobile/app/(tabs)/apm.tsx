@@ -261,7 +261,7 @@ export default function ApmScreen() {
       {/* Strict tier gating (docs/39 §2.2):
           - tier === 'none' (Tier 1 / Tier 2): ZERO talking photos, ZERO coach previews, ZERO voice controls.
           - tier === 'cindy_only' (Tier 3 Autopilot): Cindy Mercer ONLY + 15 min/mo live voice + Cindy voice notes.
-          - tier === 'full_coach' (Virtual AI Coach / Bundle): 2x3 6-coach roster + all 4 media layers + 60 min/mo live voice. */}
+          - tier === 'full_coach' (Virtual AI Coach / Bundle): the active coaches (today Cindy only, ACTIVE_COACH_IDS) + all 4 media layers + 60 min/mo live voice. */}
       {hasVoiceCoach ? (
         <CoachRosterGrid
           tier={tier}

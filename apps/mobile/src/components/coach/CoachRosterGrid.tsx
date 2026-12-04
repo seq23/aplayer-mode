@@ -4,7 +4,7 @@ import { COACH_AI_DISCLOSURE_LINE, type CoachAccessTier, type CoachPersonaId } f
 import type { CoachPersonaRosterItem } from '../../api/apmApi';
 import { radius, spacing, useThemedStyles, type Theme } from '../../theme';
 import { Body, Button, Card, CardTitle, Fill, Label, LinkButton, Muted, Pill, Row, Small, Stack } from '../ui';
-import { CoachAvatar } from './CoachAvatar';
+import { CoachAvatar, CoachCharacterNotice } from './CoachAvatar';
 import { coachRosterRows, visibleRosterForTier } from './roster';
 
 export interface CoachRosterGridProps {
@@ -23,7 +23,8 @@ export interface CoachRosterGridProps {
  * Virtual AI Coach selector (docs/39 §3):
  *   - none       -> renders nothing (Tier 1/2 never see coach portraits or previews)
  *   - cindy_only -> renders ONLY Cindy Mercer + one calm link to Bundle
- *   - full_coach -> calm 2x3 grid of all 6 AI coaches with active Moss ring & intro preview
+ *   - full_coach -> the one active coach's card while only one is active (today: Cindy Mercer,
+ *                   ACTIVE_COACH_IDS); a calm 2-column grid with the Moss ring once more are added back
  */
 export function CoachRosterGrid({
   tier,
@@ -40,12 +41,12 @@ export function CoachRosterGrid({
 
   if (tier === 'none' || visible.length === 0) return null;
 
-  if (tier === 'cindy_only') {
+  if (tier === 'cindy_only' || visible.length === 1) {
     const cindy = visible[0]!;
     return (
       <Card tone="accent">
         <Row justify="space-between" wrap gap="xs">
-          <Label tone="accent">Your Autopilot AI coach</Label>
+          <Label tone="accent">{tier === 'cindy_only' ? 'Your Autopilot AI coach' : 'Your AI coach'}</Label>
           <Pill tone="solid">AI persona</Pill>
         </Row>
         <Row gap="sm" align="center">
@@ -65,7 +66,8 @@ export function CoachRosterGrid({
           />
         ) : null}
         <Muted>{cindy.aiDisclosureLine || COACH_AI_DISCLOSURE_LINE}</Muted>
-        {onExploreBundle ? (
+        <CoachCharacterNotice personaId={cindy.id} />
+        {tier === 'cindy_only' && onExploreBundle ? (
           <LinkButton
             label={virtualCoachCopy({ liveCalls, videoRecaps: false }).bundleLink}
             onPress={onExploreBundle}
@@ -81,7 +83,7 @@ export function CoachRosterGrid({
     <Stack gap="sm">
       <Row justify="space-between" wrap gap="xs">
         <Label tone="accent">Choose your AI coach</Label>
-        <Pill>6 AI personas · switch anytime</Pill>
+        <Pill>{`${visible.length} AI personas · switch anytime`}</Pill>
       </Row>
       <Muted>{COACH_AI_DISCLOSURE_LINE}</Muted>
       {rows.map((pair, rowIndex) => (
@@ -98,6 +100,7 @@ export function CoachRosterGrid({
                   </Row>
                   <CardTitle>{persona.displayName}</CardTitle>
                   <Small tone="inkMuted">{persona.tagline}</Small>
+                  <CoachCharacterNotice personaId={persona.id} />
                   <Stack gap="xxs">
                     {!active ? (
                       <Button

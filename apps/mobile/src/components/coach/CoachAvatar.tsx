@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Image, View } from 'react-native';
-import { isCoachPersonaId, type CoachAccessTier, type CoachPersonaId } from '@apm/policy';
+import { CINDY_CHARACTER_NOTICE, CINDY_PERSONA_ID, isCoachPersonaId, type CoachAccessTier, type CoachPersonaId } from '@apm/policy';
 import type { CoachPersonaRosterItem } from '../../api/apmApi';
 import { radius, useThemedStyles, type Theme } from '../../theme';
-import { Initials, Small } from '../ui';
+import { Initials, Muted, Small } from '../ui';
 import { COACH_PORTRAITS } from './coachPortraits';
 import { coachPortraitSources, personaInitials, visibleRosterForTier } from './roster';
 
@@ -53,7 +53,7 @@ export function CoachAvatar({ persona, size, ring = 'none' }: { persona: AvatarP
 
 /**
  * The faces a member's plan includes, in one quiet row (Settings → Your plan, the coach sell section).
- * Tier 1/2 ('none') get nothing; Tier 3 gets Cindy only; the full coach tier gets all 6.
+ * Tier 1/2 ('none') get nothing; Tier 3 and the full coach tier get the active coaches (today Cindy only).
  */
 export function CoachFaceRow({ tier, personas, size = 36 }: { tier: CoachAccessTier; personas?: readonly CoachPersonaRosterItem[] | null; size?: number }) {
   const s = useThemedStyles(avatarStyles);
@@ -64,6 +64,12 @@ export function CoachFaceRow({ tier, personas, size = 36 }: { tier: CoachAccessT
       {faces.map((p) => <CoachAvatar key={p.id} persona={p} size={size} ring="idle" />)}
     </View>
   );
+}
+
+/** Cindy's fictional-character small print, wherever her card or call is shown (her order 4 Dec 2026). */
+export function CoachCharacterNotice({ personaId, onCall = false }: { personaId: string; onCall?: boolean }) {
+  if (personaId !== CINDY_PERSONA_ID) return null;
+  return onCall ? <Small tone="onCallMuted">{CINDY_CHARACTER_NOTICE}</Small> : <Muted>{CINDY_CHARACTER_NOTICE}</Muted>;
 }
 
 const avatarStyles = ({ colors }: Theme) => ({

@@ -10,7 +10,7 @@ import { openExternal } from '../../src/links/external';
 import { PLAN_SCREEN } from '../../src/content/sell';
 import { PLAN_STATUS_WORDS as STATUS_WORDS } from '../../src/billing/planSummary';
 import { useSession } from '../../src/state/session';
-import { COACH_AI_DISCLOSURE_LINE } from '@apm/policy';
+import { CINDY_CHARACTER_NOTICE, COACH_AI_DISCLOSURE_LINE } from '@apm/policy';
 
 function formatDate(iso: string | null | undefined): string {
   if (!iso) return '—';
@@ -79,7 +79,7 @@ export default function PlanScreen() {
           <Label tone="accent">Virtual AI Coach</Label>
           <CardTitle>
             {coachAccess.tier === 'full_coach'
-              ? (coachAccess.standalone ? 'Virtual AI Coach (Standalone)' : 'All 6 AI coaches active')
+              ? (coachAccess.standalone ? 'Cindy Mercer (Virtual AI Coach)' : 'Cindy Mercer (Autopilot + Virtual AI Coach)')
               : 'Cindy Mercer (included with Autopilot)'}
           </CardTitle>
           <CoachFaceRow tier={coachAccess.tier} />
@@ -112,6 +112,7 @@ export default function PlanScreen() {
             </>
           ) : null}
           <Muted>{COACH_AI_DISCLOSURE_LINE}</Muted>
+          <Muted>{CINDY_CHARACTER_NOTICE}</Muted>
         </Card>
       ) : null}
 
