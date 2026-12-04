@@ -347,10 +347,10 @@ export interface DynamicClipStatusResponse {
   aiDisclosureLine: string;
 }
 
-/** How the app joins a live call: a WebRTC room (Tavus video) or a signed WebSocket (ElevenLabs voice). */
+/** How the app joins a live call: a Daily room (Tavus video) or a one-call WebRTC token (ElevenLabs voice). */
 export type LiveCallJoin =
   | { kind: 'daily_room'; url: string; token?: string }
-  | { kind: 'elevenlabs_ws'; signedUrl: string; dynamicVariables: Record<string, string> };
+  | { kind: 'elevenlabs_webrtc'; conversationToken: string; dynamicVariables: Record<string, string> };
 
 export interface LiveCallStartResponse {
   callId: string;
@@ -681,6 +681,14 @@ export async function startLiveCall(
   return request<LiveCallStartResponse>('/v1/apm/coach/live/start', accessToken, { method: 'POST', body: JSON.stringify(input) });
 }
 /** Hang-up: the call length is read by the server from the vendor, never sent by the app. */
+/** Whether the member has accepted the current one-tap live-call notice (server-stored). */
+export async function fetchLiveNotice(accessToken: string): Promise<{ noticeVersion: string; accepted: boolean }> {
+  return request<{ noticeVersion: string; accepted: boolean }>('/v1/apm/coach/live/notice', accessToken);
+}
+/** Stores the acceptance on the server; the server refuses any version but the current one. */
+export async function acceptLiveNotice(noticeVersion: string, accessToken: string): Promise<{ noticeVersion: string; accepted: true; acceptedAt: string }> {
+  return request<{ noticeVersion: string; accepted: true; acceptedAt: string }>('/v1/apm/coach/live/notice', accessToken, { method: 'POST', body: JSON.stringify({ noticeVersion }) });
+}
 export async function endLiveCall(
   callId: string,
   input: { safetyTriggered?: boolean },
