@@ -26,6 +26,25 @@ export type CoachAccessTier = 'none' | 'cindy_only' | 'full_coach';
 export const COACH_AI_DISCLOSURE_LINE =
   'AI coaching persona — not a human coach, therapist, or licensed advisor.';
 
+/**
+ * The one-tap notice before a member's first live call (her ruling 4 Dec 2026: "yes with a one
+ * tap notice"). The server refuses a live call until the member has accepted THIS version;
+ * bumping the version asks everyone again. Keep every line true: the live-call context sends
+ * only the fields named here (services/api/src/coach/liveCalls.ts buildLiveCallContext).
+ */
+export const COACH_LIVE_NOTICE_VERSION = '2026-12-04.1';
+export const COACH_LIVE_NOTICE = {
+  title: 'Before your first live call',
+  lines: [
+    'Live calls run on two outside services: ElevenLabs carries the voice and Tavus carries the video.',
+    'So your coach knows you, they receive your north star goal and your current focus. Nothing else from your account is sent: no journal, notes, check-ins or calendar.',
+    'They also receive what you say on the call, and on a video call your camera picture.',
+    'Those services may keep call data, such as recordings and transcripts, under their own policies.',
+  ],
+  continueLabel: 'Continue to the call',
+  backLabel: 'Go back',
+} as const;
+
 export interface CoachPersonaDefinition {
   id: CoachPersonaId;
   displayName: string;

@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { buildDailyPlan, reprintAgenda, weeklyDebrief, carryForwardProblem, continuityView, dayInsight, midDayReplanDecision, scoreAgendaDay, selectForeground } from '@apm/planning';
 import { buildRadarItems } from '@apm/radar';
 import { AREA_KEYS, toAreaKey, type ActionRecord, type AutonomyLevel, type OperatingModeKey, type SubscriptionEntitlement } from '@apm/domain';
-import { autonomyLabels, BILLING_PRODUCTS, capabilitiesForPlan, COACH_AI_DISCLOSURE_LINE, COACH_BILLING_PRODUCTS, COACH_BUNDLE_PRICE, COACH_MEDIA_LIMITS, COACH_PERSONA_IDS, COACH_REVENUECAT_CONFIG, formatUsdCents, PLAN_PRICES, REVENUECAT_CONFIG, VIRTUAL_COACH_ADDON_PRICE, type CoachPersonaId, type PaidPlan, forbiddenStandingActions, localMoment, maxAutonomyForPlan, planHasCapability, planPriceLabels, productPlanPolicies, standingActionClasses, STANDING_RULE_MAX_DAYS, validateStandingConstraints, type ActionDomain, type ProductPlan } from '@apm/policy';
+import { autonomyLabels, BILLING_PRODUCTS, capabilitiesForPlan, COACH_AI_DISCLOSURE_LINE, COACH_BILLING_PRODUCTS, COACH_BUNDLE_PRICE, COACH_LIVE_NOTICE_VERSION, COACH_MEDIA_LIMITS, COACH_PERSONA_IDS, COACH_REVENUECAT_CONFIG, formatUsdCents, PLAN_PRICES, REVENUECAT_CONFIG, VIRTUAL_COACH_ADDON_PRICE, type CoachPersonaId, type PaidPlan, forbiddenStandingActions, localMoment, maxAutonomyForPlan, planHasCapability, planPriceLabels, productPlanPolicies, standingActionClasses, STANDING_RULE_MAX_DAYS, validateStandingConstraints, type ActionDomain, type ProductPlan } from '@apm/policy';
 import { authenticateRequest, devBypassMisconfigured, verifyAccessToken } from './auth';
 import { claimIntakeInstall, deleteAuthUser, finishIntakeInstall, getIntakeDraft, hasServiceCredential, mergeAnonymousDraft, saveIntakeDraft } from './intakeRepository';
 import { synthesizeIntake } from './intakeSynthesis';
@@ -53,7 +53,7 @@ import { syncEmailSignals } from './connectors/email';
 import { closeCoachingSession, coach } from './coaching';
 import { createDynamicClip, getDynamicClipForUser, handleAvatarWebhook, serializeDynamicClip } from './avatar';
 import { synthesizeVoiceNote } from './voice';
-import { endLiveCall, handleElevenLabsWebhook, handleTavusWebhook, startLiveCall } from './coach/liveCalls';
+import { acceptLiveNotice, endLiveCall, handleElevenLabsWebhook, handleTavusWebhook, liveNoticeAccepted, startLiveCall } from './coach/liveCalls';
 import { reviewLogin } from './reviewLogin';
 import { CoachMediaRefused, coachMediaRefusalResponse, limiterAllows, PaidCallRefused, paidRefusal, paidRouteAllowed } from './paidCalls';
 import { LAUNCH_UPDATES_ORIGINS, launchUpdatesSignup } from './launchUpdates';
@@ -1788,6 +1788,23 @@ app.post('/v1/apm/coach/live/start', async (c) => {
     }
     throw error;
   }
+});
+
+// The one-tap notice before a member's first live call (her ruling 4 Dec 2026). GET says whether
+// the current version is accepted; POST stores the acceptance (time + version) server-side.
+app.get('/v1/apm/coach/live/notice', async (c) => {
+  const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
+  const accepted = await liveNoticeAccepted(c.env, user.id);
+  if (accepted === 'unknown') return c.json({ error: 'live_notice_unreadable' }, 503);
+  return c.json({ noticeVersion: COACH_LIVE_NOTICE_VERSION, accepted });
+});
+app.post('/v1/apm/coach/live/notice', async (c) => {
+  const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
+  const parsed = z.object({ noticeVersion: z.string().max(40) }).strict().safeParse((await c.req.json().catch(() => ({}))) ?? {});
+  if (!parsed.success) return c.json({ error: 'invalid_request' }, 400);
+  const saved = await acceptLiveNotice(c.env, user.id, parsed.data.noticeVersion);
+  if (!saved.ok) return c.json({ error: saved.error, noticeVersion: COACH_LIVE_NOTICE_VERSION }, saved.status);
+  return c.json({ noticeVersion: COACH_LIVE_NOTICE_VERSION, accepted: true, acceptedAt: saved.acceptedAt });
 });
 
 // Hang-up. The app sends no call length: the server ends the vendor session and reads the

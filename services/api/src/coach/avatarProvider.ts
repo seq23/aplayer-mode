@@ -20,7 +20,7 @@ export type LiveCallMode = 'video' | 'voice';
 
 export type LiveCallJoin =
   | { kind: 'daily_room'; url: string; token?: string }
-  | { kind: 'elevenlabs_ws'; signedUrl: string; dynamicVariables: Record<string, string> };
+  | { kind: 'elevenlabs_webrtc'; conversationToken: string; dynamicVariables: Record<string, string> };
 
 export type StartSessionResult =
   | { ok: true; providerSessionId: string; join: LiveCallJoin }
@@ -222,21 +222,22 @@ export const elevenLabsVoiceProvider: LiveCallProvider = {
     const agentId = parseElevenLabsAgentMap(env)[personaId]?.agentId;
     if (!env.ELEVENLABS_API_KEY || !agentId || (env.ELEVENLABS_WEBHOOK_SECRET?.length ?? 0) < 20) return { ok: false, error: 'provider_not_configured' };
     try {
-      // include_conversation_id fixes the conversation id inside the signed URL and makes the
-      // signature single-use, so the server knows exactly which conversation to read and settle.
+      // The WebRTC conversation token (the vendor's own real-time audio path, with echo
+      // cancellation on the phone) is issued for ONE conversation, whose id comes back with it,
+      // so the server knows exactly which conversation to read and settle.
       const response = await fetcher(
-        `https://api.elevenlabs.io/v1/convai/conversation/get-signed-url?agent_id=${encodeURIComponent(agentId)}&include_conversation_id=true`,
+        `https://api.elevenlabs.io/v1/convai/conversation/token?agent_id=${encodeURIComponent(agentId)}`,
         { headers: { 'xi-api-key': env.ELEVENLABS_API_KEY, accept: 'application/json' } },
       );
       if (!response.ok) return { ok: false, error: 'provider_unavailable' };
-      const payload = (await response.json()) as { signed_url?: unknown };
-      if (typeof payload.signed_url !== 'string' || !/^wss:\/\//.test(payload.signed_url)) return { ok: false, error: 'provider_unavailable' };
-      const conversationId = new URL(payload.signed_url).searchParams.get('conversation_id') ?? '';
+      const payload = (await response.json()) as { token?: unknown; conversation_id?: unknown };
+      if (typeof payload.token !== 'string' || payload.token.length < 20 || payload.token.length > 4096) return { ok: false, error: 'provider_unavailable' };
+      const conversationId = typeof payload.conversation_id === 'string' ? payload.conversation_id : '';
       if (!ID_PATTERN.test(conversationId)) return { ok: false, error: 'provider_unavailable' };
       return {
         ok: true,
         providerSessionId: conversationId,
-        join: { kind: 'elevenlabs_ws', signedUrl: payload.signed_url, dynamicVariables: { session_context: sessionContext } },
+        join: { kind: 'elevenlabs_webrtc', conversationToken: payload.token, dynamicVariables: { session_context: sessionContext } },
       };
     } catch {
       return { ok: false, error: 'provider_unavailable' };

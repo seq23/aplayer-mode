@@ -54,8 +54,8 @@ const env = (over = {}) => ({
 });
 
 /** In-memory stand-in for the 0112 RPCs (their SQL is proven in coach-live-calls-db.test.mjs) plus the vendors. */
-function backend({ entitled = true, tavusCreate = 200, tavusCreateMessage = '', tavusRead = 'ended', elRead = 'done', spentMicroUsd = 0, balance = 3600 } = {}) {
-  const calls = { reserve: [], closing: [], tavusCreate: [], tavusEnd: [], tavusGet: [], elSigned: [], elGet: [], open: [], settle: [], attach: [] };
+function backend({ notice = true, entitled = true, tavusCreate = 200, tavusCreateMessage = '', tavusRead = 'ended', elRead = 'done', spentMicroUsd = 0, balance = 3600 } = {}) {
+  const calls = { notice: [], noticeAccept: [], reserve: [], closing: [], tavusCreate: [], tavusEnd: [], tavusGet: [], elSigned: [], elGet: [], open: [], settle: [], attach: [] };
   const rows = new Map();
   let convSeq = 0;
   const original = globalThis.fetch;
@@ -84,10 +84,10 @@ function backend({ entitled = true, tavusCreate = 200, tavusCreateMessage = '', 
         ] });
     }
     // ---- ElevenLabs
-    if (href.startsWith('https://api.elevenlabs.io/v1/convai/conversation/get-signed-url')) {
+    if (href.startsWith('https://api.elevenlabs.io/v1/convai/conversation/token')) {
       calls.elSigned.push(href);
       convSeq += 1;
-      return json({ signed_url: `wss://api.elevenlabs.io/v1/convai/conversation?agent_id=a&conversation_signature=sig&conversation_id=conv_${convSeq}el` });
+      return json({ token: `eyJhbGciOiJIUzI1NiJ9.room_conv_${convSeq}el.sig`, conversation_id: `conv_${convSeq}el` });
     }
     m = href.match(/^https:\/\/api\.elevenlabs\.io\/v1\/convai\/conversations\/([^/?]+)$/);
     if (m) {
@@ -102,6 +102,17 @@ function backend({ entitled = true, tavusCreate = 200, tavusCreateMessage = '', 
     if (href.includes('/rpc/apm_coach_media_cost_microusd_since')) return json(0);
     if (href.includes('/rpc/apm_service_coach_ensure_monthly_grant')) return json({ granted: false, balanceSeconds: balance });
     if (href.includes('/rpc/apm_service_coach_minute_balance')) return json(balance);
+    if (href.includes('/rpc/apm_service_coach_live_notice_accepted')) {
+      calls.notice.push(body);
+      if (notice === 'down') return json({ message: 'down' }, 503);
+      return json(notice === true && body.p_notice_version === policy.COACH_LIVE_NOTICE_VERSION);
+    }
+    if (href.includes('/rpc/apm_service_coach_accept_live_notice')) {
+      calls.noticeAccept.push(body);
+      if (notice === 'down') return json({ message: 'down' }, 503);
+      notice = true;
+      return json({ accepted: true, noticeVersion: body.p_notice_version, acceptedAt: '2026-12-04T19:00:00+00:00' });
+    }
     if (href.includes('/rpc/apm_service_coach_open_live_call')) {
       calls.open.push(body);
       const existing = [...rows.values()].find((r) => r.userId === body.p_user_id && r.clientRequestId === body.p_client_request_id);
@@ -327,10 +338,11 @@ test('voice: session variables (988 included) instead of a prompt override; leng
     const text = await res.text();
     assert.ok(!text.includes(EL_KEY));
     const body = JSON.parse(text);
-    assert.equal(body.join.kind, 'elevenlabs_ws');
+    assert.equal(body.join.kind, 'elevenlabs_webrtc');
+    assert.equal(body.join.conversationToken, 'eyJhbGciOiJIUzI1NiJ9.room_conv_1el.sig');
     assert.match(body.join.dynamicVariables.session_context, /988/);
     assert.equal(body.systemPrompt, undefined, 'no prompt is sent for an override');
-    assert.match(m.calls.elSigned[0], /include_conversation_id=true/, 'the conversation id is fixed by the server');
+    assert.match(m.calls.elSigned[0], /\/v1\/convai\/conversation\/token\?agent_id=agent_cindy_mercer$/, 'the WebRTC token is issued by the server for this persona');
     assert.equal((await end(body.callId, {})).status, 200);
     assert.deepEqual(m.calls.elGet, ['conv_1el']);
     assert.equal(m.calls.settle[0].p_user_seconds, 74);
@@ -458,4 +470,61 @@ test('every promised minute fits under the per-user cap even when all of it is v
   }
   // And each vendor cap stays under its funded wallet (Tavus Free: about 20 minutes).
   assert.ok(L.liveCallProviderCapMicroUsdDefault.tavus / provider.TAVUS_MICROUSD_PER_SECOND < 20 * 60);
+});
+
+const notice = (method, body, e = env()) => entry.fetch(new Request('https://api.aplayermode.com/v1/apm/coach/live/notice', { method, headers: auth, ...(body ? { body: JSON.stringify(body) } : {}) }), e);
+
+test('one-tap notice: no vendor session and no reservation until the CURRENT notice version is accepted; a failed read refuses', async () => {
+  let m = backend({ notice: false });
+  try {
+    for (const mode of ['voice', 'video']) {
+      const refused = await start({ mode, clientRequestId: `tap-notice-${mode}` });
+      assert.equal(refused.status, 403);
+      const body = await refused.json();
+      assert.equal(body.error, 'live_notice_required');
+      assert.equal(body.noticeVersion, policy.COACH_LIVE_NOTICE_VERSION);
+    }
+    assert.equal(m.calls.tavusCreate.length + m.calls.elSigned.length, 0, 'no vendor sees anything before the notice');
+    assert.equal(m.calls.open.length, 0, 'no minutes reserved before the notice');
+    assert.deepEqual(m.calls.notice.map((n) => n.p_notice_version), [policy.COACH_LIVE_NOTICE_VERSION, policy.COACH_LIVE_NOTICE_VERSION]);
+
+    const status = await notice('GET');
+    assert.deepEqual(await status.json(), { noticeVersion: policy.COACH_LIVE_NOTICE_VERSION, accepted: false });
+    const stale = await notice('POST', { noticeVersion: '2026-01-01.1' });
+    assert.equal(stale.status, 409, 'an old or forged version is never stored');
+    assert.equal(m.calls.noticeAccept.length, 0);
+    assert.equal((await notice('POST', { noticeVersion: policy.COACH_LIVE_NOTICE_VERSION, accepted: true })).status, 400, 'no extra fields');
+    const ok = await notice('POST', { noticeVersion: policy.COACH_LIVE_NOTICE_VERSION });
+    assert.equal(ok.status, 200);
+    assert.deepEqual(m.calls.noticeAccept, [{ p_user_id: USER, p_notice_version: policy.COACH_LIVE_NOTICE_VERSION }], 'stored for the signed-in user, never a client-sent id');
+    assert.equal((await start({ mode: 'voice', clientRequestId: 'tap-notice-after' })).status, 200);
+  } finally { m.restore(); }
+
+  m = backend({ notice: 'down' });
+  try {
+    const refused = await start({ mode: 'voice', clientRequestId: 'tap-notice-down' });
+    assert.equal(refused.status, 503, 'an unreadable notice store refuses, never approves');
+    assert.equal(m.calls.elSigned.length + m.calls.open.length, 0);
+    assert.equal((await notice('GET')).status, 503);
+    assert.equal((await notice('POST', { noticeVersion: policy.COACH_LIVE_NOTICE_VERSION })).status, 503, 'an unsaved acceptance is never reported as saved');
+  } finally { m.restore(); }
+
+  const noAuth = await entry.fetch(new Request('https://api.aplayermode.com/v1/apm/coach/live/notice', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ noticeVersion: policy.COACH_LIVE_NOTICE_VERSION }) }), env());
+  assert.equal(noAuth.status, 401);
+});
+
+test('live-call context sends exactly the goal and focus, nothing else from the member', () => {
+  const graph = {
+    personalOS: { northStar: 'Run my own studio by 2028', hardBoundaries: ['SECRET-BOUNDARY no calls after 9'], identityStatements: ['SECRET-IDENTITY'] },
+    projects: [{ title: 'Ship the spring line', foreground: true, status: 'active' }, { title: 'SECRET-PROJECT', foreground: false, status: 'active' }],
+    tracks: [{ name: 'SECRET-TRACK', rules: ['x'], status: 'active' }],
+    journal: [{ text: 'SECRET-JOURNAL' }], notes: ['SECRET-NOTE'], checkIns: [{ text: 'SECRET-CHECKIN' }],
+  };
+  assert.deepEqual(live.liveCallMemberContext(graph), { goal: 'Run my own studio by 2028', focus: 'Ship the spring line' });
+  const ctx = live.buildLiveCallContext({ promptOverlay: 'PERSONA', mode: 'standard', graph });
+  assert.doesNotMatch(ctx, /SECRET-/, 'no other member field reaches the vendor');
+  const memberLines = ctx.split('\n').filter((l) => /^Their /.test(l));
+  assert.deepEqual(memberLines, ['Their north star goal: Run my own studio by 2028', 'Their current focus: Ship the spring line']);
+  assert.deepEqual(live.liveCallMemberContext(undefined), {});
+  assert.match(live.buildLiveCallContext({ promptOverlay: 'P', mode: 'standard' }), /no goal or focus set yet/);
 });
