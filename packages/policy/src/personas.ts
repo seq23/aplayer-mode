@@ -212,10 +212,11 @@ export const COACH_MEDIA_LIMITS = {
    * Account-wide spend cap per live-call vendor, in micro-USD over a rolling
    * `liveCallCapWindowDays` window (never a calendar month, so no time zone or vendor billing
    * date can reset it early). Each default sits at or below the funded wallet: Tavus Starter
-   * ($22/month, 60 conversation minutes, no overage; her yes 4 Dec 2026) is booked at $22 per 60
-   * minutes, so $22.00 here is exactly the plan's 60 minutes; the ElevenLabs pay-as-you-go balance
-   * (23,736 credits on 4 Dec 2026). Override per deploy with COACH_PROVIDER_CAPS_MICROUSD (JSON)
-   * when a plan changes.
+   * ($22/month, no overage; her yes 4 Dec 2026; her billing page meters 120 minutes) is booked at
+   * $22 per 120 minutes, so $22.00 here stays the binding limit; the ElevenLabs pay-as-you-go
+   * balance (23,736 credits on 4 Dec 2026), which video calls draw on too (Cindy's Tavus face
+   * speaks with her ElevenLabs voice; 0115 holds it, leaving one voice call's worth for the
+   * fallback). Override per deploy with COACH_PROVIDER_CAPS_MICROUSD (JSON) when a plan changes.
    */
   liveCallProviderCapMicroUsdDefault: {
     tavus: 22_000_000,

@@ -72,7 +72,8 @@
         // TEST call passed 5 Dec). Served only while COACH_LIVE_VOICE_ENABLED is on (its fallback).
         "COACH_LIVE_VIDEO_ENABLED": "true",
         // Account-wide spend per vendor over a rolling 31 days, below each funded wallet
-        // (Tavus Starter: $22 = its 60 minutes a month; ElevenLabs pay-as-you-go balance). Change with the plan.
+        // (Tavus Starter: $22 = its 120 metered minutes a month; ElevenLabs pay-as-you-go balance, which video
+        // calls also draw on, so video stops while one voice call's worth would not fit). Change with the plan.
         "COACH_PROVIDER_CAPS_MICROUSD": "{\"tavus\":22000000,\"elevenlabs\":4000000}"
       },
       // User-scoped coach media (clips/<userId>/...), same Cloudflare account as this Worker.

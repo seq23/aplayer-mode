@@ -54,7 +54,7 @@ const env = (over = {}) => ({
 });
 
 /** In-memory stand-in for the 0112 RPCs (their SQL is proven in coach-live-calls-db.test.mjs) plus the vendors. */
-function backend({ notice = true, entitled = true, tavusCreate = 200, tavusCreateMessage = '', tavusRead = 'ended', elRead = 'done', spentMicroUsd = 0, balance = 3600, otherOpen = [] } = {}) {
+function backend({ notice = true, entitled = true, tavusCreate = 200, tavusCreateMessage = '', tavusRead = 'ended', elRead = 'done', spentMicroUsd = 0, drawSpentMicroUsd = 0, balance = 3600, otherOpen = [] } = {}) {
   const calls = { notice: [], noticeAccept: [], reserve: [], closing: [], tavusCreate: [], tavusEnd: [], tavusGet: [], elSigned: [], elGet: [], open: [], settle: [], attach: [] };
   const rows = new Map();
   // Another member's call already open on a vendor (0114's account-wide limit counts it).
@@ -124,13 +124,20 @@ function backend({ notice = true, entitled = true, tavusCreate = 200, tavusCreat
       const openOnVendor = [...rows.values()].filter((r) => r.provider === body.p_provider && r.status !== 'settled').length;
       if (!(body.p_max_open >= 1)) return json({ message: 'coach_invalid_request' }, 400);
       if (openOnVendor >= body.p_max_open) return json({ opened: false, replayed: false, reason: 'provider_busy', openCalls: openOnVendor });
+      // 0115: a call drawing on a second vendor is held there too, leaving the voice floor.
+      const drawHold = body.p_draw_provider ? body.p_max_seconds * body.p_draw_microusd_per_second : 0;
+      if (body.p_draw_provider) {
+        const drawInFlight = [...rows.values()].filter((r) => r.status !== 'settled').reduce((a, r) => a + (r.provider === body.p_draw_provider ? r.reserve : 0) + (r.drawProvider === body.p_draw_provider ? r.drawHold : 0), 0);
+        if (drawSpentMicroUsd + drawInFlight + drawHold + body.p_draw_floor_microusd > body.p_draw_cap_microusd) return json({ opened: false, replayed: false, reason: 'provider_cap', capProvider: body.p_draw_provider });
+      }
+      const heldHere = [...rows.values()].filter((r) => r.status !== 'settled' && r.drawProvider === body.p_provider).reduce((a, r) => a + r.drawHold, 0);
       const inFlight = [...rows.values()].filter((r) => r.provider === body.p_provider && r.status !== 'settled').reduce((a, r) => a + r.reserve, 0);
       const reserve = Math.max(body.p_max_seconds, body.p_min_billed_seconds) * body.p_microusd_per_second;
-      if (spentMicroUsd + inFlight + reserve > body.p_cap_microusd) return json({ opened: false, replayed: false, reason: 'provider_cap' });
+      if (spentMicroUsd + inFlight + reserve > Math.max(body.p_cap_microusd - heldHere, 0)) return json({ opened: false, replayed: false, reason: 'provider_cap' });
       if (balance <= 0) return json({ opened: false, replayed: false, reason: 'minutes_depleted' });
       const reserved = Math.min(balance, body.p_max_seconds);
       calls.reserve.push(reserve);
-      rows.set(body.p_call_id, { callId: body.p_call_id, userId: body.p_user_id, provider: body.p_provider, mode: body.p_mode, personaId: body.p_persona_id, clientRequestId: body.p_client_request_id, status: 'opening', providerSessionId: null, reservedSeconds: reserved, reserve, reserveMicroUsd: reserve, createdAt: new Date().toISOString(), join: null });
+      rows.set(body.p_call_id, { callId: body.p_call_id, userId: body.p_user_id, provider: body.p_provider, mode: body.p_mode, personaId: body.p_persona_id, clientRequestId: body.p_client_request_id, status: 'opening', providerSessionId: null, reservedSeconds: reserved, reserve, reserveMicroUsd: reserve, drawProvider: body.p_draw_provider ?? null, drawHold, createdAt: new Date().toISOString(), join: null });
       return json({ opened: true, replayed: false, callId: body.p_call_id, status: 'opening', reservedSeconds: reserved, balanceAfter: balance - reserved });
     }
     if (href.includes('/rpc/apm_service_coach_attach_live_call')) {
@@ -478,9 +485,12 @@ test('every promised minute fits under the per-user cap even when all of it is v
     const notes = L.voiceNotesPerDay[tier] * L.voiceNoteMaxChars * 15 * 31;
     assert.ok(video + notes <= L.perUserMonthlyMicroUsd[tier], `${tier}: ${video + notes} > ${L.perUserMonthlyMicroUsd[tier]}`);
   }
-  // And the Tavus cap never books more than the Starter plan's 60 minutes (no overage exists).
-  assert.ok(L.liveCallProviderCapMicroUsdDefault.tavus / provider.TAVUS_MICROUSD_PER_SECOND <= 60 * 60);
-  assert.ok(L.liveCallProviderCapMicroUsdDefault.tavus / provider.TAVUS_MICROUSD_PER_SECOND > 59 * 60, 'and still sells the minutes she paid for');
+  // The $22 Tavus cap stays the binding limit: it never books more than the 120 minutes her
+  // billing page meters (no overage exists), and still sells nearly all of them.
+  assert.equal(provider.TAVUS_STARTER_METERED_MINUTES, 120);
+  assert.equal(L.liveCallProviderCapMicroUsdDefault.tavus, 22_000_000);
+  assert.ok(L.liveCallProviderCapMicroUsdDefault.tavus / provider.TAVUS_MICROUSD_PER_SECOND <= 120 * 60);
+  assert.ok(L.liveCallProviderCapMicroUsdDefault.tavus / provider.TAVUS_MICROUSD_PER_SECOND > 119 * 60, 'and still sells the minutes she paid for');
   assert.equal(L.liveCallMaxOpen.tavus, 1, 'Tavus Starter runs one conversation at a time');
 });
 
@@ -601,4 +611,51 @@ test('a parked coach is never served by a live call (her ruling 4 Dec 2026: Cind
     assert.equal(m.calls.elSigned.length, 1);
     assert.match(String(m.calls.elSigned[0].url ?? m.calls.elSigned[0]), /agent_cindy_mercer/);
   } finally { m.restore(); }
+});
+
+test('0115: a video call is held on the ElevenLabs cap too and must leave one voice call; past that, video falls back to voice with no vendor session', async () => {
+  let m = backend();
+  let hold;
+  try {
+    const res = await start({ mode: 'video', clientRequestId: 'tap-draw-0001' });
+    assert.equal(res.status, 200);
+    const o = m.calls.open[0];
+    assert.equal(o.p_provider, 'tavus');
+    assert.equal(o.p_draw_provider, 'elevenlabs');
+    assert.equal(o.p_draw_microusd_per_second, provider.TAVUS_ELEVENLABS_DRAW_MICROUSD_PER_SECOND);
+    assert.equal(o.p_draw_cap_microusd, 4_000_000, 'the ElevenLabs cap of this deploy');
+    assert.equal(o.p_draw_floor_microusd, 900 * provider.ELEVENLABS_LIVE_MICROUSD_PER_SECOND, 'one longest voice call');
+    hold = o.p_max_seconds * o.p_draw_microusd_per_second;
+  } finally { m.restore(); }
+
+  // Exactly enough ElevenLabs left for this video call and one voice call after it: video starts.
+  const room = 4_000_000 - 900 * provider.ELEVENLABS_LIVE_MICROUSD_PER_SECOND - hold;
+  m = backend({ drawSpentMicroUsd: room });
+  try {
+    assert.equal((await start({ mode: 'video', clientRequestId: 'tap-draw-0002' })).status, 200);
+    assert.equal(m.calls.tavusCreate.length, 1);
+  } finally { m.restore(); }
+
+  // One micro-dollar more spent: video is refused before any vendor call, and voice is offered.
+  m = backend({ drawSpentMicroUsd: room + 1 });
+  try {
+    const res = await start({ mode: 'video', clientRequestId: 'tap-draw-0003' });
+    assert.equal(res.status, 429);
+    const body = await res.json();
+    assert.equal(body.error, 'live_video_capacity');
+    assert.equal(body.fallback, 'voice');
+    assert.equal(m.calls.tavusCreate.length, 0, 'no Tavus session');
+    // The voice fallback still has its call's worth.
+    assert.equal((await start({ mode: 'voice', clientRequestId: 'tap-draw-0004' })).status, 200);
+    assert.equal(m.calls.open.at(-1).p_draw_provider, null, 'a voice call draws on no second vendor');
+  } finally { m.restore(); }
+});
+
+test('the ElevenLabs draw rate matches the model Cindy\'s Tavus persona is set to', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const script = await readFile(fileURLToPath(new URL('../../../scripts/tavus-cindy-pal.mjs', import.meta.url)), 'utf8');
+  assert.equal(provider.TAVUS_ELEVENLABS_TTS_MODEL, 'eleven_flash_v2_5', 'the rate assumes Flash (half the standard per-character price)');
+  assert.ok(script.includes(`tts_model_name: '${provider.TAVUS_ELEVENLABS_TTS_MODEL}'`), 'a dearer model in the PAL script needs a new draw rate');
+  // 18 characters a second x 0.5 credit a character x the cap's own credit price ($4.00 / 23,736 credits).
+  assert.ok(provider.TAVUS_ELEVENLABS_DRAW_MICROUSD_PER_SECOND >= Math.ceil(18 * 0.5 * 4_000_000 / 23_736));
 });

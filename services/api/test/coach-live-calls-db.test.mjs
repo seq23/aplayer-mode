@@ -208,3 +208,71 @@ test('0114: a missing or absurd limit is refused, and only the service role reac
   await rejects(h.asRole('anon', null, sql, [call(151), F]), /permission denied/);
   await rejects(h.as(F, `select private.apm_coach_open_live_call_limited($1, $2, 'tavus', 'video', 'cindy_mercer', 'req-f-9998', 60, 0, 0, 999999999, 31, 1)`, [call(152), F]), /permission denied/);
 });
+
+// 0115: a video call also spends ElevenLabs credits (Cindy's Tavus face speaks with her
+// ElevenLabs voice), so it is held on the ElevenLabs cap too, and must leave one voice call's worth.
+const G = U(81); const H2 = U(82);
+const DRAW = 1520; const FLOOR = 900 * 2000; const HOLD = 600 * DRAW; // 912,000
+const openDrawing = async (callId, user, req, { provider = 'tavus', mode = 'video', max = 600, rate = 3056, min = 30, cap = 1_000_000_000, maxOpen = 1, draw = 'elevenlabs', drawRate = DRAW, drawCap = 4_000_000, floor = FLOOR } = {}) =>
+  (await h.service(`select public.apm_service_coach_open_live_call_drawing($1, $2, $3, $4, 'cindy_mercer', $5, $6, $7, $8, $9, 31, $10, $11, $12, $13, $14) as r`,
+    [callId, user, provider, mode, req, max, rate, min, cap, maxOpen, draw, draw ? drawRate : null, draw ? drawCap : null, draw ? floor : null])).rows[0].r;
+const voiceOpen = (callId, user, req, cap) => openDrawing(callId, user, req, { provider: 'elevenlabs', mode: 'voice', max: 900, rate: 2000, min: 0, cap, maxOpen: 50, draw: null });
+
+test('0115: video holds its worst case on the ElevenLabs cap, leaves one voice call, and books its draw when it settles', async () => {
+  await h.admin(`insert into auth.users (id, email) values ($1, 'g@example.test'), ($2, 'h2@example.test')`, [G, H2]);
+  for (const u of [G, H2]) await h.service(`select public.apm_service_coach_ensure_monthly_grant($1, to_char(now() at time zone 'UTC', 'YYYY-MM'), 3600)`, [u]);
+  // This test owns both vendors' counts.
+  await h.admin(`update private.coach_live_calls set status = 'settled' where status <> 'settled'`);
+  await h.admin(`delete from private.coach_provider_spend where provider = 'elevenlabs'`);
+
+  // Video needs its own ElevenLabs hold PLUS one full voice call left over: one micro-dollar short is refused.
+  const before = await balance(G);
+  const short = await openDrawing(call(160), G, 'req-g-0001', { drawCap: HOLD + FLOOR - 1 });
+  assert.equal(short.opened, false);
+  assert.equal(short.reason, 'provider_cap');
+  assert.equal(short.capProvider, 'elevenlabs');
+  assert.equal(await balance(G), before, 'nothing reserved from the refused member');
+  assert.equal((await h.admin(`select count(*)::int as n from private.coach_live_calls where call_id = $1`, [call(160)])).rows[0].n, 0, 'no row, so no vendor session');
+
+  const video = await openDrawing(call(161), G, 'req-g-0002', { drawCap: HOLD + FLOOR });
+  assert.equal(video.opened, true);
+  const held = (await h.admin(`select draw_provider, draw_microusd_per_second, draw_reserve_microusd from private.coach_live_calls where call_id = $1`, [call(161)])).rows[0];
+  assert.deepEqual({ ...held, draw_reserve_microusd: Number(held.draw_reserve_microusd) }, { draw_provider: 'elevenlabs', draw_microusd_per_second: DRAW, draw_reserve_microusd: HOLD });
+
+  // A voice call sees the ElevenLabs the video call holds: a cap that only fits the voice call alone refuses it.
+  const voiceShort = await voiceOpen(call(162), H2, 'req-h2-0001', HOLD + FLOOR - 1);
+  assert.equal(voiceShort.opened, false);
+  assert.equal(voiceShort.reason, 'provider_cap');
+  const voice = await voiceOpen(call(163), H2, 'req-h2-0002', HOLD + FLOOR);
+  assert.equal(voice.opened, true, 'the floor video left is exactly one voice call');
+  await settle(call(163), 0, 0, 0);
+
+  // A retried video start replays the same call even with no ElevenLabs room left (never a second hold).
+  const replay = await openDrawing(call(164), G, 'req-g-0002', { drawCap: 0 });
+  assert.equal(replay.replayed, true);
+  assert.equal(replay.callId, call(161));
+
+  // Settled: the ElevenLabs draw is booked from the vendor's billed seconds, once, and the hold is gone.
+  await settle(call(161), 100, 125, 125 * 3056, 'vendor');
+  await settle(call(161), 0, 0, 0, 'vendor');
+  const spend = (await h.admin(`select provider, cost_microusd, units from private.coach_provider_spend where reference_id = $1`, [`call:${call(161)}:draw`])).rows;
+  assert.deepEqual(spend.map((r) => ({ ...r, cost_microusd: Number(r.cost_microusd) })), [{ provider: 'elevenlabs', cost_microusd: 125 * DRAW, units: 125 }]);
+  assert.equal(Number((await h.admin(`select coalesce(sum(draw_reserve_microusd), 0) as v from private.coach_live_calls where status <> 'settled'`)).rows[0].v), 0);
+
+  // That booked draw now counts against the next video call (and the next voice call).
+  const next = await openDrawing(call(165), G, 'req-g-0003', { drawCap: HOLD + FLOOR + 125 * DRAW - 1 });
+  assert.equal(next.reason, 'provider_cap');
+  const nextOk = await openDrawing(call(166), G, 'req-g-0004', { drawCap: HOLD + FLOOR + 125 * DRAW });
+  assert.equal(nextOk.opened, true);
+  await settle(call(166), 0, 0, 0);
+});
+
+test('0115: a bad draw is refused, and only the service role reaches it', async () => {
+  await rejects(openDrawing(call(170), G, 'req-g-bad-1', { draw: 'tavus' }), /coach_invalid_request/);
+  await rejects(openDrawing(call(171), G, 'req-g-bad-2', { drawRate: 0 }), /coach_invalid_request/);
+  await rejects(openDrawing(call(172), G, 'req-g-bad-3', { floor: -1 }), /coach_invalid_request/);
+  const args = `$1, $2, 'tavus', 'video', 'cindy_mercer', 'req-g-9999', 60, 0, 0, 999999999, 31, 1, 'elevenlabs', 1520, 999999999, 0`;
+  await rejects(h.as(G, `select public.apm_service_coach_open_live_call_drawing(${args})`, [call(173), G]), /permission denied/);
+  await rejects(h.asRole('anon', null, `select public.apm_service_coach_open_live_call_drawing(${args})`, [call(173), G]), /permission denied/);
+  await rejects(h.as(G, `select private.apm_coach_open_live_call_drawing(${args})`, [call(174), G]), /permission denied/);
+});
