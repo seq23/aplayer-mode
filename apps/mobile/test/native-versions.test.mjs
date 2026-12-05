@@ -52,3 +52,29 @@ test('each native package is installed once (a nested copy ships two versions of
   assert.ok(existsSync(join(root, 'react-native-screens')), `scanned ${root} but react-native-screens is not there`);
   assert.deepEqual(nested, [], 'dedupe these: npx expo install --fix, then npm dedupe');
 });
+
+// @livekit/react-native 2.12.0 imports <WebRTC/WebRTC.h>; @livekit/react-native-webrtc 144.2.0 renamed its framework to
+// LiveKitWebRTC, so the iOS build could not find the header (main red after #131/#136, 5 Dec 2026). The two packages
+// must agree on the WebRTC framework name; a pod this test does not know is a failure, never a pass.
+test('LiveKit and its WebRTC package agree on the iOS WebRTC framework name', () => {
+  // Node's resolver as the app sees it (@livekit/react-native's exports map hides package.json).
+  const pkgDir = (name) => [appDir, join(appDir, '../..')].map((d) => join(d, 'node_modules', name)).find((d) => existsSync(join(d, 'package.json')));
+  const lk = pkgDir('@livekit/react-native');
+  const rtc = pkgDir('@livekit/react-native-webrtc');
+  assert.ok(lk && rtc, 'both LiveKit packages are installed');
+  const frameworkOfPod = { 'WebRTC-SDK': 'WebRTC', LiveKitWebRTC: 'LiveKitWebRTC' };
+  const podspec = readFileSync(join(rtc, readdirSync(rtc).find((f) => f.endsWith('.podspec'))), 'utf8');
+  const pod = /s\.dependency\s+['"](WebRTC-SDK|LiveKitWebRTC)['"]/.exec(podspec)?.[1];
+  assert.ok(pod && frameworkOfPod[pod], `@livekit/react-native-webrtc's podspec names no WebRTC pod this test knows`);
+  const imported = new Set();
+  const walk = (dir) => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const p = join(dir, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (/\.(h|m|mm)$/.test(e.name)) for (const m of readFileSync(p, 'utf8').matchAll(/#import <((?:LiveKit)?WebRTC)\//g)) imported.add(m[1]);
+    }
+  };
+  walk(join(lk, 'ios'));
+  assert.ok(imported.size > 0, `read ${join(lk, 'ios')} but found no WebRTC import`);
+  assert.deepEqual([...imported], [frameworkOfPod[pod]], `@livekit/react-native imports ${[...imported]} but @livekit/react-native-webrtc ships ${pod}`);
+});
