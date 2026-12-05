@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 // Sets up Cindy Mercer's live video at Tavus, idempotently: finds her ONE trained face and
 // finds-or-creates her PAL (Tavus's persona) with her own ElevenLabs voice, then prints the
-// TAVUS_PAL_MAP value for the API Worker. Never creates a face (the Starter plan holds one, and
-// it was trained once from ~/Work/tasks/apm-coach-portraits/cindy-v2/cindy_s2.png, 4 Dec 2026).
+// TAVUS_PAL_MAP value for the API Worker. Never creates a face (the Starter plan keeps one live;
+// first trained 4 Dec 2026 from ~/Work/tasks/apm-coach-portraits/cindy-v2/cindy_s2.png). A retrained
+// face only needs its name to start with FACE_PREFIX: re-run with --apply, which points the PAL at it
+// and prints the new map; store that as vault APM_TAVUS_PAL_MAP and Worker secret TAVUS_PAL_MAP.
 //
 // Run from boss-os so the vault fills the env (never a key on the command line):
 //   cd ~/GitHub/boss-os && npm run -s vault:run -- node ~/GitHub/.wt-apm-calls/scripts/tavus-cindy-pal.mjs [--apply]
@@ -10,7 +12,7 @@
 // Needs: TAVUS_API_KEY, ELEVENLABS_API_KEY, APM_ELEVENLABS_AGENT_MAP (Cindy's voiceId).
 
 const TAVUS = 'https://tavusapi.com/v2';
-const FACE_NAME = 'APM Cindy Mercer 2026 12 04'; // Tavus stores the name with "-" stripped.
+const FACE_PREFIX = 'APM Cindy Mercer'; // e.g. "APM Cindy Mercer 2026 12 04" (Tavus strips "-").
 const PAL_NAME = 'APM Cindy Mercer';
 const apply = process.argv.includes('--apply');
 
@@ -44,7 +46,7 @@ const faces = (await tavus('/faces?face_type=user')).data ?? [];
 const usable = faces.filter((f) => f.status !== 'error');
 if (usable.length !== 1) stop('FACE_COUNT', `expected exactly 1 usable user face, found ${usable.length}.`);
 const face = usable[0];
-if (face.face_name !== FACE_NAME) stop('FACE_NAME', `the one face is "${face.face_name}", not Cindy's.`);
+if (!String(face.face_name ?? '').startsWith(FACE_PREFIX)) stop('FACE_NAME', `the one face is "${face.face_name}", not Cindy's.`);
 if (face.status !== 'completed') stop('FACE_NOT_READY', `face ${face.face_id} is ${face.status} (${face.training_progress ?? '?'}).`);
 
 // Spoken by video: the same coaching rules as her voice agent, minus the voice-only variable
