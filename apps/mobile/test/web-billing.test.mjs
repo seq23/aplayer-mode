@@ -81,7 +81,7 @@ test('no-plan copy for web / sideload never sends people to a store app', () => 
 async function bundlePaywall(resolveExtensions) {
   const result = await build({
     entryPoints: [join(appDir, 'src/billing/PlanChoice.tsx')], bundle: true, write: false, format: 'esm', platform: 'neutral',
-    packages: 'external', jsx: 'automatic', logLevel: 'silent', resolveExtensions,
+    packages: 'external', jsx: 'automatic', logLevel: 'silent', resolveExtensions, loader: { '.jpg': 'empty' }, // Metro bundles the coach portraits
     define: { 'process.env.EXPO_PUBLIC_RC_WEB_PURCHASE_URL': JSON.stringify(LINK), 'process.env.EXPO_PUBLIC_RC_WEB_PURCHASE_URL_FOUNDING': JSON.stringify(FOUNDING_LINK) },
   });
   return result.outputFiles[0].text;

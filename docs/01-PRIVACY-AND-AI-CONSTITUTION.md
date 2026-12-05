@@ -40,6 +40,25 @@
 | 3 — Highly sensitive | financial details, health-sensitive records, children's sensitive information, IDs | Explicitly vetted route or no external inference; minimize aggressively |
 | Secrets — Never prompt | passwords, OAuth tokens, API keys, auth/session secrets | **Never sent to an LLM** |
 
+## Exception: live coach calls (ElevenLabs voice, Tavus video)
+
+Her ruling, 4 Dec 2026: "yes with a one tap notice". Live calls run on ElevenLabs and Tavus,
+which are not zero-data-retention on this account, so they are a named exception to the Class 2
+"ZDR required by default" rule, allowed only on these terms (each enforced in code):
+
+- **One-tap notice first.** No vendor session is created until the member has accepted the
+  current notice version, stored on the server (`COACH_LIVE_NOTICE_VERSION`, packages/policy;
+  refused in services/api/src/coach/liveCalls.ts `startLiveCall`; a failed read refuses).
+  Changing what is sent means a new notice version, which asks everyone again.
+- **Goal and focus only.** The call context carries the north star goal and the current focus
+  title, nothing else from the Life Graph (`liveCallMemberContext`, pinned by
+  services/api/test/coach-live-calls-worker.test.mjs "live-call context sends exactly the goal
+  and focus").
+- **What the member says, and their camera on video,** go to the vendor, as the notice says.
+- **Recording off on our side:** ElevenLabs agents record off; Tavus `enable_recording: false`.
+  APM stores the call's coach, time and length only, never a transcript.
+- **Named publicly:** the privacy page (section 3 and 4) and Settings → Privacy → providers.
+
 ## Privacy Gateway
 
 ```mermaid

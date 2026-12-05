@@ -251,7 +251,7 @@ export interface CoachPlanPrice {
 export const COACH_BUNDLE_PRICE: CoachPlanPrice = {
   plan: 'autopilot_coach',
   displayName: 'Autopilot + Virtual AI Coach',
-  tagline: 'Autopilot plus all 6 AI coaches with voice and video',
+  tagline: 'Autopilot plus your AI coach, Cindy Mercer',
   monthlyUsdCents: 14999,
   annualUsdCents: 149999,
   subscriptionGroup: 'group_1_os',
@@ -261,7 +261,7 @@ export const COACH_BUNDLE_PRICE: CoachPlanPrice = {
 export const VIRTUAL_COACH_ADDON_PRICE: CoachPlanPrice = {
   plan: 'virtual_coach',
   displayName: 'Virtual AI Coach',
-  tagline: 'all 6 AI coaches with voice and video, standalone or stacked',
+  tagline: 'your AI coach, Cindy Mercer, standalone or stacked',
   monthlyUsdCents: 9999,
   annualUsdCents: 99999,
   subscriptionGroup: 'group_2_coach',

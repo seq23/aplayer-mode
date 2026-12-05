@@ -26,6 +26,16 @@ export const LINK_ALLOWLIST = {
   'src/billing/catalog.ts': 'store subscription-management and Apple EULA URLs, opened through openExternal',
   'src/links/legal.ts': 'the Terms, Privacy and Disclaimer pages listed in Settings, opened through openExternal',
   'app/settings/privacy/connections.tsx': 'OAuth scope identifiers shown as text, never opened',
+  'src/media/avatarSession.ts': 'the Tavus video-call room origin: the only host the call view may load (a live call, never a page to browse)',
+};
+
+/**
+ * The one in-app web view allowed (her yes 4 Dec 2026, live coach calls): the Tavus video call.
+ * It is a live call surface, not a page: navigation is locked to tavus.daily.co and nothing
+ * else loads. Any other web view still fails.
+ */
+export const WEBVIEW_ALLOWLIST = {
+  'src/components/coach/CoachVideoView.tsx': 'the live Tavus video call (Daily room), navigation locked to tavus.daily.co',
 };
 
 async function sources(dir) {
@@ -56,7 +66,7 @@ for (const file of files) {
     if (/stripe/i.test(line)) violations.push(`${at} Stripe: digital subscriptions must use in-app purchase (3.1.1)`);
     if (/https?:\/\//i.test(line) && !(rel in LINK_ALLOWLIST)) violations.push(`${at} http(s) link outside the external-link helper: route it through openExternal (src/links/external.ts)`);
     if (/Linking\.openURL/.test(line) && rel !== 'src/links/external.ts') violations.push(`${at} Linking.openURL outside src/links/external.ts: use openExternal`);
-    if (/openBrowserAsync|react-native-webview|<WebView\b/.test(line)) violations.push(`${at} in-app webview: external pages open in the system browser`);
+    if (/openBrowserAsync|react-native-webview|<WebView\b/.test(line) && !(rel in WEBVIEW_ALLOWLIST && !/openBrowserAsync/.test(line))) violations.push(`${at} in-app webview: external pages open in the system browser`);
   });
 }
 

@@ -68,11 +68,12 @@
         // Off until the app carries real mic + speaker audio and a real voice call is proven
         // against production (4 Dec 2026): a call without audio would bill for nothing.
         "COACH_LIVE_VOICE_ENABLED": "false",
-        // Tavus live video: on once the app ships its video view and TAVUS_PAL_MAP is set.
-        "COACH_LIVE_VIDEO_ENABLED": "false",
+        // Tavus live video: ON (her ruling 4 Dec 2026; Cindy's face rdf19260ff42, TAVUS_PAL_MAP set,
+        // TEST call passed 5 Dec). Served only while COACH_LIVE_VOICE_ENABLED is on (its fallback).
+        "COACH_LIVE_VIDEO_ENABLED": "true",
         // Account-wide spend per vendor over a rolling 31 days, below each funded wallet
-        // (Tavus Free plan ~20 min; ElevenLabs pay-as-you-go balance). Raise when a wallet is topped up.
-        "COACH_PROVIDER_CAPS_MICROUSD": "{\"tavus\":6000000,\"elevenlabs\":4000000}"
+        // (Tavus Starter: $22 = its 60 minutes a month; ElevenLabs pay-as-you-go balance). Change with the plan.
+        "COACH_PROVIDER_CAPS_MICROUSD": "{\"tavus\":22000000,\"elevenlabs\":4000000}"
       },
       // User-scoped coach media (clips/<userId>/...), same Cloudflare account as this Worker.
       "r2_buckets": [{ "binding": "COACH_MEDIA_BUCKET", "bucket_name": "apm-coach-media" }]

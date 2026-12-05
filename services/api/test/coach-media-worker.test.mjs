@@ -365,14 +365,14 @@ test('Tier 1/2 blocked from personas, voice notes, clips, and live voice; Tier 3
 
     assert.equal((await entry.fetch(new Request('https://api.example.com/v1/apm/coach/persona', { method: 'PUT', headers: authHeaders, body: JSON.stringify({ personaId: 'darius_brooks' }) }), baseEnv())).status, 403);
     assert.equal((await entry.fetch(new Request('https://api.example.com/v1/apm/coach', { method: 'POST', headers: authHeaders, body: JSON.stringify({ message: 'Help me focus', personaId: 'monique_grant' }) }), baseEnv())).status, 403);
-    assert.equal((await entry.fetch(new Request('https://api.example.com/v1/apm/coach/live/start', { method: 'POST', headers: authHeaders, body: JSON.stringify({ personaId: 'kenji_sato', clientRequestId: 'req-kenji-0001' }) }), baseEnv())).status, 403);
+    assert.equal((await entry.fetch(new Request('https://api.example.com/v1/apm/coach/live/start', { method: 'POST', headers: authHeaders, body: JSON.stringify({ personaId: 'kenji_sato', clientRequestId: 'req-kenji-0001' }) }), baseEnv())).status, 400, 'a parked coach is refused');
   } finally { m.restore(); }
 });
 
 test('Standalone Virtual AI Coach runs cleanly with an empty Life Graph; safety stops block voiceNoteUrl and TTS synthesis', async () => {
   const m = mockBackend({
     coachAddon: { status: 'active', provider: 'app_store', billing_period: 'monthly' },
-    preference: { persona_id: 'mei_ling_chen', voice_autoplay: true },
+    preference: { persona_id: 'mei_ling_chen', voice_autoplay: true }, // stored before the 4 Dec 2026 parking: falls back to Cindy
     hasPersonalOS: false,
   });
   try {
@@ -383,8 +383,8 @@ test('Standalone Virtual AI Coach runs cleanly with an empty Life Graph; safety 
     }), baseEnv());
     assert.equal(okRes.status, 200);
     const okBody = await okRes.json();
-    assert.equal(okBody.personaId, 'mei_ling_chen');
-    assert.equal(okBody.voiceNoteUrl, `/v1/apm/coach/turns/${TURN_ID}/audio?personaId=mei_ling_chen`);
+    assert.equal(okBody.personaId, 'cindy_mercer');
+    assert.equal(okBody.voiceNoteUrl, `/v1/apm/coach/turns/${TURN_ID}/audio?personaId=cindy_mercer`);
     assert.equal(okBody.aiDisclosureLine, policyMod.COACH_AI_DISCLOSURE_LINE);
 
     // Crisis message triggers deterministic safety_stop and suppresses voiceNoteUrl.
@@ -466,7 +466,7 @@ test('Layer 3 dynamic clips: D-ID primary, HeyGen fallback, BHPC guards, constan
       headers: authHeaders,
       body: JSON.stringify({
         kind: 'weekly_debrief',
-        personaId: 'grant_whitaker',
+        personaId: 'cindy_mercer',
         summaryText: 'You held four of five deep-work blocks this week.',
         nextAdjustment: 'Protect Tuesday morning before opening email.',
       }),
@@ -474,7 +474,7 @@ test('Layer 3 dynamic clips: D-ID primary, HeyGen fallback, BHPC guards, constan
     assert.equal(createRes.status, 202);
     const created = await createRes.json();
     assert.equal(created.provider, 'heygen');
-    assert.equal(created.personaId, 'grant_whitaker');
+    assert.equal(created.personaId, 'cindy_mercer');
     assert.equal(m.calls.did.length, 1);
     assert.equal(m.calls.heygen.length, 1);
 
@@ -584,4 +584,24 @@ test('Renewal reminders format autopilot_coach ($1,499.99) and virtual_coach ($9
   const apiPersonasSrc = await readFile(join(srcDir, 'coach/personas.ts'), 'utf8');
   assert.doesNotMatch(policyPersonasSrc, /https:\/\//);
   assert.doesNotMatch(apiPersonasSrc, /r2\.cloudflarestorage\.com|media\.aplayermode\.com/);
+});
+
+test('a parked coach cannot be reached through any coach API path, even on the full coach tier (her ruling 4 Dec 2026)', async () => {
+  const parked = ['monique_grant', 'darius_brooks', 'grant_whitaker', 'mei_ling_chen', 'kenji_sato'];
+  const m = mockBackend({ coachAddon: { status: 'active', provider: 'app_store', billing_period: 'monthly' } });
+  try {
+    const roster = await (await entry.fetch(new Request('https://api.example.com/v1/apm/coach/personas', { headers: authHeaders }), baseEnv())).json();
+    assert.equal(roster.tier, 'full_coach');
+    assert.deepEqual(roster.personas.map((p) => p.id), ['cindy_mercer'], 'the roster lists Cindy only');
+    for (const personaId of parked) {
+      const put = await entry.fetch(new Request('https://api.example.com/v1/apm/coach/persona', { method: 'PUT', headers: authHeaders, body: JSON.stringify({ personaId }) }), baseEnv());
+      assert.equal(put.status, 403, `cannot select ${personaId}`);
+      const turn = await entry.fetch(new Request('https://api.example.com/v1/apm/coach', { method: 'POST', headers: authHeaders, body: JSON.stringify({ message: 'Help me focus', personaId, voiceNote: true }) }), baseEnv());
+      assert.ok(turn.status === 400 || turn.status === 403, `no coach turn as ${personaId} (got ${turn.status})`);
+      const clip = await entry.fetch(new Request('https://api.example.com/v1/apm/coach/clips', { method: 'POST', headers: authHeaders, body: JSON.stringify({ kind: 'weekly_debrief', personaId, summaryText: 'Good week.' }) }), baseEnv());
+      assert.equal(clip.status, 400, `no clip as ${personaId}`);
+      const audio = await entry.fetch(new Request(`https://api.example.com/v1/apm/coach/turns/${TURN_ID}/audio?personaId=${personaId}`, { headers: authHeaders }), baseEnv());
+      assert.ok(audio.status >= 400 && audio.status < 500, `no voice note as ${personaId} (got ${audio.status})`);
+    }
+  } finally { m.restore(); }
 });

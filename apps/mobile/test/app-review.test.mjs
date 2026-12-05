@@ -227,11 +227,16 @@ test('presubmit:ios passes on the app and FAILS on each violation (negative proo
       ['src/link.ts', "export const site = 'https://aplayermode.com';", /http\(s\) link outside/],
       ['src/open.ts', "import { Linking } from 'react-native'; Linking.openURL('x');", /Linking\.openURL outside/],
       ['src/web.tsx', "import * as W from 'expo-web-browser'; W.openBrowserAsync('x');", /in-app webview/],
+      // The video-call exception is one file only: a web view anywhere else still fails.
+      ['src/components/coach/OtherView.tsx', "import { WebView } from 'react-native-webview';", /in-app webview/],
+      ['src/components/coach/CoachVideoView.tsx', "import * as W from 'expo-web-browser'; W.openBrowserAsync('x');", /in-app webview/],
     ];
     for (const [file, body, expected] of breaks) {
+      const original = await readFile(join(copy, file), 'utf8').catch(() => null);
       await writeFile(join(copy, file), body);
       await assert.rejects(run(process.execPath, [script, copy]), (e) => { assert.match(e.stderr, expected); return true; }, `${file} must fail the check`);
-      await rm(join(copy, file));
+      if (original === null) await rm(join(copy, file));
+      else await writeFile(join(copy, file), original);
     }
     const appJson = JSON.parse(await readFile(join(copy, 'app.json'), 'utf8'));
     appJson.expo.ios.supportsTablet = true;

@@ -174,8 +174,12 @@ export function coachMediaGlobalDailyCapMicroUsd(env: ApiEnv): number {
   return COACH_MEDIA_LIMITS.globalDailyMicroUsdDefault;
 }
 
+/**
+ * Video is on only while voice is on too: every video refusal (Tavus out of minutes, its one
+ * stream taken, Tavus down) falls back to a voice call, so video never runs without that fallback.
+ */
 export function coachLiveVideoEnabled(env: ApiEnv): boolean {
-  return env.COACH_LIVE_VIDEO_ENABLED === 'true';
+  return env.COACH_LIVE_VIDEO_ENABLED === 'true' && coachLiveVoiceEnabled(env);
 }
 
 /** Account-wide cap for one live-call vendor: the deploy's override when it parses, else the policy default. */

@@ -4,12 +4,12 @@ import {
   CINDY_PERSONA_ID,
   COACH_MEDIA_LIMITS,
   coachBillingProductFor,
-  isCoachPersonaId,
+  isActiveCoachId,
   type CoachAccessTier,
   type CoachPersonaId,
 } from '@apm/policy';
 import type { ApiEnv } from './env';
-import { coachDynamicClipsEnabled, coachLiveVoiceEnabled } from './env';
+import { coachDynamicClipsEnabled, coachLiveVideoEnabled, coachLiveVoiceEnabled } from './env';
 import { SERVICE_ROLE_TOKEN, SupabaseRestError, supabaseRest } from './db';
 import { entitlementIsUsable } from './entitlement';
 import { coachDynamicClipCount, coachMediaUsageCount, utcDayStart, utcMonthStart } from './paidCalls';
@@ -591,6 +591,8 @@ export interface CoachAccessSummary {
   voiceAutoplay: boolean;
   /** The production switches the app's copy follows: live calls and video recaps are only sold while on. */
   liveCalls: boolean;
+  /** Live video calls (Tavus) have their own switch: the app shows the video button only while true. */
+  liveVideo: boolean;
   videoRecaps: boolean;
   coachAddon: {
     status: CoachAddonRow['status'];
@@ -650,7 +652,7 @@ export async function fetchCoachAccessSummary(
   const pref = prefRows[0];
   const { tier, standalone, duplicateWarning } = computeCoachAccessTier(osEntitlement, addon, now);
 
-  const preferredId = pref && isCoachPersonaId(pref.persona_id) ? pref.persona_id : CINDY_PERSONA_ID;
+  const preferredId = pref && isActiveCoachId(pref.persona_id) ? pref.persona_id : CINDY_PERSONA_ID;
   const activePersonaId: CoachPersonaId | null =
     tier === 'none' ? null : tier === 'cindy_only' ? CINDY_PERSONA_ID : preferredId;
   const voiceAutoplay = pref?.voice_autoplay ?? true;
@@ -680,6 +682,7 @@ export async function fetchCoachAccessSummary(
     activePersonaId,
     voiceAutoplay,
     liveCalls: coachLiveVoiceEnabled(env),
+    liveVideo: coachLiveVideoEnabled(env),
     videoRecaps: coachDynamicClipsEnabled(env),
     coachAddon: addon && addon.provider
       ? {

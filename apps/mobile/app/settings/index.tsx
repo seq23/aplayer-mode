@@ -4,7 +4,7 @@ import { Body, Button, Card, CardTitle, ChoiceRow, ErrorState, KeyValue, ListRow
 import { useTheme, type SchemePreference } from '../../src/theme';
 import { useSession } from '../../src/state/session';
 import { useLifeGraph } from '../../src/state/lifeGraph';
-import { PLAN_PRICES } from '@apm/policy';
+import { CINDY_CHARACTER_NOTICE, PLAN_PRICES } from '@apm/policy';
 import { fetchProductPlan, requestDeletion, type ProductPlanResponse } from '../../src/api/apmApi';
 import { planSummary } from '../../src/billing/planSummary';
 import { plainError } from '../../src/api/errors';
@@ -140,6 +140,7 @@ export default function SettingsScreen() {
       {LEGAL_LINKS.map((link) => (
         <ListRow key={link.url} icon={link.icon} title={link.title} detail={link.detail} onPress={() => void openExternal({ kind: 'web', url: link.url })} />
       ))}
+      <Muted>{CINDY_CHARACTER_NOTICE}</Muted>
 
       <SectionTitle>Life</SectionTitle>
       <ListRow icon="tool" title="Change my plan" detail="Change your morning, rules or Tracks without redoing setup." onPress={() => router.push('/settings/os')} />

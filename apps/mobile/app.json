@@ -24,7 +24,22 @@
       "expo-sqlite",
       "expo-apple-authentication",
       "expo-font",
-      "@react-native-community/datetimepicker"
+      "@react-native-community/datetimepicker",
+      [
+        "@livekit/react-native-expo-plugin",
+        {
+          "android": {
+            "audioType": "communication"
+          }
+        }
+      ],
+      [
+        "@config-plugins/react-native-webrtc",
+        {
+          "cameraPermission": "A Player Mode uses the camera only during a live video call you start with your Virtual AI Coach, so your coach can see you.",
+          "microphonePermission": "A Player Mode uses the microphone only when you speak to your Virtual AI Coach: dictating a message, or during a live voice or video call you start."
+        }
+      ]
     ],
     "ios": {
       "supportsTablet": false,
@@ -32,15 +47,18 @@
       "usesAppleSignIn": true,
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
-        "NSMicrophoneUsageDescription": "A Player Mode uses the microphone only when you choose to speak to your Virtual AI Coach or start a live voice coaching call.",
-        "NSSpeechRecognitionUsageDescription": "A Player Mode uses on-device speech recognition when you tap the microphone to dictate a message to your Virtual AI Coach."
+        "NSMicrophoneUsageDescription": "A Player Mode uses the microphone only when you speak to your Virtual AI Coach: dictating a message, or during a live voice or video call you start.",
+        "NSSpeechRecognitionUsageDescription": "A Player Mode uses on-device speech recognition when you tap the microphone to dictate a message to your Virtual AI Coach.",
+        "NSCameraUsageDescription": "A Player Mode uses the camera only during a live video call you start with your Virtual AI Coach, so your coach can see you."
       }
     },
     "android": {
       "package": "com.aplayermode.app",
       "permissions": [
         "READ_CALENDAR",
-        "RECORD_AUDIO"
+        "RECORD_AUDIO",
+        "CAMERA",
+        "MODIFY_AUDIO_SETTINGS"
       ],
       "blockedPermissions": [
         "android.permission.SYSTEM_ALERT_WINDOW",

@@ -20,11 +20,12 @@ import {
   type DailyAgenda, type GoalPlan, type IntakeInstallPayload, type PlanEntry,
 } from '@apm/planning';
 import {
-  CINDY_PERSONA_ID, COACH_AI_DISCLOSURE_LINE, COACH_BUNDLE_PRICE, COACH_MEDIA_LIMITS, COACH_PERSONAS, COACH_REVENUECAT_CONFIG,
+  CINDY_PERSONA_ID, COACH_AI_DISCLOSURE_LINE, COACH_BUNDLE_PRICE, COACH_LIVE_NOTICE_VERSION, COACH_MEDIA_LIMITS, ACTIVE_COACH_PERSONAS, COACH_REVENUECAT_CONFIG,
   PLAN_PRICES, REVENUECAT_CONFIG, VIRTUAL_COACH_ADDON_PRICE, autonomyLabels, capabilitiesForPlan, forbiddenStandingActions, formatUsdCents,
-  isCoachPersonaId, maxAutonomyForPlan, productPlanPolicies, standingActionClasses, type CoachPersonaId, type PaidPlan, type ProductPlan,
+  isActiveCoachId, maxAutonomyForPlan, productPlanPolicies, standingActionClasses, type CoachPersonaId, type PaidPlan, type ProductPlan,
 } from '@apm/policy';
 import { applyModeToPlan, modeView, transitionMode, type ModeRequest, type ModeState } from '../../../../services/api/src/coach/modes';
+import { PREVIEW_CALL_TOKEN } from './flag';
 import { decideTurn, type CoachSessionState } from '../../../../services/api/src/coach/machine';
 import type { ApiIntakeDraft, ConsentState, NotificationPreferences, TodayState } from '../api/apmApi';
 import { ApiError } from '../api/errors';
@@ -43,7 +44,11 @@ interface State {
   mode: ModeState;
   coach?: { id: string; session: CoachSessionState; messages: string[] };
   coachPersonaId?: CoachPersonaId;
+  /** Which coach tier the sample Autopilot plan shows: 'cindy' = Tier 3 (default), 'all' = the full coach tier. */
+  previewCoach?: 'all' | 'cindy';
   coachVoiceAutoplay?: boolean;
+  /** The one-tap live-call notice version accepted in this browser (the server stores it in the app). */
+  liveNoticeVersion?: string;
   prefs: NotificationPreferences;
   household: boolean;
   autopilotPaused: boolean;
@@ -83,6 +88,12 @@ let s: State = (() => {
   return fresh();
 })();
 const save = () => writeSync(KEY, JSON.stringify(s));
+// Preview only: open any page with `?coach=all` for the full coach tier or `?coach=cindy` for Tier 3;
+// both show Cindy only while she is the one active coach (ACTIVE_COACH_IDS). Kept until changed.
+{
+  const coachParam = new URLSearchParams((globalThis as { location?: { search?: string } }).location?.search ?? '').get('coach');
+  if (coachParam === 'all' || coachParam === 'cindy') { s.previewCoach = coachParam; save(); }
+}
 /** A v4-shaped id (some screens and the real API validate the shape). */
 const id = () => { s.seq += 1; return `00000000-0000-4000-8000-${String(s.seq).padStart(12, '0')}`; };
 
@@ -337,7 +348,7 @@ function planResponse() {
   const usable = raw.status === 'active' || raw.status === 'trialing';
   const policy = productPlanPolicies[raw.plan];
   const level = usable ? maxAutonomyForPlan(raw.plan, 'calendar') : 0;
-  const coachTier: 'none' | 'cindy_only' | 'full_coach' = usable && raw.plan === 'autopilot' ? (raw.includesVirtualCoach ? 'full_coach' : 'cindy_only') : 'none';
+  const coachTier: 'none' | 'cindy_only' | 'full_coach' = usable && raw.plan === 'autopilot' ? (raw.includesVirtualCoach || s.previewCoach === 'all' ? 'full_coach' : 'cindy_only') : 'none';
   return {
     entitlement: { ...raw, hasPlan: Boolean(s.graph.entitlement), displayName: s.graph.entitlement ? policy.displayName : 'No plan yet', promise: policy.promise, capabilities: usable ? capabilitiesForPlan(raw.plan) : [], maxAutonomyLevel: level, maxAutonomyLabel: autonomyLabels[level] },
     coachAccess: {
@@ -349,6 +360,11 @@ function planResponse() {
       voiceNotesRemainingToday: coachTier === 'none' ? 0 : COACH_MEDIA_LIMITS.voiceNotesPerDay[coachTier],
       activePersonaId: coachTier === 'none' ? null : (coachTier === 'cindy_only' ? CINDY_PERSONA_ID : (s.coachPersonaId ?? CINDY_PERSONA_ID)),
       voiceAutoplay: s.coachVoiceAutoplay ?? true,
+      // The preview shows live voice calls as a silent sample call (no vendor, no audio) so the
+      // notice and the call screen can be walked. Video needs a real room, so a video tap here is
+      // the "video calls are full" refusal, which walks the fallback to the sample voice call.
+      liveCalls: coachTier !== 'none',
+      liveVideo: coachTier !== 'none',
       coachAddon: null,
     },
     coachPlans: [
@@ -590,7 +606,7 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
           liveVoiceMaxCallSeconds: COACH_MEDIA_LIMITS.liveVoiceMaxCallSeconds[tier],
         },
       },
-      personas: COACH_PERSONAS.map((p) => ({
+      personas: ACTIVE_COACH_PERSONAS.map((p) => ({
         id: p.id, displayName: p.displayName, tagline: p.tagline, coachingEdge: p.coachingEdge,
         tierAvailability: p.tierAvailability,
         allowed: tier === 'full_coach' || (tier === 'cindy_only' && p.id === CINDY_PERSONA_ID),
@@ -600,13 +616,34 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
     };
   }
   if (is('PUT', 'apm/coach/persona')) {
-    const personaId = isCoachPersonaId(body.personaId) ? body.personaId : CINDY_PERSONA_ID;
+    const personaId = isActiveCoachId(body.personaId) ? body.personaId : CINDY_PERSONA_ID;
     s.coachPersonaId = personaId;
     if (typeof body.voiceAutoplay === 'boolean') s.coachVoiceAutoplay = body.voiceAutoplay;
     return { personaId, voiceAutoplay: s.coachVoiceAutoplay ?? true, updatedAt: stamp(), aiDisclosureLine: COACH_AI_DISCLOSURE_LINE };
   }
-  if (is('POST', 'apm/coach/clips') || is('POST', 'apm/coach/live/start')) throw new ApiError(503, OFF);
-  if (is('POST', 'apm/coach/live/*/end')) return { callId: seg[3], settled: true, replayed: false, chargedSeconds: 0, refundedSeconds: 0, remainingSeconds: 0 };
+  if (is('POST', 'apm/coach/clips')) throw new ApiError(503, OFF);
+  if (is('GET', 'apm/coach/live/notice')) return { noticeVersion: COACH_LIVE_NOTICE_VERSION, accepted: s.liveNoticeVersion === COACH_LIVE_NOTICE_VERSION };
+  if (is('POST', 'apm/coach/live/notice')) {
+    if (body.noticeVersion !== COACH_LIVE_NOTICE_VERSION) throw new ApiError(409, { error: 'live_notice_version_mismatch', message: 'The notice changed. Read it again.' });
+    s.liveNoticeVersion = COACH_LIVE_NOTICE_VERSION;
+    return { noticeVersion: COACH_LIVE_NOTICE_VERSION, accepted: true, acceptedAt: stamp() };
+  }
+  if (is('POST', 'apm/coach/live/start')) {
+    const plan = planResponse();
+    if ((body.mode !== 'voice' && body.mode !== 'video') || plan.coachAccess.tier === 'none') throw new ApiError(503, OFF);
+    if (s.liveNoticeVersion !== COACH_LIVE_NOTICE_VERSION) throw new ApiError(403, { error: 'live_notice_required', message: 'Read the short notice about live calls first.' });
+    if (body.mode === 'video') throw new ApiError(429, { error: 'live_video_capacity', message: 'Video calls are full right now. A voice call works now, and no minutes were used.', fallback: 'voice' });
+    const personaId = isActiveCoachId(body.personaId) ? body.personaId : CINDY_PERSONA_ID;
+    return {
+      callId: id(), mode: 'voice', provider: 'preview', personaId,
+      join: { kind: 'elevenlabs_webrtc', conversationToken: PREVIEW_CALL_TOKEN, dynamicVariables: {} },
+      maxDurationSeconds: COACH_MEDIA_LIMITS.liveVoiceMaxCallSeconds[plan.coachAccess.tier],
+      balanceAfterReserveSeconds: plan.coachAccess.liveVoiceSecondsRemaining,
+      aiDisclosureLine: COACH_AI_DISCLOSURE_LINE, replayed: false,
+    };
+  }
+  // The silent sample uses no minutes, so the balance after it is the balance before it.
+  if (is('POST', 'apm/coach/live/*/end')) return { callId: seg[3], settled: true, replayed: false, chargedSeconds: 0, refundedSeconds: 0, remainingSeconds: planResponse().coachAccess.liveVoiceSecondsRemaining };
   if (is('POST', 'apm/coach')) return coachTurn(body as never);
   if (is('POST', 'apm/coach/report')) return { reportId: id() };
   if (is('POST', 'apm/content/report')) return { reportId: id() };

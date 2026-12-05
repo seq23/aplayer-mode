@@ -170,7 +170,7 @@ test('standalone Virtual AI Coach lands directly on /(tabs)/apm, bypassing /inta
   }
 });
 
-test('roster filtering: none = 0, cindy_only = Cindy Mercer ONLY, full_coach = all 6 with R-PRF-02 disclosure', () => {
+test('roster filtering: none = 0, cindy_only = Cindy Mercer ONLY, full_coach = the active coaches (Cindy only, her ruling 4 Dec 2026) with R-PRF-02 disclosure', () => {
   assert.deepEqual(roster.visibleRosterForTier('none'), []);
 
   const cindyOnly = roster.visibleRosterForTier('cindy_only');
@@ -180,20 +180,21 @@ test('roster filtering: none = 0, cindy_only = Cindy Mercer ONLY, full_coach = a
   assert.equal(cindyOnly[0].aiDisclosureLine, policy.COACH_AI_DISCLOSURE_LINE);
 
   const full = roster.visibleRosterForTier('full_coach');
-  assert.equal(full.length, 6);
-  assert.deepEqual(
-    full.map((p) => p.id),
-    ['cindy_mercer', 'monique_grant', 'darius_brooks', 'grant_whitaker', 'mei_ling_chen', 'kenji_sato'],
-  );
+  assert.deepEqual(full.map((p) => p.id), ['cindy_mercer']);
   for (const persona of full) {
     assert.equal(persona.aiDisclosureLine, policy.COACH_AI_DISCLOSURE_LINE);
     assert.ok(persona.aiDisclosureLine.includes('AI coaching persona'));
   }
+  // A server (or a stale cache) that still lists all six never puts a parked coach on screen.
+  const serverSix = policy.COACH_PERSONAS.map((p) => ({ id: p.id, displayName: p.displayName, tagline: p.tagline, coachingEdge: p.coachingEdge, tierAvailability: p.tierAvailability, allowed: true, aiDisclosureLine: '', clips: null }));
+  for (const tier of ['cindy_only', 'full_coach']) {
+    assert.deepEqual(roster.visibleRosterForTier(tier, serverSix).map((p) => p.id), ['cindy_mercer'], tier);
+  }
+  assert.deepEqual(roster.visibleRosterForTier('none', serverSix), []);
 
-  // 2x3 grid rows
+  // Grid rows of the active coaches
   const rows = roster.coachRosterRows(full);
-  assert.equal(rows.length, 3);
-  assert.deepEqual(rows.map((r) => r.length), [2, 2, 2]);
+  assert.deepEqual(rows.map((r) => r.length), [1]);
 
   assert.equal(liveVoice.formatRemainingMinutes(3600), '60 min left this month');
   assert.equal(liveVoice.formatRemainingMinutes(900), '15 min left this month');
@@ -276,14 +277,24 @@ test('the coach paywall sells live minutes and video recaps only while their ser
   // Unknown (no switches loaded) is OFF.
   for (const off of [sell.virtualCoachCopy(), sell.virtualCoachCopy(sell.COACH_LIVE_OFF)]) {
     assert.doesNotMatch(text(off), /live voice|live call|video recap|debrief video|min\/mo/i, 'nothing switched off is sold');
-    assert.match(off.bundleSummary, /6 AI coaching personas, with text coaching and daily voice notes\./);
+    assert.match(off.bundleSummary, /your AI coach, Cindy Mercer, with text coaching and daily voice notes\./);
   }
   const on = sell.virtualCoachCopy({ liveCalls: true, videoRecaps: true });
   assert.match(on.bundleSummary, /weekly debrief video recaps, and 60 live voice minutes a month/);
   assert.match(on.cindyIncludedLine, /15 live voice minutes/);
   assert.match(on.bundleLink, /60 live voice min\/mo/);
+  // Her ruling 4 Dec 2026: one coach. No copy sells six coaches or names a parked one.
+  for (const c of [sell.virtualCoachCopy(), on, sell.virtualCoachCopy({ liveCalls: true, videoRecaps: false })]) {
+    assert.doesNotMatch(text(c), /\b(6|six|all)\b[^.]{0,12}(AI )?coach|personas|Monique|Darius|Whitaker|Mei-Ling|Kenji/i);
+  }
   const liveOnly = sell.virtualCoachCopy({ liveCalls: true, videoRecaps: false });
   assert.doesNotMatch(text(liveOnly), /video recap/i);
+  // Live video is sold only while the server says it is on, and never without live calls (its fallback).
+  assert.doesNotMatch(text(liveOnly), /video call/i);
+  assert.doesNotMatch(text(sell.virtualCoachCopy({ liveCalls: false, liveVideo: true, videoRecaps: false })), /video call/i);
+  const video = sell.virtualCoachCopy({ liveCalls: true, liveVideo: true, videoRecaps: false });
+  assert.match(video.bundleSummary, /60 live voice minutes a month, with video calls when available\./);
+  assert.match(video.cindyIncludedLine, /15 live voice minutes a month, with video calls when available\./);
   // The bundle card's note is the same switched copy, never a fixed list.
   const offers = catalog.coachOffers('monthly', { shown: {}, standard: { [catalog.coachPackageIdFor ? catalog.coachPackageIdFor('coach_bundle', 'monthly') : 'x']: { priceString: '$149.99' } } }, sell.virtualCoachCopy().bundleSummary);
   assert.equal(Array.isArray(offers), true);
@@ -362,4 +373,105 @@ test('screen wiring, privacy declarations, app.json permissions, and zero Phase 
     assert.doesNotMatch(text, /coming\s+soon/i, `${file} must not contain "coming soon"`);
     assert.doesNotMatch(text, /https?:\/\/media\.aplayermode\.com/i, `${file} must not hardcode R2 media URLs`);
   }
+});
+
+/** Width and height of a baseline/progressive JPEG, read from its SOF marker. */
+function jpegSize(buf) {
+  assert.equal(buf.readUInt16BE(0), 0xffd8, 'not a JPEG');
+  let i = 2;
+  while (i < buf.length) {
+    const marker = buf.readUInt16BE(i);
+    const len = buf.readUInt16BE(i + 2);
+    if (marker >= 0xffc0 && marker <= 0xffc3) return { height: buf.readUInt16BE(i + 5), width: buf.readUInt16BE(i + 7) };
+    i += 2 + len;
+  }
+  throw new Error('no SOF marker');
+}
+
+test('coach portraits: R2 only when set, then her bundled avatar, then initials', () => {
+  const kinds = (list) => list.map((s) => s.kind);
+  const r2 = 'https://media.example/roster/cindy_mercer/portrait.jpg';
+  assert.deepEqual(roster.coachPortraitSources(r2, true), [{ kind: 'remote', uri: r2 }, { kind: 'bundled' }, { kind: 'initials' }]);
+  // No R2 portrait (server switch off, empty bucket) -> the bundled face, never initials first.
+  for (const empty of [null, undefined, '', '   ', 'http://insecure.example/p.jpg', 'javascript:alert(1)', 'https://']) {
+    assert.deepEqual(kinds(roster.coachPortraitSources(empty, true)), ['bundled', 'initials'], String(empty));
+  }
+  // A persona with no bundled image falls back to initials only after R2.
+  assert.deepEqual(kinds(roster.coachPortraitSources(r2, false)), ['remote', 'initials']);
+  assert.deepEqual(kinds(roster.coachPortraitSources(null, false)), ['initials']);
+});
+
+test('coach portraits: every persona id has a bundled, phone-sized official avatar', async () => {
+  const mapSrc = await src('src/components/coach/coachPortraits.ts');
+  const entries = [...mapSrc.matchAll(/^\s+([a-z_]+): require\('\.\.\/\.\.\/\.\.\/assets\/coaches\/([a-z_]+\.jpg)'\),$/gm)];
+  assert.deepEqual(entries.map((m) => m[1]), policy.COACH_PERSONAS.map((p) => p.id), 'one entry per persona, canonical order');
+  const files = await readdir(join(appDir, 'assets/coaches'));
+  assert.deepEqual(files.sort(), policy.COACH_PERSONAS.map((p) => `${p.id}.jpg`).sort(), 'only the six JPGs (no 1024 px PNGs) in the bundle');
+  for (const [, id, file] of entries) {
+    assert.equal(file, `${id}.jpg`, `${id} maps to its own face`);
+    const buf = await readFile(join(appDir, 'assets/coaches', file));
+    const { width, height } = jpegSize(buf);
+    assert.equal(width, height, `${file} is square`);
+    assert.ok(width >= 504 && width <= 600, `${file} is ${width}px: sharp at 3x for the 168 pt call portrait, no larger`);
+    assert.ok(buf.length <= 90_000, `${file} is ${buf.length} bytes`);
+  }
+});
+
+test('coach portraits: every coach surface uses CoachAvatar, faces follow the tier', async () => {
+  const avatarSrc = await src('src/components/coach/CoachAvatar.tsx');
+  assert.match(avatarSrc, /coachPortraitSources\(remote, Boolean\(bundled\)\)/);
+  assert.match(avatarSrc, /onError=\{\(\) => setStep\(\(n\) => n \+ 1\)\}/);
+  assert.match(avatarSrc, /const faces = visibleRosterForTier\(tier, personas\);\s*if \(faces\.length === 0\) return null;/);
+  for (const file of ['src/components/coach/CoachRosterGrid.tsx', 'src/components/coach/LiveCallSession.tsx']) {
+    const text = await src(file);
+    assert.match(text, /<CoachAvatar persona=/, `${file} shows the coach's face`);
+    assert.doesNotMatch(text, /portraitUrl/, `${file} must not read the R2 URL itself (it would skip the bundled face)`);
+  }
+  assert.match(await src('app/settings/plan.tsx'), /<CoachFaceRow tier=\{coachAccess\.tier\} \/>/);
+  assert.match(await src('src/billing/PlanChoice.tsx'), /<CoachFaceRow tier=\{coachAccess\?\.tier \?\? 'none'\} \/>/);
+  assert.match(await src('app/review.tsx'), /<CoachAvatar persona=\{activePersona\}/);
+});
+
+test("Cindy's fictional-character small print is on her coach card, the call card and the call screen", async () => {
+  assert.equal(policy.CINDY_CHARACTER_NOTICE, 'Cindy Mercer is a fictional, AI-generated character. Any resemblance to any real person, or to any character in film or television, is coincidental.');
+  const avatarSrc = await src('src/components/coach/CoachAvatar.tsx');
+  assert.match(avatarSrc, /if \(personaId !== CINDY_PERSONA_ID\) return null;\s*return onCall \? <Small tone="onCallMuted">\{CINDY_CHARACTER_NOTICE\}<\/Small> : <Muted>\{CINDY_CHARACTER_NOTICE\}<\/Muted>;/);
+  const grid = await src('src/components/coach/CoachRosterGrid.tsx');
+  assert.match(grid, /<Muted>\{cindy\.aiDisclosureLine \|\| COACH_AI_DISCLOSURE_LINE\}<\/Muted>\s*<CoachCharacterNotice personaId=\{cindy\.id\} \/>/, 'single coach card');
+  assert.match(grid, /<CoachCharacterNotice personaId=\{persona\.id\} \/>/, 'grid cell');
+  const call = await src('src/components/coach/LiveCallSession.tsx');
+  assert.match(call, /<Muted>\{view\.disclosure[^\n]*\n\s*<CoachCharacterNotice personaId=\{persona\.id\} \/>/, 'call card');
+  assert.match(call, /<Small tone="onCallMuted">\{view\.disclosure[^\n]*\n\s*<CoachCharacterNotice personaId=\{persona\.id\} onCall \/>/, 'full-screen call');
+  for (const file of ['src/billing/PlanChoice.tsx', 'app/settings/plan.tsx', 'app/settings/index.tsx']) {
+    assert.match(await src(file), /<Muted>\{CINDY_CHARACTER_NOTICE\}<\/Muted>/, file);
+  }
+  for (const [file, key] of [['store/app-store.json', 'description'], ['store/google-play.json', 'fullDescription']]) {
+    assert.ok(JSON.parse(await src(file))[key].trimEnd().endsWith(policy.CINDY_CHARACTER_NOTICE), `${file} ends with the notice`);
+  }
+});
+
+test('no show, network or company name, and no six-coach copy, anywhere in the app or the store text', async () => {
+  const banned = /\b(billions|showtime|paramount|wendy)\b/i;
+  const roots = [appDir, fileURLToPath(new URL('../../../packages/policy/src/', import.meta.url)), fileURLToPath(new URL('../../../packages/domain/src/', import.meta.url))];
+  const skip = new Set(['node_modules', 'dist', 'test', '.expo', 'android', 'ios', 'screenshots', 'android-capture']);
+  const hits = [];
+  let scanned = 0;
+  async function walk(dir) {
+    for (const entry of await readdir(dir, { withFileTypes: true })) {
+      if (skip.has(entry.name) || entry.name.startsWith('.')) continue;
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) await walk(path);
+      else if (/\.(tsx?|jsx?|mjs|json|md|txt|html)$/.test(entry.name)) {
+        scanned += 1;
+        const text = await readFile(path, 'utf8');
+        if (banned.test(text)) hits.push(path);
+        // Her ruling 4 Dec 2026: one coach. Nothing in the app or store text sells six.
+        if (/\ball 6\b|\b6 AI\b|\bsix AI\b|\b6 coaches\b/i.test(text)) hits.push(`${path} (six coaches)`);
+      }
+    }
+  }
+  for (const root of roots) await walk(root);
+  assert.ok(scanned > 100, `scanned ${scanned} files`);
+  assert.ok(scanned && (await readFile(join(appDir, 'store/app-store.json'), 'utf8')).length > 0);
+  assert.deepEqual(hits, []);
 });

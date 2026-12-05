@@ -157,3 +157,54 @@ test('stale calls are listed for the cron; lookups by vendor session work; only 
   await rejects(h.as(C, `select public.apm_service_coach_mark_live_call_closing($1)`, [call(1)]), /permission denied/);
   await rejects(h.as(C, `select * from private.coach_provider_spend`), /permission denied/);
 });
+
+// 0114: the account-wide open-call limit (Tavus Starter runs one conversation at a time).
+const D = U(71); const E = U(72); const F = U(73);
+const openLimited = async (callId, user, req, maxOpen, { provider = 'tavus', mode = 'video', max = 600, rate = 6112, min = 30, cap = 1_000_000_000 } = {}) =>
+  (await h.service(`select public.apm_service_coach_open_live_call_limited($1, $2, $3, $4, 'cindy_mercer', $5, $6, $7, $8, $9, 31, $10) as r`, [callId, user, provider, mode, req, max, rate, min, cap, maxOpen])).rows[0].r;
+
+test('0114: with one Tavus stream, a second member is refused as busy before any reservation; a replay and a settled call do not block', async () => {
+  await h.admin(`insert into auth.users (id, email) values ($1, 'd@example.test'), ($2, 'e@example.test'), ($3, 'f@example.test')`, [D, E, F]);
+  for (const u of [D, E, F]) await h.service(`select public.apm_service_coach_ensure_monthly_grant($1, to_char(now() at time zone 'UTC', 'YYYY-MM'), 3600)`, [u]);
+  // Clear every earlier test's unsettled tavus call so this test owns the count.
+  await h.admin(`update private.coach_live_calls set status = 'settled' where provider = 'tavus'`);
+
+  const first = await openLimited(call(140), D, 'req-d-0001', 1);
+  assert.equal(first.opened, true);
+  const before = await balance(E);
+  const busy = await openLimited(call(141), E, 'req-e-0001', 1);
+  assert.equal(busy.opened, false);
+  assert.equal(busy.reason, 'provider_busy');
+  assert.equal(await balance(E), before, 'nothing reserved from the refused member');
+  assert.equal((await h.admin(`select count(*)::int as n from private.coach_live_calls where call_id = $1`, [call(141)])).rows[0].n, 0, 'no row for the refused call');
+
+  // The open member's retried start replays its own call, never "busy".
+  const replay = await openLimited(call(142), D, 'req-d-0001', 1);
+  assert.equal(replay.replayed, true);
+  assert.equal(replay.callId, call(140));
+
+  // Voice is a different vendor: not blocked by the video stream.
+  const voice = await openLimited(call(143), F, 'req-f-0001', 50, { provider: 'elevenlabs', mode: 'voice' });
+  assert.equal(voice.opened, true);
+
+  // A call the vendor has not confirmed ended ('closing') still holds the stream.
+  await h.service(`select public.apm_service_coach_mark_live_call_closing($1)`, [call(140)]);
+  assert.equal((await openLimited(call(144), E, 'req-e-0002', 1)).reason, 'provider_busy');
+
+  // Settled: the stream is free again.
+  await settle(call(140), 60, 60, 60 * 6112, 'vendor');
+  const after = await openLimited(call(145), E, 'req-e-0003', 1);
+  assert.equal(after.opened, true);
+
+  // A higher limit (a bigger plan) lets a second stream in.
+  const second = await openLimited(call(146), D, 'req-d-0002', 2);
+  assert.equal(second.opened, true);
+});
+
+test('0114: a missing or absurd limit is refused, and only the service role reaches it', async () => {
+  for (const bad of [0, 51, null]) await rejects(openLimited(call(150), F, `req-f-bad-${bad}`, bad), /coach_invalid_request/);
+  const sql = `select public.apm_service_coach_open_live_call_limited($1, $2, 'tavus', 'video', 'cindy_mercer', 'req-f-9999', 60, 0, 0, 999999999, 31, 1)`;
+  await rejects(h.as(F, sql, [call(151), F]), /permission denied/);
+  await rejects(h.asRole('anon', null, sql, [call(151), F]), /permission denied/);
+  await rejects(h.as(F, `select private.apm_coach_open_live_call_limited($1, $2, 'tavus', 'video', 'cindy_mercer', 'req-f-9998', 60, 0, 0, 999999999, 31, 1)`, [call(152), F]), /permission denied/);
+});

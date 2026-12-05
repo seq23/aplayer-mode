@@ -6,13 +6,13 @@ import { z } from 'zod';
 import { buildDailyPlan, reprintAgenda, weeklyDebrief, carryForwardProblem, continuityView, dayInsight, midDayReplanDecision, scoreAgendaDay, selectForeground } from '@apm/planning';
 import { buildRadarItems } from '@apm/radar';
 import { AREA_KEYS, toAreaKey, type ActionRecord, type AutonomyLevel, type OperatingModeKey, type SubscriptionEntitlement } from '@apm/domain';
-import { autonomyLabels, BILLING_PRODUCTS, capabilitiesForPlan, COACH_AI_DISCLOSURE_LINE, COACH_BILLING_PRODUCTS, COACH_BUNDLE_PRICE, COACH_MEDIA_LIMITS, COACH_PERSONA_IDS, COACH_REVENUECAT_CONFIG, formatUsdCents, PLAN_PRICES, REVENUECAT_CONFIG, VIRTUAL_COACH_ADDON_PRICE, type CoachPersonaId, type PaidPlan, forbiddenStandingActions, localMoment, maxAutonomyForPlan, planHasCapability, planPriceLabels, productPlanPolicies, standingActionClasses, STANDING_RULE_MAX_DAYS, validateStandingConstraints, type ActionDomain, type ProductPlan } from '@apm/policy';
+import { autonomyLabels, BILLING_PRODUCTS, capabilitiesForPlan, COACH_AI_DISCLOSURE_LINE, COACH_BILLING_PRODUCTS, COACH_BUNDLE_PRICE, COACH_LIVE_NOTICE_VERSION, COACH_MEDIA_LIMITS, COACH_PERSONA_IDS, COACH_REVENUECAT_CONFIG, formatUsdCents, PLAN_PRICES, REVENUECAT_CONFIG, VIRTUAL_COACH_ADDON_PRICE, type CoachPersonaId, type PaidPlan, forbiddenStandingActions, localMoment, maxAutonomyForPlan, planHasCapability, planPriceLabels, productPlanPolicies, standingActionClasses, STANDING_RULE_MAX_DAYS, validateStandingConstraints, type ActionDomain, type ProductPlan } from '@apm/policy';
 import { authenticateRequest, devBypassMisconfigured, verifyAccessToken } from './auth';
 import { claimIntakeInstall, deleteAuthUser, finishIntakeInstall, getIntakeDraft, hasServiceCredential, mergeAnonymousDraft, saveIntakeDraft } from './intakeRepository';
 import { synthesizeIntake } from './intakeSynthesis';
 import { AGE_GATE_OPEN_ROUTES, AGE_REQUIRED_BODY, AgeConfirmationRequired, ageConfirmed, carryConsents, CONSUMER_HEALTH_POLICY_VERSION, getConsentState, HEALTH_REQUIRED_BODY, healthConsentActive, recordConsent, withoutHealthData } from './consent';
 import type { ApiEnv } from './env';
-import { coachDynamicClipsEnabled, coachLiveVoiceEnabled } from './env';
+import { coachDynamicClipsEnabled, coachLiveVideoEnabled, coachLiveVoiceEnabled } from './env';
 import { restErrorMessage, serviceRpc, SERVICE_ROLE_TOKEN, SupabaseRestError, supabaseRest } from './db';
 import { claimPrecheckout, attachPrecheckout, billingOfferingFor, fetchCoachAccessSummary, foundingPlaces, foundingPlacesFrom, handleRevenueCatWebhook, reconcileBillingFor, webCustomerPortalFor, type CoachAccessSummary } from './billing';
 import {
@@ -53,7 +53,7 @@ import { syncEmailSignals } from './connectors/email';
 import { closeCoachingSession, coach } from './coaching';
 import { createDynamicClip, getDynamicClipForUser, handleAvatarWebhook, serializeDynamicClip } from './avatar';
 import { synthesizeVoiceNote } from './voice';
-import { endLiveCall, handleElevenLabsWebhook, handleTavusWebhook, startLiveCall } from './coach/liveCalls';
+import { acceptLiveNotice, endLiveCall, handleElevenLabsWebhook, handleTavusWebhook, liveNoticeAccepted, startLiveCall } from './coach/liveCalls';
 import { reviewLogin } from './reviewLogin';
 import { CoachMediaRefused, coachMediaRefusalResponse, limiterAllows, PaidCallRefused, paidRefusal, paidRouteAllowed } from './paidCalls';
 import { LAUNCH_UPDATES_ORIGINS, launchUpdatesSignup } from './launchUpdates';
@@ -762,7 +762,7 @@ app.get('/v1/billing/offering', async (c) => {
     offeringId: offering.offering === 'founding' ? REVENUECAT_CONFIG.foundingOffering : REVENUECAT_CONFIG.defaultOffering,
     coachOfferingId: COACH_REVENUECAT_CONFIG.coachOffering,
     // The paywall sells live calls and video recaps only while their production switch is on.
-    coachLive: { liveCalls: coachLiveVoiceEnabled(c.env), videoRecaps: coachDynamicClipsEnabled(c.env) },
+    coachLive: { liveCalls: coachLiveVoiceEnabled(c.env), liveVideo: coachLiveVideoEnabled(c.env), videoRecaps: coachDynamicClipsEnabled(c.env) },
     appUserId: user.id,
     products: BILLING_PRODUCTS.filter((item) => offering.offering === 'founding' || item.offer === 'standard').map(({ productId, store, plan, period, offer }) => ({ productId, store, plan, period, offer })),
     coachProducts: COACH_BILLING_PRODUCTS.map(({ productId, store, plan, period, offer, entitlementScope }) => ({ productId, store, plan, period, offer, entitlementScope })),
@@ -1522,7 +1522,7 @@ app.put('/v1/apm/coach/persona', async (c) => {
     return c.json({
       error: resolved.error,
       message: resolved.error === 'coach_persona_not_entitled'
-        ? 'Unlock all 6 coaches with Virtual AI Coach or the Autopilot + Virtual AI Coach bundle.'
+        ? 'Unlock every AI coach with Virtual AI Coach or the Autopilot + Virtual AI Coach bundle.'
         : 'Choosing an AI coaching persona requires Autopilot or Virtual AI Coach.',
     }, 403);
   }
@@ -1788,6 +1788,23 @@ app.post('/v1/apm/coach/live/start', async (c) => {
     }
     throw error;
   }
+});
+
+// The one-tap notice before a member's first live call (her ruling 4 Dec 2026). GET says whether
+// the current version is accepted; POST stores the acceptance (time + version) server-side.
+app.get('/v1/apm/coach/live/notice', async (c) => {
+  const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
+  const accepted = await liveNoticeAccepted(c.env, user.id);
+  if (accepted === 'unknown') return c.json({ error: 'live_notice_unreadable' }, 503);
+  return c.json({ noticeVersion: COACH_LIVE_NOTICE_VERSION, accepted });
+});
+app.post('/v1/apm/coach/live/notice', async (c) => {
+  const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
+  const parsed = z.object({ noticeVersion: z.string().max(40) }).strict().safeParse((await c.req.json().catch(() => ({}))) ?? {});
+  if (!parsed.success) return c.json({ error: 'invalid_request' }, 400);
+  const saved = await acceptLiveNotice(c.env, user.id, parsed.data.noticeVersion);
+  if (!saved.ok) return c.json({ error: saved.error, noticeVersion: COACH_LIVE_NOTICE_VERSION }, saved.status);
+  return c.json({ noticeVersion: COACH_LIVE_NOTICE_VERSION, accepted: true, acceptedAt: saved.acceptedAt });
 });
 
 // Hang-up. The app sends no call length: the server ends the vendor session and reads the

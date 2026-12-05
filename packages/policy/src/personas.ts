@@ -10,6 +10,14 @@
 
 export const CINDY_PERSONA_ID = 'cindy_mercer' as const;
 
+/**
+ * Small print wherever Cindy's face or call appears, and in full under Settings → Legal and the
+ * store descriptions (her order 4 Dec 2026). Generic on purpose: no show, network or company is
+ * named anywhere in the app or the store text (a test refuses those names).
+ */
+export const CINDY_CHARACTER_NOTICE =
+  'Cindy Mercer is a fictional, AI-generated character. Any resemblance to any real person, or to any character in film or television, is coincidental.';
+
 export type CoachPersonaId =
   | 'cindy_mercer'
   | 'monique_grant'
@@ -25,6 +33,25 @@ export type CoachAccessTier = 'none' | 'cindy_only' | 'full_coach';
 /** Required R-PRF-02 disclosure shown on every persona card, clip, and live session. */
 export const COACH_AI_DISCLOSURE_LINE =
   'AI coaching persona — not a human coach, therapist, or licensed advisor.';
+
+/**
+ * The one-tap notice before a member's first live call (her ruling 4 Dec 2026: "yes with a one
+ * tap notice"). The server refuses a live call until the member has accepted THIS version;
+ * bumping the version asks everyone again. Keep every line true: the live-call context sends
+ * only the fields named here (services/api/src/coach/liveCalls.ts buildLiveCallContext).
+ */
+export const COACH_LIVE_NOTICE_VERSION = '2026-12-04.1';
+export const COACH_LIVE_NOTICE = {
+  title: 'Before your first live call',
+  lines: [
+    'Live calls run on two outside services: ElevenLabs carries the voice and Tavus carries the video.',
+    'So your coach knows you, they receive your north star goal and your current focus. Nothing else from your account is sent: no journal, notes, check-ins or calendar.',
+    'They also receive what you say on the call, and on a video call your camera picture.',
+    'Those services may keep call data, such as recordings and transcripts, under their own policies.',
+  ],
+  continueLabel: 'Continue to the call',
+  backLabel: 'Go back',
+} as const;
 
 export interface CoachPersonaDefinition {
   id: CoachPersonaId;
@@ -105,14 +132,30 @@ export function coachPersonaById(id: string): CoachPersonaDefinition | undefined
 }
 
 /**
+ * THE switch for which coaches anyone can see or use. Her ruling, 4 Dec 2026: "if we can only afford
+ * one 1 face then cindy is the only coach the others are parked/hidden until we can add more coaches -
+ * users can only use cindy". The other five stay defined above (data, prompts, portraits kept) but are
+ * parked: no screen, roster, preference, call, clip or voice note may serve them. Adding a coach back is
+ * adding its id here.
+ */
+export const ACTIVE_COACH_IDS: readonly [CoachPersonaId, ...CoachPersonaId[]] = [CINDY_PERSONA_ID];
+
+export function isActiveCoachId(value: unknown): value is CoachPersonaId {
+  return typeof value === 'string' && (ACTIVE_COACH_IDS as readonly string[]).includes(value);
+}
+
+/** The active coaches in canonical order (COACH_PERSONAS order, filtered by ACTIVE_COACH_IDS). */
+export const ACTIVE_COACH_PERSONAS: ReadonlyArray<CoachPersonaDefinition> = COACH_PERSONAS.filter((persona) => isActiveCoachId(persona.id));
+
+/**
  * Personas a user may select and hear at the given server-computed access tier:
  *   - none       -> [] (default APM text coach only)
  *   - cindy_only -> [Cindy Mercer] (Tier 3 Autopilot)
- *   - full_coach -> all 6 personas (Virtual AI Coach standalone/stacked or Autopilot + Coach Bundle)
+ *   - full_coach -> every ACTIVE coach (today Cindy Mercer only; ACTIVE_COACH_IDS)
  */
 export function allowedPersonasForAccess(tier: CoachAccessTier): ReadonlyArray<CoachPersonaDefinition> {
-  if (tier === 'full_coach') return COACH_PERSONAS;
-  if (tier === 'cindy_only') return COACH_PERSONAS.filter((persona) => persona.id === CINDY_PERSONA_ID);
+  if (tier === 'full_coach') return ACTIVE_COACH_PERSONAS;
+  if (tier === 'cindy_only') return ACTIVE_COACH_PERSONAS.filter((persona) => persona.id === CINDY_PERSONA_ID);
   return [];
 }
 
@@ -168,14 +211,24 @@ export const COACH_MEDIA_LIMITS = {
   /**
    * Account-wide spend cap per live-call vendor, in micro-USD over a rolling
    * `liveCallCapWindowDays` window (never a calendar month, so no time zone or vendor billing
-   * date can reset it early). Each default sits below the funded wallet: Tavus Free plan is
-   * about 20 live minutes ($6.00 here is about 17 minutes at the Builder overage rate), and the
-   * ElevenLabs pay-as-you-go balance (23,736 credits on 4 Dec 2026). Override per deploy with
-   * COACH_PROVIDER_CAPS_MICROUSD (JSON) when a wallet is topped up.
+   * date can reset it early). Each default sits at or below the funded wallet: Tavus Starter
+   * ($22/month, 60 conversation minutes, no overage; her yes 4 Dec 2026) is booked at $22 per 60
+   * minutes, so $22.00 here is exactly the plan's 60 minutes; the ElevenLabs pay-as-you-go balance
+   * (23,736 credits on 4 Dec 2026). Override per deploy with COACH_PROVIDER_CAPS_MICROUSD (JSON)
+   * when a plan changes.
    */
   liveCallProviderCapMicroUsdDefault: {
-    tavus: 6_000_000,
+    tavus: 22_000_000,
     elevenlabs: 4_000_000,
+  },
+  /**
+   * Account-wide open live calls per vendor (0114, under the vendor lock). Tavus Starter runs ONE
+   * conversation at a time; a second video start falls back to voice before any vendor call.
+   * ElevenLabs has no limit of ours here (its own refusal maps to "full", text keeps working).
+   */
+  liveCallMaxOpen: {
+    tavus: 1,
+    elevenlabs: 50,
   },
   liveCallCapWindowDays: 31,
   /** Default global daily media circuit breaker in micro-USD ($250.00/UTC day). */

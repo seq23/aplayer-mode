@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AppState, View } from 'react-native';
 import type { PurchasesPackage } from 'react-native-purchases';
 import type { BillingPeriod, CoachBillingPlan, PaidPlan } from '@apm/policy';
+import { CINDY_CHARACTER_NOTICE } from '@apm/policy';
+import { CoachFaceRow } from '../components/coach/CoachAvatar';
 import { Body, Button, Card, CardTitle, ChoiceRow, Disclosure, Figure, Heading, KeyValue, Label, Muted, Pill, Row, SectionTitle, Small, Stack, Tile, Toast, uiStyles } from '../components/ui';
 import { fetchBillingOffering, fetchProductPlan, fetchWebBillingPortal, reconcileBilling, type BillingOfferingResponse, type ProductPlanResponse } from '../api/apmApi';
 import { useSession } from '../state/session';
@@ -339,6 +341,9 @@ export function PlanChoice({ games = [], onboarding = false, onFinished, onProdu
 
       <SectionTitle>{VIRTUAL_COACH_COPY.sectionTitle}</SectionTitle>
       <Body muted>{VIRTUAL_COACH_COPY.sectionLead}</Body>
+      {/* Faces only for coaches this member already has: Tier 1/2 see none, everyone else Cindy only (ACTIVE_COACH_IDS). */}
+      <CoachFaceRow tier={coachAccess?.tier ?? 'none'} />
+      <Muted>{CINDY_CHARACTER_NOTICE}</Muted>
       {coachAccess?.duplicateWarning ? (
         <Card tone="warning">
           <CardTitle>{duplicateCopy.title}</CardTitle>

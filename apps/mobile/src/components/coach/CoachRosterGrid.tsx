@@ -1,10 +1,11 @@
 import { virtualCoachCopy } from '../../content/sell';
-import { Image, View } from 'react-native';
+import { View } from 'react-native';
 import { COACH_AI_DISCLOSURE_LINE, type CoachAccessTier, type CoachPersonaId } from '@apm/policy';
 import type { CoachPersonaRosterItem } from '../../api/apmApi';
 import { radius, spacing, useThemedStyles, type Theme } from '../../theme';
 import { Body, Button, Card, CardTitle, Fill, Label, LinkButton, Muted, Pill, Row, Small, Stack } from '../ui';
-import { coachRosterRows, personaInitials, visibleRosterForTier } from './roster';
+import { CoachAvatar, CoachCharacterNotice } from './CoachAvatar';
+import { coachRosterRows, visibleRosterForTier } from './roster';
 
 export interface CoachRosterGridProps {
   tier: CoachAccessTier;
@@ -22,7 +23,8 @@ export interface CoachRosterGridProps {
  * Virtual AI Coach selector (docs/39 §3):
  *   - none       -> renders nothing (Tier 1/2 never see coach portraits or previews)
  *   - cindy_only -> renders ONLY Cindy Mercer + one calm link to Bundle
- *   - full_coach -> calm 2x3 grid of all 6 AI coaches with active Moss ring & intro preview
+ *   - full_coach -> the one active coach's card while only one is active (today: Cindy Mercer,
+ *                   ACTIVE_COACH_IDS); a calm 2-column grid with the Moss ring once more are added back
  */
 export function CoachRosterGrid({
   tier,
@@ -39,16 +41,16 @@ export function CoachRosterGrid({
 
   if (tier === 'none' || visible.length === 0) return null;
 
-  if (tier === 'cindy_only') {
+  if (tier === 'cindy_only' || visible.length === 1) {
     const cindy = visible[0]!;
     return (
       <Card tone="accent">
         <Row justify="space-between" wrap gap="xs">
-          <Label tone="accent">Your Autopilot AI coach</Label>
+          <Label tone="accent">{tier === 'cindy_only' ? 'Your Autopilot AI coach' : 'Your AI coach'}</Label>
           <Pill tone="solid">AI persona</Pill>
         </Row>
         <Row gap="sm" align="center">
-          <CoachPortrait persona={cindy} active />
+          <CoachAvatar persona={cindy} size={56} ring="active" />
           <Fill>
             <CardTitle>{cindy.displayName}</CardTitle>
             <Small tone="inkMuted">{cindy.tagline}</Small>
@@ -64,7 +66,8 @@ export function CoachRosterGrid({
           />
         ) : null}
         <Muted>{cindy.aiDisclosureLine || COACH_AI_DISCLOSURE_LINE}</Muted>
-        {onExploreBundle ? (
+        <CoachCharacterNotice personaId={cindy.id} />
+        {tier === 'cindy_only' && onExploreBundle ? (
           <LinkButton
             label={virtualCoachCopy({ liveCalls, videoRecaps: false }).bundleLink}
             onPress={onExploreBundle}
@@ -80,7 +83,7 @@ export function CoachRosterGrid({
     <Stack gap="sm">
       <Row justify="space-between" wrap gap="xs">
         <Label tone="accent">Choose your AI coach</Label>
-        <Pill>6 AI personas · switch anytime</Pill>
+        <Pill>{`${visible.length} AI personas · switch anytime`}</Pill>
       </Row>
       <Muted>{COACH_AI_DISCLOSURE_LINE}</Muted>
       {rows.map((pair, rowIndex) => (
@@ -91,12 +94,13 @@ export function CoachRosterGrid({
             return (
               <View key={persona.id} style={[s.cell, active && s.cellActive]}>
                 <Stack gap="xs">
-                  <Row justify="space-between" align="flex-start" gap="xs">
-                    <CoachPortrait persona={persona} active={active} />
+                  <Row justify="space-between" align="flex-start" gap="xs" wrap>
+                    <CoachAvatar persona={persona} size={56} ring={active ? 'active' : 'idle'} />
                     {active ? <Pill tone="solid">Active</Pill> : <Pill>AI</Pill>}
                   </Row>
                   <CardTitle>{persona.displayName}</CardTitle>
                   <Small tone="inkMuted">{persona.tagline}</Small>
+                  <CoachCharacterNotice personaId={persona.id} />
                   <Stack gap="xxs">
                     {!active ? (
                       <Button
@@ -126,32 +130,6 @@ export function CoachRosterGrid({
   );
 }
 
-function CoachPortrait({ persona, active }: { persona: CoachPersonaRosterItem; active: boolean }) {
-  const s = useThemedStyles(rosterStyles);
-  const portraitUrl = persona.clips?.portraitUrl;
-  if (portraitUrl) {
-    return (
-      <View style={[s.portraitRing, active && s.portraitRingActive]}>
-        <Image
-          source={{ uri: portraitUrl }}
-          style={s.portraitImage}
-          accessibilityLabel={`${persona.displayName}, AI coaching persona`}
-        />
-      </View>
-    );
-  }
-  return (
-    <View
-      accessible
-      accessibilityRole="image"
-      accessibilityLabel={`${persona.displayName}, AI coaching persona`}
-      style={[s.portraitRing, active && s.portraitRingActive, s.monogram]}
-    >
-      <Small strong tone={active ? 'onAccent' : 'ink'}>{personaInitials(persona.displayName)}</Small>
-    </View>
-  );
-}
-
 const rosterStyles = ({ colors }: Theme) => ({
   gridRow: {
     flexDirection: 'row' as const,
@@ -170,26 +148,5 @@ const rosterStyles = ({ colors }: Theme) => ({
     backgroundColor: colors.accentSoft,
     borderColor: colors.accent,
     borderWidth: 2,
-  },
-  portraitRing: {
-    width: 48,
-    height: 48,
-    borderRadius: radius.pill,
-    borderWidth: 2,
-    borderColor: colors.line,
-    overflow: 'hidden' as const,
-    alignItems: 'center' as const,
-    justifyContent: 'center' as const,
-  },
-  portraitRingActive: {
-    borderColor: colors.accent,
-  },
-  portraitImage: {
-    width: 44,
-    height: 44,
-    borderRadius: radius.pill,
-  },
-  monogram: {
-    backgroundColor: colors.surfaceMuted,
   },
 });

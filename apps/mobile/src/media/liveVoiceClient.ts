@@ -1,24 +1,115 @@
-// Layer 4 live real-time voice client helper (docs/39 §4).
-// Connects to the short-lived signed ElevenLabs Conversational AI WebSocket URL
-// returned by POST /v1/apm/coach/live/start (through media/avatarSession.ts).
+// Live voice call transport (docs/39 §4): two-way audio with the ElevenLabs coach agent over
+// WebRTC. The server's start route returns a one-call conversation token (never the API key)
+// and the session variables (goal and focus only); this file opens the call with them.
+// Echo: the browser's WebRTC stack and the phone's voice-processing audio session (set up by
+// ./callRuntime on native) cancel the speaker in the mic, so the coach never hears itself.
+import './callRuntime';
+import { Conversation } from '@elevenlabs/client';
 
 export interface LiveVoiceConnection {
-  sendTextTurn: (text: string) => void;
   setMuted: (muted: boolean) => void;
-  close: () => void;
+  /** Ends the vendor session. Safe to call more than once. */
+  close: () => Promise<void>;
 }
 
 export interface LiveVoiceHandlers {
   onOpen?: () => void;
   onCoachTranscript?: (text: string) => void;
   onUserTranscript?: (text: string) => void;
+  /** The coach started (true) or stopped (false) talking: drives the speaking ring on the call screen. */
+  onCoachSpeaking?: (speaking: boolean) => void;
   onError?: () => void;
   onClose?: () => void;
 }
 
-/** The first frame of a call: session variables only, never a prompt override. */
-export function liveVoiceInitiationFrame(dynamicVariables: Record<string, string>) {
-  return { type: 'conversation_initiation_client_data', dynamic_variables: { ...dynamicVariables } };
+export interface VoiceJoin {
+  conversationToken: string;
+  dynamicVariables: Record<string, string>;
+}
+
+/** The narrow slice of the ElevenLabs SDK this app uses (injected in tests). */
+export interface VoiceSdkSession {
+  setMicMuted: (muted: boolean) => void;
+  endSession: () => Promise<void>;
+}
+export type StartVoiceSession = (options: Record<string, unknown>) => Promise<VoiceSdkSession>;
+
+const defaultStart: StartVoiceSession = (options) =>
+  Conversation.startSession(options as unknown as Parameters<typeof Conversation.startSession>[0]) as unknown as Promise<VoiceSdkSession>;
+
+/**
+ * The session options sent to ElevenLabs: the token and the session variables, nothing else.
+ * No prompt, first-message or voice override (the coach agents refuse overrides).
+ */
+export function liveVoiceSessionOptions(join: VoiceJoin) {
+  return {
+    conversationToken: join.conversationToken,
+    connectionType: 'webrtc' as const,
+    dynamicVariables: { ...join.dynamicVariables },
+  };
+}
+
+/**
+ * Opens the call. Resolves once the vendor session exists; rejects when the mic is refused or
+ * the network fails (the caller then hangs up on the server so the minutes come back).
+ * `isCancelled` is read when the SDK finally connects: if the person hung up while it was still
+ * connecting, the session is ended at once, so no vendor call runs on with nobody on it.
+ */
+export async function connectLiveVoice(
+  join: VoiceJoin,
+  handlers: LiveVoiceHandlers,
+  deps: { start?: StartVoiceSession; isCancelled?: () => boolean } = {},
+): Promise<LiveVoiceConnection> {
+  if (!join.conversationToken) throw new Error('missing_conversation_token');
+  const start = deps.start ?? defaultStart;
+  let closed = false;
+  const session = await start({
+    ...liveVoiceSessionOptions(join),
+    onConnect: () => {
+      if (!closed) handlers.onOpen?.();
+    },
+    onMessage: (msg: { source?: string; message?: string }) => {
+      const text = typeof msg?.message === 'string' ? msg.message.trim() : '';
+      if (!text || closed) return;
+      if (msg.source === 'ai') handlers.onCoachTranscript?.(text);
+      else if (msg.source === 'user') handlers.onUserTranscript?.(text);
+    },
+    onModeChange: (prop: { mode?: string }) => {
+      if (!closed) handlers.onCoachSpeaking?.(prop?.mode === 'speaking');
+    },
+    onError: () => {
+      if (!closed) handlers.onError?.();
+    },
+    onDisconnect: (details: { reason?: string }) => {
+      if (closed) return;
+      closed = true;
+      if (details?.reason === 'error') handlers.onError?.();
+      else handlers.onClose?.();
+    },
+  });
+
+  // Always ends the SDK session, even after a vendor disconnect: a second end is harmless and
+  // it stops the local mic and the native audio session.
+  const close = async () => {
+    closed = true;
+    await session.endSession().catch(() => undefined);
+  };
+
+  if (deps.isCancelled?.()) {
+    await close();
+    throw new Error('call_cancelled');
+  }
+
+  return {
+    setMuted: (muted) => {
+      try {
+        session.setMicMuted(muted);
+      } catch {
+        // The session is closing; nothing to mute.
+      }
+    },
+    close,
+  };
 }
 
 /** Formats remaining monthly live voice seconds for calm UI display. */
@@ -35,82 +126,4 @@ export function formatCallClock(seconds: number): string {
   const m = Math.floor(safe / 60);
   const s = safe % 60;
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
-}
-
-/**
- * Opens a signed ElevenLabs Conversational AI WebSocket session. The per-call context (safety
- * stop included) goes in as the agent's `session_context` variable: the agents refuse a prompt
- * override, so sending one would end the call at the first frame.
- */
-export function connectLiveVoiceSocket(
-  signedUrl: string,
-  dynamicVariables: Record<string, string>,
-  handlers: LiveVoiceHandlers,
-): LiveVoiceConnection | null {
-  if (!/^wss:\/\//.test(signedUrl) || typeof WebSocket === 'undefined') return null;
-
-  let muted = false;
-  const socket = new WebSocket(signedUrl);
-
-  socket.onopen = () => {
-    try {
-      socket.send(JSON.stringify(liveVoiceInitiationFrame(dynamicVariables)));
-    } catch {
-      handlers.onError?.();
-    }
-    handlers.onOpen?.();
-  };
-
-  socket.onmessage = (event) => {
-    if (typeof event.data !== 'string') return;
-    try {
-      const msg = JSON.parse(event.data) as Record<string, unknown>;
-      if (msg.type === 'ping' && typeof msg.ping_event === 'object' && msg.ping_event !== null) {
-        const eventId = (msg.ping_event as { event_id?: unknown }).event_id;
-        socket.send(JSON.stringify({ type: 'pong', event_id: eventId }));
-        return;
-      }
-      if (msg.type === 'agent_response' && typeof msg.agent_response_event === 'object' && msg.agent_response_event !== null) {
-        const text = (msg.agent_response_event as { agent_response?: unknown }).agent_response;
-        if (typeof text === 'string' && text.trim()) handlers.onCoachTranscript?.(text.trim());
-      }
-      if (msg.type === 'user_transcript' && typeof msg.user_transcription_event === 'object' && msg.user_transcription_event !== null) {
-        const text = (msg.user_transcription_event as { user_transcript?: unknown }).user_transcript;
-        if (typeof text === 'string' && text.trim()) handlers.onUserTranscript?.(text.trim());
-      }
-    } catch {
-      // Ignore unrecognized frames.
-    }
-  };
-
-  socket.onerror = () => {
-    handlers.onError?.();
-  };
-
-  socket.onclose = () => {
-    handlers.onClose?.();
-  };
-
-  return {
-    sendTextTurn: (text: string) => {
-      if (muted || socket.readyState !== WebSocket.OPEN) return;
-      try {
-        socket.send(JSON.stringify({ type: 'user_message', text }));
-      } catch {
-        // Ignore send errors on closing socket.
-      }
-    },
-    setMuted: (nextMuted: boolean) => {
-      muted = nextMuted;
-    },
-    close: () => {
-      try {
-        if (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING) {
-          socket.close();
-        }
-      } catch {
-        // Already closed.
-      }
-    },
-  };
 }

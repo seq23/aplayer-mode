@@ -380,3 +380,12 @@ test('the preview refuses Undo on anything production would refuse: a card not y
   assert.equal(still.find((action) => action.id === pendingMove.id).status, 'prepared', 'a refused Undo changes nothing');
   assert.equal(still.find((action) => action.id === replyCard.id).status, 'verified');
 });
+
+test('preview: the silent sample call leaves the live-minute balance as it was', async () => {
+  await previewRequest('/v1/preview/sample-account', { method: 'POST', body: '{}' });
+  const before = (await previewRequest('/v1/product/plan')).coachAccess.liveVoiceSecondsRemaining;
+  assert.ok(before > 0, 'the sample account has live minutes to keep');
+  const ended = await previewRequest('/v1/apm/coach/live/sample-call/end', { method: 'POST', body: '{}' });
+  assert.equal(ended.chargedSeconds, 0);
+  assert.equal(ended.remainingSeconds, before, 'a preview call that uses no minutes must not report the balance as spent');
+});

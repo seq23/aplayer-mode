@@ -1,5 +1,5 @@
 import type { LifeGraphSnapshot, OperatingModeKey } from '@apm/domain';
-import { COACH_AI_DISCLOSURE_LINE, COACH_MEDIA_LIMITS, type CoachAccessTier, type CoachPersonaId } from '@apm/policy';
+import { COACH_AI_DISCLOSURE_LINE, COACH_LIVE_NOTICE_VERSION, COACH_MEDIA_LIMITS, type CoachAccessTier, type CoachPersonaId } from '@apm/policy';
 import type { ApiEnv } from '../env';
 import { coachProviderCapMicroUsd } from '../env';
 import { serviceRpc } from '../db';
@@ -17,7 +17,6 @@ import {
 } from './avatarProvider';
 import { MODE_LIBRARY } from './modes';
 import { resolvePersonaForUser } from './personas';
-import { trackRulesForCoaching } from './tracks';
 
 /**
  * Live coach calls (voice on ElevenLabs, video on Tavus), owned end to end by the server:
@@ -37,6 +36,17 @@ export const LIVE_CALL_UNREADABLE_GIVE_UP_MS = 24 * 3_600_000;
 /** Margin past a join credential's lifetime before "no such session" counts as never started. */
 export const LIVE_CALL_JOIN_EXPIRY_MARGIN_SECONDS = 120;
 
+/**
+ * The ONLY member data a live call sends to the vendors (her ruling 4 Dec 2026, "yes with a one
+ * tap notice"): the north star goal and the current foreground focus. Never journal, notes,
+ * boundaries, tracks, check-ins, calendar or health. The notice (COACH_LIVE_NOTICE) says so.
+ */
+export function liveCallMemberContext(graph?: LifeGraphSnapshot): { goal?: string; focus?: string } {
+  const goal = graph?.personalOS?.northStar?.trim().slice(0, 300) || undefined;
+  const focus = graph?.projects?.find((p) => p.foreground && p.status === 'active')?.title?.trim().slice(0, 200) || undefined;
+  return { ...(goal ? { goal } : {}), ...(focus ? { focus } : {}) };
+}
+
 export function buildLiveCallContext(input: {
   promptOverlay: string;
   mode: OperatingModeKey;
@@ -51,16 +61,11 @@ export function buildLiveCallContext(input: {
     'Core BHPC laws: Never Miss Twice, Continuity > Intensity, No Catch-Up (never tell the user to catch up or double up), No Mid-Day Negotiation, Zeros Are Allowed, Minimum Viable Day.',
     'Safety stop: if the user expresses suicidal ideation, self-harm, domestic danger, chest pain, fainting, purging, or severe fasting, STOP coaching immediately and tell them to call or text 988 (US), call emergency services, or contact a clinician.',
   ];
-  if (input.graph?.personalOS) {
-    const os = input.graph.personalOS;
-    if (os.northStar) lines.push(`North star: ${os.northStar}`);
-    if (os.hardBoundaries.length) lines.push(`Hard boundaries: ${os.hardBoundaries.join('; ')}`);
-    const foreground = input.graph.projects.find((p) => p.foreground && p.status === 'active')?.title;
-    if (foreground) lines.push(`Foreground focus: ${foreground}`);
-    const tracks = trackRulesForCoaching(input.graph.tracks);
-    if (tracks.length) lines.push(`Active tracks: ${tracks.map((t) => t.name).join(', ')}`);
-  } else {
-    lines.push('Standalone Virtual AI Coach session (no Executive OS Life Graph configured): coach directly from what the user brings to the call.');
+  const member = liveCallMemberContext(input.graph);
+  if (member.goal) lines.push(`Their north star goal: ${member.goal}`);
+  if (member.focus) lines.push(`Their current focus: ${member.focus}`);
+  if (!member.goal && !member.focus) {
+    lines.push('Standalone Virtual AI Coach session (no goal or focus set yet): coach directly from what the user brings to the call.');
   }
   return lines.join('\n');
 }
@@ -99,7 +104,7 @@ function worstCaseBooking(call: StoredLiveCall, provider: LiveCallProvider): { b
 interface OpenResult {
   opened: boolean;
   replayed: boolean;
-  reason?: 'provider_cap' | 'call_in_progress' | 'minutes_depleted' | 'call_starting' | 'call_already_ended' | null;
+  reason?: 'provider_cap' | 'provider_busy' | 'call_in_progress' | 'minutes_depleted' | 'call_starting' | 'call_already_ended' | null;
   callId?: string;
   status?: string;
   providerSessionId?: string | null;
@@ -115,7 +120,7 @@ export type FinishOutcome =
   | { settled: true; replayed: boolean; chargedSeconds: number; remainingSeconds: number }
   | { settled: false; pending: true };
 
-type Refusal = { ok: false; status: 400 | 403 | 409 | 429 | 502 | 503; error: string; message: string; remainingSeconds?: number; fallback?: 'voice' };
+type Refusal = { ok: false; status: 400 | 403 | 409 | 429 | 502 | 503; error: string; message: string; remainingSeconds?: number; fallback?: 'voice'; noticeVersion?: string };
 
 export type StartLiveCallResult =
   | {
@@ -185,9 +190,11 @@ export async function finishLiveCall(env: ApiEnv, call: StoredLiveCall, source: 
   // "No such session" never proves a call was free once its join credential was handed out:
   // ElevenLabs' zero-retention agents return 404 for calls that really ran (their length comes
   // only in the signed post-call webhook). So a 404 waits for that webhook while the credential
-  // can still be used, and after that it is booked at the vendor's worst case on the cap. The
-  // person is not charged for a call nobody can prove happened.
-  const joinExpired = ageMs > (provider.joinValidSeconds + LIVE_CALL_JOIN_EXPIRY_MARGIN_SECONDS) * 1000;
+  // can still be used, plus the longest call the vendor allows (a call joined in the last second
+  // of the window can run that long before its webhook arrives and charges the person), plus a
+  // margin. Only after that is it booked at the vendor's worst case on the cap. The person is
+  // not charged for a call nobody can prove happened.
+  const joinExpired = ageMs > (provider.joinValidSeconds + LIVE_CALL_VENDOR_MAX_SECONDS + LIVE_CALL_JOIN_EXPIRY_MARGIN_SECONDS) * 1000;
   if (usage.state === 'never_started' && joinExpired) {
     const worst = worstCaseBooking(call, provider);
     const settled = await settleCall(env, call.callId, 0, worst.billedSeconds, worst.costMicroUsd, `${source}:vendor_not_found`);
@@ -210,7 +217,8 @@ async function getCall(env: ApiEnv, callId: string): Promise<StoredLiveCall | nu
 }
 
 async function openCall(env: ApiEnv, args: { callId: string; userId: string; provider: LiveCallProvider; personaId: CoachPersonaId; clientRequestId: string; maxSeconds: number }): Promise<OpenResult> {
-  return serviceRpc<OpenResult>(env, 'apm_service_coach_open_live_call', {
+  // 0114: the account-wide open-call limit (Tavus Starter: one video stream) under the vendor lock.
+  return serviceRpc<OpenResult>(env, 'apm_service_coach_open_live_call_limited', {
     p_call_id: args.callId,
     p_user_id: args.userId,
     p_provider: args.provider.id,
@@ -222,7 +230,30 @@ async function openCall(env: ApiEnv, args: { callId: string; userId: string; pro
     p_min_billed_seconds: args.provider.minBilledSeconds,
     p_cap_microusd: coachProviderCapMicroUsd(env, args.provider.id),
     p_window_days: COACH_MEDIA_LIMITS.liveCallCapWindowDays,
+    p_max_open: COACH_MEDIA_LIMITS.liveCallMaxOpen[args.provider.id],
   });
+}
+
+/** true, false, or 'unknown' when the store cannot be read (refused, never approved). */
+export async function liveNoticeAccepted(env: ApiEnv, userId: string): Promise<boolean | 'unknown'> {
+  try {
+    const accepted = await serviceRpc<unknown>(env, 'apm_service_coach_live_notice_accepted', { p_user_id: userId, p_notice_version: COACH_LIVE_NOTICE_VERSION });
+    return accepted === true ? true : accepted === false ? false : 'unknown';
+  } catch {
+    return 'unknown';
+  }
+}
+
+/** Stores the member's acceptance of the CURRENT notice version only; an old or forged version is refused. */
+export async function acceptLiveNotice(env: ApiEnv, userId: string, noticeVersion: string): Promise<{ ok: true; acceptedAt: string } | { ok: false; status: 409 | 503; error: string }> {
+  if (noticeVersion !== COACH_LIVE_NOTICE_VERSION) return { ok: false, status: 409, error: 'notice_version_changed' };
+  try {
+    const row = await serviceRpc<{ accepted?: unknown; acceptedAt?: unknown }>(env, 'apm_service_coach_accept_live_notice', { p_user_id: userId, p_notice_version: COACH_LIVE_NOTICE_VERSION });
+    if (row?.accepted !== true || typeof row.acceptedAt !== 'string') return { ok: false, status: 503, error: 'notice_not_saved' };
+    return { ok: true, acceptedAt: row.acceptedAt };
+  } catch {
+    return { ok: false, status: 503, error: 'notice_not_saved' };
+  }
 }
 
 export async function startLiveCall(input: {
@@ -256,6 +287,15 @@ export async function startLiveCall(input: {
   }
   const persona = resolved.persona.id;
   const provider = liveCallProviderFor(input.callMode);
+
+  // The one-tap notice (her ruling 4 Dec 2026): no vendor sees anything until the member has
+  // accepted the CURRENT notice version. A failed read refuses; it never lets the call through.
+  const notice = await liveNoticeAccepted(env, input.userId);
+  if (notice !== true) {
+    return notice === 'unknown'
+      ? { ok: false, status: 503, error: 'live_notice_unreadable', message: 'Live calls are unavailable for a moment. Text coaching keeps working.' }
+      : { ok: false, status: 403, error: 'live_notice_required', message: 'Read the short notice about live calls first.', noticeVersion: COACH_LIVE_NOTICE_VERSION };
+  }
 
   // Entitlement tier, kill switch, burst, per-user month and global day (throws CoachMediaRefused).
   await claimCoachMediaCall(env, input.userId, input.callMode === 'video' ? 'live_video' : 'live_voice', input.accessTier, now, fetcher);
@@ -305,7 +345,9 @@ export async function startLiveCall(input: {
         remainingSeconds: 0,
       };
     }
-    if (opened.reason === 'provider_cap') {
+    // Out of the plan's minutes (provider_cap) or another member on the one video stream
+    // (provider_busy): no vendor session was created, nothing is reserved, voice is offered.
+    if (opened.reason === 'provider_cap' || opened.reason === 'provider_busy') {
       return {
         ok: false,
         status: 429,

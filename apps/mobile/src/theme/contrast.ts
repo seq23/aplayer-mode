@@ -53,6 +53,12 @@ export const CONTRAST_PAIRS: ReadonlyArray<readonly [fg: Key, bg: Key, min: numb
   ['lineStrong', 'surface', AA_UI, 'field and secondary-button border in a card'],
   ['accent', 'line', AA_UI, 'progress fill on its track'],
   ['inkMuted', 'surface', AA_UI, 'inactive tab icon'],
+  ['onCall', 'callSurface', AA_TEXT, 'live call screen text'],
+  ['onCallMuted', 'callSurface', AA_TEXT, 'live call secondary text (clock, status)'],
+  ['onCall', 'callControl', AA_TEXT, 'live call control icon and label'],
+  ['callLine', 'callSurface', AA_UI, 'live call control outline'],
+  ['callEnd', 'callSurface', AA_UI, 'hang-up button on the call screen'],
+  ['onCallEnd', 'callEnd', AA_TEXT, 'hang-up button icon'],
   ['brass', 'surface', 2, 'decorative brass hairline (not a control; WCAG does not apply, kept visible)'],
 ];
 

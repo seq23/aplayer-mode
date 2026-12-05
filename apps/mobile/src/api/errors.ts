@@ -31,11 +31,22 @@ const CODE_COPY: Record<string, string> = {
   health_data_consent_required: 'This needs your consent to health data. Turn it on in Settings → Privacy → Consumer health data.',
   policy_version_outdated: 'The health data policy changed. Read the current version, then agree again.',
   coach_access_required: 'Virtual AI Coach features require Autopilot or Virtual AI Coach. See Settings → Your plan.',
-  coach_persona_not_entitled: 'Unlock all 6 AI coaches with Virtual AI Coach or the Autopilot + Virtual AI Coach bundle.',
+  coach_persona_not_entitled: 'Unlock every AI coach with Virtual AI Coach or the Autopilot + Virtual AI Coach bundle.',
   live_voice_minutes_depleted: 'You have used this month’s live voice minutes. Text coaching keeps working, and live minutes reset next month.',
   live_voice_not_configured: 'Live voice coaching is unavailable right now. Text coaching keeps working.',
   voice_notes_daily_cap: 'You reached today’s voice-note limit. Text coaching keeps working, and voice notes reset tomorrow.',
   dynamic_clips_monthly_cap: 'You reached this month’s video recap limit. Your written weekly debrief is ready below.',
+  live_notice_required: 'Read the short notice about live calls first.',
+  live_notice_unreadable: 'Live calls are unavailable for a moment. Text coaching keeps working.',
+  notice_not_saved: 'Your answer did not save, so no call started. Try again.',
+  notice_version_changed: 'The live-call notice changed. Update A Player Mode to read the new one.',
+  live_video_capacity: 'Video calls are full right now. A voice call works now, and no minutes were used.',
+  call_in_progress: 'Your last call is still closing. Try again in a few seconds.',
+  call_starting: 'Your call is connecting. One moment.',
+  call_already_ended: 'That call has ended. Start a new one.',
+  provider_out_of_minutes: 'Live calls are paused for now. Text coaching keeps working.',
+  provider_unavailable: 'The call service did not answer, so no minutes were used. Try again in a minute.',
+  provider_not_configured: 'Live calls are unavailable right now. Text coaching keeps working.',
   coach_media_monthly_cap: 'You reached this month’s voice and video allowance. Text coaching keeps working.',
   coach_media_disabled: 'Voice and video coaching is paused right now. Text coaching keeps working.',
   safety_stop_blocks_media: 'Coaching media paused so you can focus on support right now.',
@@ -65,11 +76,14 @@ export class ApiError extends Error {
   readonly status: number;
   readonly code?: string;
   readonly requestId?: string;
-  constructor(status: number, body: { error?: string; message?: string } = {}, requestId?: string) {
+  /** A refused video call the server says a voice call can replace (Tavus full, out of minutes or down). */
+  readonly fallback?: 'voice';
+  constructor(status: number, body: { error?: string; message?: string; fallback?: unknown } = {}, requestId?: string) {
     super(friendlyApiMessage(status, body));
     this.name = 'ApiError';
     this.status = status;
     if (body.error) this.code = body.error;
+    if (body.fallback === 'voice') this.fallback = 'voice';
     if (requestId) this.requestId = requestId;
   }
 }
