@@ -77,7 +77,7 @@ export function renewalReminderEmail(due: DueReminder): { subject: string; text:
     ? 'To cancel before it renews: on your iPhone open Settings, tap your name, then Subscriptions, then A Player Mode, and tap Cancel Subscription. In the app, Settings, Plan, Manage subscription opens the same page. No call is needed.'
     : 'To cancel before it renews: in A Player Mode, open Settings, then Plan, then Manage subscription, and cancel there (the "Manage subscription" link in your receipt email works too). No call is needed.';
   const text = [
-    `Your annual A Player Mode plan renews automatically on ${date}.`,
+    `Your yearly A Player Mode plan renews automatically on ${date}.`,
     '',
     `Plan: ${plan}, yearly`,
     `Price: ${price} for the next year. ${charged}`,

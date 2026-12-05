@@ -1,24 +1,24 @@
 {
-  "_why": "The store shots in order, as an app-store marketer would sell A Player Mode: 1 the idea (the five-person executive team, caption approved 27 Nov 2026), 2-3 the daily payoff (one priority first, the Radar), 4 how easy the start is, then goals, coaching, why it flagged something, the Suite's whole-life plan and Autopilot's rules. A feature that needs a plan says which (note), as the 27 Nov set did. No income or health promise, no faith framing (design-a-player-mode). ==words== go under the brass highlighter. screen = a capture.mjs screen name.",
+  "_why": "The store shots in order, as an app-store marketer would sell A Player Mode (5 Dec 2026: the AI Coach is the app's biggest selling point, so it is shots 2-3): 1 the idea (the five-person executive team, caption approved 27 Nov 2026), 2-3 Cindy Mercer, the AI coach, and a live call, then the daily payoff (one priority first, the Radar), how easy the start is, goals, coaching, the Suite's whole-life plan and Autopilot's rules. A feature that needs a plan says which (note), as the 27 Nov set did. No income or health promise, no faith framing (design-a-player-mode). ==words== go under the brass highlighter. screen = a capture.mjs screen name.",
   "appstore": [
     { "screen": "welcome-jobs", "kicker": "Five jobs in one", "head": "Billionaires have an executive team. ==Now you do too.==" },
+    { "screen": "coach-cindy", "kicker": "Your AI coach", "head": "Your coach ==picks up.==", "note": "With Autopilot or Virtual AI Coach" },
+    { "screen": "live-call", "kicker": "Live voice and video calls", "head": "Think out loud. ==She answers.==", "note": "AI coach · video when available" },
     { "screen": "today-first-hour", "kicker": "Today", "head": "One priority ==before 9 a.m.==", "note": "Included with Executive Roundtable" },
     { "screen": "radar", "kicker": "Radar", "head": "It remembers ==what you promised.==", "note": "Included with Executive Roundtable" },
     { "screen": "intake-games", "kicker": "About 4 minutes", "head": "Easy taps to ==a working plan.== No essays." },
     { "screen": "goals", "kicker": "Goals", "head": "Goal to plan ==to daily steps.==", "note": "Included with Executive Roundtable" },
-    { "screen": "coach-session", "kicker": "Executive Coach", "head": "Stuck? Talk it through, ==one question at a time.==", "note": "Included with Executive Roundtable" },
-    { "screen": "coach-modes", "kicker": "Five coaching modes", "head": "Sprint, Deep Work, Recovery. ==You pick the mode.==", "note": "Included with Executive Roundtable" },
-    { "screen": "radar-why", "kicker": "No black box", "head": "It shows you ==why it flagged it.==", "note": "Included with Executive Roundtable" },
+    { "screen": "coach-session", "kicker": "Text coaching", "head": "Stuck? Talk it through, ==one question at a time.==", "note": "Included with Executive Roundtable" },
     { "screen": "life-areas", "kicker": "Life areas", "head": "Birthdays, bills, travel. ==Off your mind.==", "note": "Included with Executive Suite" },
     { "screen": "autopilot", "kicker": "Autopilot", "head": "It acts only inside ==rules you set.==", "note": "Included with Autopilot · it never spends money" }
   ],
   "play": [
     { "screen": "welcome-jobs", "slug": "executive-team", "kicker": "Five jobs in one", "head": "Billionaires have an executive team. ==Now you do too.==" },
+    { "screen": "coach-cindy", "slug": "ai-coach", "kicker": "Your AI coach", "head": "Your coach ==picks up.==", "note": "With Autopilot or Virtual AI Coach" },
+    { "screen": "live-call", "slug": "live-call", "kicker": "Live voice and video calls", "head": "Think out loud. ==She answers.==", "note": "AI coach · video when available" },
     { "screen": "today-first-hour", "slug": "today", "kicker": "Today", "head": "One priority ==before 9 a.m.==", "note": "Included with Executive Roundtable" },
     { "screen": "radar", "slug": "radar", "kicker": "Radar", "head": "It remembers ==what you promised.==", "note": "Included with Executive Roundtable" },
     { "screen": "intake-games", "slug": "easy-start", "kicker": "About 4 minutes", "head": "Easy taps to ==a working plan.== No essays." },
-    { "screen": "goals", "slug": "goals", "kicker": "Goals", "head": "Goal to plan ==to daily steps.==", "note": "Included with Executive Roundtable" },
-    { "screen": "coach-session", "slug": "coach", "kicker": "Executive Coach", "head": "Stuck? Talk it through, ==one question at a time.==", "note": "Included with Executive Roundtable" },
     { "screen": "life-areas", "slug": "life-areas", "kicker": "Life areas", "head": "Birthdays, bills, travel. ==Off your mind.==", "note": "Included with Executive Suite" },
     { "screen": "autopilot", "slug": "autopilot", "kicker": "Autopilot", "head": "It acts only inside ==rules you set.==", "note": "Included with Autopilot · it never spends money" }
   ],

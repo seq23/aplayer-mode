@@ -60,6 +60,26 @@ await page('coach-session', '/apm', () => p.getByText('Start coaching').first().
 await page('coach-modes', '/apm', async () => { await p.getByText('Other modes').first().click(); await scrollTo(p, 'Other modes', 260); });
 await page('life-areas', '/settings/life', () => scrollTo(p, 'RELATIONSHIPS', 40).then(() => scrollTo(p, 'Jordan (sample)', 60)));
 await page('autopilot', '/settings/autopilot');
+
+// The App Review account (Autopilot + Virtual AI Coach in the preview): the Coach tab with Cindy Mercer's call buttons,
+// then the live voice call itself. The preview's call is a silent sample (no vendor, no audio); the screen is the app's.
+p = await fresh();
+await p.getByText('I already have an account').first().click();
+await p.getByRole('button', { name: 'Email me a 6-digit code' }).first().click();
+await p.getByLabel('Email address').fill('appreview@aplayermode.com');
+await p.getByRole('button', { name: 'Email me a 6-digit code' }).last().click();
+await p.getByLabel('Review code').fill('q7Rt2Wx9Lm4Np8Zs');
+await p.getByRole('button', { name: 'Verify and continue' }).first().click(); await p.waitForTimeout(3000);
+await page('coach-cindy', '/apm', () => p.getByRole('button', { name: /^Live call \(/ }).first().click());
+await step('live-call', async () => {
+  await p.getByRole('button', { name: 'Voice call with Cindy Mercer' }).first().click();
+  await p.getByRole('button', { name: 'Continue to the call' }).first().click();
+  await p.getByText(/Listening|is speaking/).first().waitFor({ timeout: 15_000 });
+  // The preview's own line ("Preview: a silent sample call…") is not in the phone app, so it is not in a store shot.
+  const hidden = await p.getByText(/^Preview: a silent sample call/).evaluateAll((els) => els.map((e) => { e.style.display = 'none'; return 1; }).length);
+  if (hidden !== 1) throw Error(`PREVIEW_LINE hid ${hidden} preview lines, want 1`);
+  await shot(p, 'live-call');
+});
 await b.close();
 console.log(`captured ${got.length}${missed.length ? `; MISSED: ${missed.join(', ')}` : ''}`);
 process.exit(got.length && !missed.length ? 0 : 1);

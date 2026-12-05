@@ -16,7 +16,9 @@ const screens = process.argv[2];
 if (!screens) { console.error('usage: compose.mjs <screens dir>'); process.exit(2); }
 const board = JSON.parse(fs.readFileSync(here('./storyboard.json'), 'utf8'));
 const store = here('../../store/');
-const font = (pkg, f) => 'data:font/ttf;base64,' + fs.readFileSync(here(`../../node_modules/@expo-google-fonts/${pkg}/${f}`)).toString('base64');
+// The fonts sit in apps/mobile/node_modules or, after a workspace install, the repo root's node_modules.
+const fontFile = (pkg, f) => [`../../node_modules/@expo-google-fonts/${pkg}/${f}`, `../../../../node_modules/@expo-google-fonts/${pkg}/${f}`].map(here).find((x) => fs.existsSync(x)) ?? here(`../../node_modules/@expo-google-fonts/${pkg}/${f}`);
+const font = (pkg, f) => 'data:font/ttf;base64,' + fs.readFileSync(fontFile(pkg, f)).toString('base64');
 const FONTS = `@font-face{font-family:Outfit;font-weight:600;src:url(${font('outfit', '600SemiBold/Outfit_600SemiBold.ttf')})}
 @font-face{font-family:Nunito;font-weight:400;src:url(${font('nunito-sans', '400Regular/NunitoSans_400Regular.ttf')})}
 @font-face{font-family:Nunito;font-weight:600;src:url(${font('nunito-sans', '600SemiBold/NunitoSans_600SemiBold.ttf')})}`;
@@ -28,14 +30,16 @@ async function screen(name) {
   if (!fs.existsSync(f)) throw Error(`NO_SCREEN ${name}: not in ${screens}`);
   const m = await sharp(f).metadata();
   if (m.width !== 1320 || m.height !== 2868) throw Error(`SCREEN_SIZE ${name}: ${m.width}x${m.height}, want 1320x2868`);
-  return 'data:image/png;base64,' + fs.readFileSync(f).toString('base64');
+  // The band above the screen takes the screen's own top colour (stone on light screens, ink on the dark call screen).
+  const { data } = await sharp(f).extract({ left: 660, top: 2, width: 1, height: 1 }).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  return { uri: 'data:image/png;base64,' + fs.readFileSync(f).toString('base64'), top: `rgb(${data[0]},${data[1]},${data[2]})` };
 }
 // band = the stone band (in screen pixels at 1320 wide) that stands in for the status bar.
 const LAYOUT = {
   appstore: { W: 1320, H: 2868, pad: 96, rule: 128, kick: 38, h1: 104, note: 34, capTop: 176, phoneW: 860, phoneTop: 760, bezel: 16, radius: 120, band: 150 },
   play: { W: 1080, H: 1920, pad: 72, rule: 80, kick: 28, h1: 68, note: 25, capTop: 112, phoneW: 560, phoneTop: 520, bezel: 11, radius: 76, band: 150 },
 };
-function page(L, s, uri) {
+function page(L, s, { uri, top }) {
   const scale = L.phoneW / 1320, screenH = Math.round((2868 + L.band) * scale), left = Math.round((L.W - L.phoneW - 2 * L.bezel) / 2);
   return `<!doctype html><html><head><style>${FONTS}
   html,body{margin:0;width:${L.W}px;height:${L.H}px;overflow:hidden;background:${C.stone};color:${C.ink}}
@@ -46,7 +50,7 @@ function page(L, s, uri) {
   mark{background:linear-gradient(transparent 58%,${C.mark} 58%,${C.mark} 92%,transparent 92%);color:inherit;padding:0 .05em;margin:0 -.05em}
   .note{font:600 ${L.note}px/1.2 Nunito;color:${C.moss};display:flex;align-items:center;gap:.5em}
   .note:before{content:'';width:.42em;height:.42em;border-radius:50%;background:${C.moss}}
-  .phone{position:absolute;left:${left}px;top:${L.phoneTop}px;width:${L.phoneW}px;height:${screenH}px;border:${L.bezel}px solid ${C.ink};border-radius:${L.radius}px;overflow:hidden;background:${C.stone};
+  .phone{position:absolute;left:${left}px;top:${L.phoneTop}px;width:${L.phoneW}px;height:${screenH}px;border:${L.bezel}px solid ${C.ink};border-radius:${L.radius}px;overflow:hidden;background:${top};
     box-shadow:0 ${Math.round(L.h1 * 0.4)}px ${Math.round(L.h1 * 1.1)}px rgba(40,35,25,.22),0 0 0 ${Math.max(2, Math.round(L.bezel / 5))}px #3A3833}
   .phone img{display:block;width:${L.phoneW}px;margin-top:${Math.round(L.band * scale)}px}
   .island{position:absolute;left:50%;top:${Math.round(34 * scale)}px;width:${Math.round(378 * scale)}px;height:${Math.round(110 * scale)}px;margin-left:-${Math.round(189 * scale)}px;background:#000;border-radius:999px}
@@ -100,7 +104,7 @@ await shoot(p, `<!doctype html><html><head><style>${FONTS}
   .phone{position:absolute;left:700px;top:46px;width:270px;height:600px;border:9px solid ${C.ink};border-radius:42px;overflow:hidden;background:${C.stone};box-shadow:0 18px 50px rgba(40,35,25,.24)}
   .phone img{display:block;width:270px;margin-top:30px}
   </style></head><body><div class="l"><div class="brand"><img src="${icon}">A Player Mode</div><h1>${head(fg.head)}</h1><p>${esc(fg.sub)}</p></div>
-  <div class="phone"><img src="${await screen(fg.screen)}"></div></body></html>`, 1024, 500, `${store}google-play/feature-graphic.png`);
+  <div class="phone"><img src="${(await screen(fg.screen)).uri}"></div></body></html>`, 1024, 500, `${store}google-play/feature-graphic.png`);
 made.push('google-play/feature-graphic.png');
 await b.close();
 console.log(`OUTPUT ${made.length} images:\n${made.join('\n')}`);

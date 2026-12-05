@@ -288,7 +288,7 @@ export function tierGridWho(prices: Prices) {
       { label: 'It carries', cells: ['What to do, when, and what matters most', 'Everything else in your life, ready to approve', 'Calendar work done inside your rules'] },
       { label: 'Left on you', cells: ['Doing the plan', 'Tapping Approve', 'Reading the done-list'] },
       ...row('Monthly', 'monthly'),
-      ...row('Annual (2 months free)', 'annual'),
+      ...row('Yearly (2 months free)', 'annual'),
     ],
   };
 }

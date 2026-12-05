@@ -244,3 +244,64 @@ test('the preview workflow walks the notes\' Executive Suite labels in tap-throu
   assert.ok(labels.length >= 4, `read the Suite step labels: ${labels}`);
   for (const label of labels) assert.ok(walked.includes(label.replace(/^\d · /, '')), `the flow reaches "${label}"`);
 });
+
+// Her brief 5 Dec 2026: the listings sell the AI Coach at the prices the app, server and database charge
+// (read from @apm/policy, never typed here), say "yearly" for every pay-ahead plan, describe the live calls
+// as built (video when available, the minutes the server caps) and name no rival (Guideline 2.3.7).
+export async function coachListingProblems(text) {
+  const policy = await readFile(new URL('../../../packages/policy/src/index.ts', import.meta.url), 'utf8');
+  const personas = await readFile(new URL('../../../packages/policy/src/personas.ts', import.meta.url), 'utf8');
+  const out = [];
+  const price = (name) => policy.match(new RegExp(`displayName: '${name.replace(/[+]/g, '\\+')}',[\\s\\S]*?monthlyUsdCents: (\\d+),\\s*long: \\{ period: '(\\w+)', usdCents: (\\d+)`));
+  const coach = price('Virtual AI Coach'), bundle = price('Autopilot + Virtual AI Coach');
+  if (!coach || coach[2] !== 'annual') out.push('could not read the Virtual AI Coach yearly price');
+  else if (!text.includes(`Virtual AI Coach ${usd(Number(coach[1]))}/month or ${usd(Number(coach[3]))}/year`)) out.push('Virtual AI Coach: price missing or wrong');
+  if (!bundle || bundle[2] !== 'six_month') out.push('could not read the bundle 6-month price');
+  else if (!text.includes(`Autopilot + Virtual AI Coach ${usd(Number(bundle[1]))}/month or ${usd(Number(bundle[3]))} every 6 months`)) out.push('bundle: price missing or wrong');
+  if (/Autopilot \+ Virtual AI Coach \$[\d,.]+\/month or \$[\d,.]+\/year/.test(text)) out.push('a yearly bundle is sold');
+  const minutes = personas.match(/liveVoiceMinutesPerMonth: \{\s*full_coach: (\d+),\s*cindy_only: (\d+)/);
+  if (!minutes || !text.includes(`${minutes[2]} with Autopilot; ${minutes[1]} with Virtual AI Coach`)) out.push('live minutes missing or not the server caps');
+  if (!/[Vv]ideo calls? [^.]*when available/.test(text)) out.push('video sold without "when available"');
+  if (!text.includes('not a human coach, therapist or licensed advisor')) out.push('AI coach disclosure missing');
+  if (/\bannual/i.test(text)) out.push('says "annual" (the app says "yearly")');
+  return out;
+}
+const RIVALS = /betterup|chatgpt|openai|shimmer|mentorcruise|billions|showtime|tony robbins/i;
+test('both listings sell the coach at the policy prices, as built, saying "yearly", with no rival named', async () => {
+  assert.deepEqual(await coachListingProblems(listing.description), []);
+  assert.deepEqual(await coachListingProblems(play.fullDescription), []);
+  for (const field of [listing.name, listing.subtitle, listing.keywords, listing.promotionalText, listing.description, play.title, play.shortDescription, play.fullDescription]) {
+    assert.doesNotMatch(field, RIVALS);
+    assert.doesNotMatch(field, /\bannual/i);
+  }
+  const titleWords = `${listing.name} ${listing.subtitle}`.toLowerCase().split(/\W+/);
+  const repeats = listing.keywords.split(',').filter((k) => titleWords.includes(k.toLowerCase()));
+  assert.deepEqual(repeats, [], 'no keyword repeats a title or subtitle word');
+});
+test('the coach listing check fails on a wrong coach price, a yearly bundle, "annual" and unhedged video (negative proof)', async () => {
+  const bad = listing.description.replace('$899.99/year', '$999.99/year').replace('$749.99 every 6 months', '$1,499.99/year')
+    .replace('when available', 'always').concat(' Annual plans.');
+  assert.deepEqual(await coachListingProblems(bad), ['Virtual AI Coach: price missing or wrong', 'bundle: price missing or wrong', 'a yearly bundle is sold', 'video sold without "when available"', 'says "annual" (the app says "yearly")']);
+  assert.match('Coach like BetterUp', RIVALS);
+});
+test('the store shots lead with the idea, then the AI coach and a live call, on both stores', async () => {
+  const board = JSON.parse(await readFile(new URL('../scripts/store-shots/storyboard.json', import.meta.url), 'utf8'));
+  for (const set of [board.appstore, board.play]) assert.deepEqual(set.slice(0, 3).map((s) => s.screen), ['welcome-jobs', 'coach-cindy', 'live-call']);
+  assert.deepEqual(listing.screenshots.slice(1, 3).map((s) => s.scene), ['coach-cindy', 'live-call']);
+});
+
+// The paste gate (scripts/store-listing-ready.mjs): the listings sell live calls only while production serves them.
+const gate = await import('../scripts/store-listing-ready.mjs');
+const wranglerWith = (voice, video) => `{ "env": { "staging": { "vars": { "COACH_LIVE_VOICE_ENABLED": "true", "COACH_LIVE_VIDEO_ENABLED": "true" } },
+  "production": { "vars": {\n        // "COACH_LIVE_VOICE_ENABLED": "true",\n        "COACH_LIVE_VOICE_ENABLED": "${voice}", "COACH_LIVE_VIDEO_ENABLED": "${video}" } } } }`;
+test('the paste gate refuses a listing that sells calls production has off, or switches it cannot read', async () => {
+  const texts = [listing.description, play.fullDescription];
+  assert.ok(texts.every(gate.sellsLiveCalls), 'both listings sell live calls, so the gate is armed');
+  assert.equal(gate.listingReady({ texts, wrangler: wranglerWith('true', 'true') }).ok, true);
+  assert.match(gate.listingReady({ texts, wrangler: wranglerWith('false', 'true') }).line, /LIVE_CALLS_OFF_IN_PRODUCTION/, 'staging on and a commented line do not count');
+  assert.match(gate.listingReady({ texts, wrangler: wranglerWith('true', 'false') }).line, /LIVE_CALLS_OFF_IN_PRODUCTION/);
+  assert.match(gate.listingReady({ texts, wrangler: '{ "env": {} }' }).line, /LIVE_SWITCH_UNREAD/);
+  assert.equal(gate.listingReady({ texts: ['A planner.'], wrangler: '' }).ok, true);
+  const real = await readFile(new URL('../../../services/api/wrangler.jsonc', import.meta.url), 'utf8');
+  assert.ok(['true', 'false'].includes(gate.productionVar(real, 'COACH_LIVE_VOICE_ENABLED')), 'reads the real production switch');
+});

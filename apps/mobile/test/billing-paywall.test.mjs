@@ -89,6 +89,9 @@ test('the disclosure states everything the stores require', () => {
       const text = catalog.subscriptionDisclosure(store, offer).join(' ');
       assert.ok(text.includes(offer.priceLabel), 'price and period');
       assert.match(text, /auto-renewing subscription/);
+      // One word for paying ahead, the coach's and the listings' (her brief 5 Dec 2026): "yearly", never "annual".
+      assert.doesNotMatch(text, /\bannual/i);
+      assert.match(text, offer.period === 'annual' ? /\(yearly\) is an auto-renewing/ : /\(monthly\) is an auto-renewing/);
       assert.match(text, /renews automatically every (month|year)/);
       assert.match(text, /at least 24 hours before the end of the current period/);
       assert.match(text, /charged to your (Apple ID|Google Play account)/);
