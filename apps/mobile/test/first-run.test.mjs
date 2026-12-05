@@ -83,7 +83,7 @@ test('the welcome page states the starting price and its terms beside Start; the
   }
   assert.equal(sell.tierGridWho(catalog.cardPrices(false)).rows.length, 5);
   assert.equal(sell.TIER_GRID_WHAT.rows.length, 7);
-  assert.match(sell.PLAN_SCREEN.annualLine, /2 months free/);
+  assert.equal(sell.PLAN_SCREEN.annualLine, 'Paying ahead: the three plans yearly, 2 months free; Virtual AI Coach yearly, 3 months free; Autopilot + Virtual AI Coach every 6 months, 1 month free.');
   assert.match(sell.PLAN_SCREEN.autonomyLine, /never grants autonomy/);
   assert.equal(sell.recommendedTier(['parent', 'founder']), 'life_os');
   assert.equal(sell.recommendedTier(['founder']), 'chief_of_staff');

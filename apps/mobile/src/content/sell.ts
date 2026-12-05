@@ -5,7 +5,7 @@
 // display-name map, so this copy can never drift from what is sold.
 // Pure TS (no React Native imports) so apps/mobile/test can pin it in Node.
 import { TRACK_DISPLAY_NAMES, type ActiveTrackKey } from '@apm/domain';
-import { CHIEF_OF_STAFF_INTRO_OFFERS, COACH_AI_DISCLOSURE_LINE, COACH_MEDIA_LIMITS, DAILY_AI_LIMIT_LINE, PLAN_PRICES, formatUsdCents, type PaidPlan } from '@apm/policy';
+import { CHIEF_OF_STAFF_INTRO_OFFERS, COACH_AI_DISCLOSURE_LINE, COACH_BUNDLE_PRICE, VIRTUAL_COACH_ADDON_PRICE, type CoachPlanPrice, COACH_MEDIA_LIMITS, DAILY_AI_LIMIT_LINE, PLAN_PRICES, formatUsdCents, type PaidPlan } from '@apm/policy';
 import { GAMES, questionPath, setupMinutes } from '@apm/planning';
 import { packageIdFor, type Prices } from '../billing/catalog';
 import type { Distribution } from '../billing/distribution';
@@ -307,12 +307,19 @@ export const TIER_GRID_WHAT = {
   ],
 } as const;
 
+/** "3 months free" / "1 month free": the longer coach plan's free months. */
+const freeMonths = (price: CoachPlanPrice) => {
+  const free = price.long.months - price.long.paidMonths;
+  return `${free} ${free === 1 ? 'month' : 'months'} free`;
+};
+
 export const PLAN_SCREEN = {
   title: 'How much should APM carry?',
   compareTitle: 'Compare the three plans',
   compareSummary: 'What each plan takes off your plate, side by side',
   plate: 'Every tier lifts load. Higher tiers lift more.',
-  annualLine: 'Annual = 2 months free.',
+  // Her ruling 5 Dec 2026: base plans yearly 2 months free; the coach alone yearly, the bundle every 6 months.
+  annualLine: `Paying ahead: the three plans yearly, 2 months free; ${VIRTUAL_COACH_ADDON_PRICE.displayName} yearly, ${freeMonths(VIRTUAL_COACH_ADDON_PRICE)}; ${COACH_BUNDLE_PRICE.displayName} every 6 months, ${freeMonths(COACH_BUNDLE_PRICE)}.`,
   autonomyLine: 'Buying a tier never grants autonomy: you switch on each permission yourself, and you can revoke it.',
   betaLine: 'Closed beta: the prices are shown, nothing is charged.',
   limitLine: DAILY_AI_LIMIT_LINE,
