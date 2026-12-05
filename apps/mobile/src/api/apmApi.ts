@@ -19,7 +19,7 @@ import type {
   ActiveTrackKey,
 } from '@apm/domain';
 import type { DailyAgenda, IntakeInstallPayload } from '@apm/planning';
-import type { BillingChannel, BillingPeriod, CoachAccessTier, CoachBillingPlan, CoachPersonaAvailability, CoachPersonaId } from '@apm/policy';
+import type { BillingChannel, BillingPeriod, CoachAccessTier, CoachBillingPlan, CoachPersonaAvailability, CoachPersonaId, coachPlanCatalog } from '@apm/policy';
 import { ApiError, networkError } from './errors';
 import { PREVIEW } from '../preview/flag';
 import { previewRequest } from '../preview/server';
@@ -212,18 +212,8 @@ export interface CoachAccessView {
   } | null;
 }
 
-export interface CoachPlanCard {
-  plan: CoachBillingPlan;
-  displayName: string;
-  tagline: string;
-  subscriptionGroup: 'group_1_os' | 'group_2_coach';
-  monthlyUsdCents: number;
-  annualUsdCents: number;
-  monthlyPriceLabel: string;
-  annualPriceLabel: string;
-  offeringId?: string;
-  packages: { monthly: string; annual: string };
-}
+/** One coach plan card: monthly, and its one longer period (bundle every 6 months, coach alone yearly). */
+export type CoachPlanCard = ReturnType<typeof coachPlanCatalog>[number];
 
 export interface ProductPlanResponse {
   entitlement: {
@@ -250,7 +240,7 @@ export interface ProductPlanResponse {
   /** Store or web (card) subscription state as the verified RevenueCat webhook last wrote it; null when not billed. */
   billing: {
     store: 'app_store' | 'google_play' | 'web';
-    period: 'monthly' | 'annual' | null;
+    period: 'monthly' | 'annual' | 'six_month' | null;
     founding: boolean;
     periodEnd: string | null;
     renews: boolean;

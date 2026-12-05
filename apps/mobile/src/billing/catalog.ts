@@ -5,11 +5,16 @@ import { errorDiagnostic } from '../api/errors';
 import {
   CHIEF_OF_STAFF_INTRO_OFFERS,
   COACH_BUNDLE_PRICE,
-  COACH_REVENUECAT_CONFIG,
+  COACH_PLAN_PRICES,
   PLAN_PRICES,
   REVENUECAT_CONFIG,
   VIRTUAL_COACH_ADDON_PRICE,
+  coachLongDealLine,
+  coachPackageFor,
+  coachPeriodSuffix,
+  coachRenewalWords,
   formatUsdCents,
+  type CoachBillingPeriod,
   type BillingChannel,
   type StoreChannel,
   type BillingPeriod,
@@ -33,6 +38,21 @@ export function storeManageUrl(store: StoreChannel, androidPackage = 'com.aplaye
     : `https://play.google.com/store/account/subscriptions?package=${encodeURIComponent(androidPackage)}`;
 }
 
+/** The paywall's longer choice: base plans and the coach alone yearly, the bundle every 6 months; each card says its own deal. */
+export const PAY_AHEAD_LABEL = 'Pay ahead · months free';
+
+/** Said the moment "Manage subscription" is tapped, before the store's page opens outside the app. */
+export function manageOpeningCopy(store: StoreChannel): string {
+  return `Opening ${STORE_LABELS[store].settings}…`;
+}
+
+/** Said when the store's page did not open: where to find it by hand. */
+export function manageFailedCopy(store: StoreChannel): string {
+  return store === 'app_store'
+    ? 'App Store account settings did not open. On your iPhone, open Settings, tap your name, then Subscriptions.'
+    : 'Google Play subscriptions did not open. In the Play Store app, tap your profile picture, then Payments & subscriptions, then Subscriptions.';
+}
+
 /** Apple's standard EULA: the iOS Terms of Use fallback until EXPO_PUBLIC_TERMS_URL is set. */
 export const APPLE_STANDARD_EULA_URL = 'https://www.apple.com/legal/internet-services/itunes/dev/stdeula/';
 
@@ -40,10 +60,27 @@ export function packageIdFor(plan: PaidPlan, period: BillingPeriod): string {
   return REVENUECAT_CONFIG.packages[plan][period];
 }
 
-export function coachPackageIdFor(plan: CoachBillingPlan, period: BillingPeriod): string {
-  return plan === 'autopilot_coach'
-    ? COACH_REVENUECAT_CONFIG.bundlePackages[period]
-    : COACH_REVENUECAT_CONFIG.coachPackages[period];
+/**
+ * The coach package for the paywall's period choice. "Monthly" is monthly; the longer choice is each
+ * plan's own longer period: the bundle every 6 months, the coach alone yearly (her ruling 5 Dec 2026).
+ */
+export function coachPackageIdFor(plan: CoachBillingPlan, choice: BillingPeriod): string {
+  return coachPackageFor(plan, choice === 'monthly' ? 'monthly' : 'long');
+}
+
+/** The coach period the paywall's choice sells for this plan. */
+export function coachPeriodFor(plan: CoachBillingPlan, choice: BillingPeriod): CoachBillingPeriod {
+  return choice === 'monthly' ? 'monthly' : COACH_PLAN_PRICES[plan].long.period;
+}
+
+/** The paywall choice a stored billing period belongs to ('six_month' and 'annual' are the longer choice). */
+export function periodChoiceOf(period: CoachBillingPeriod | null | undefined): BillingPeriod {
+  return period === 'annual' || period === 'six_month' ? 'annual' : 'monthly';
+}
+
+/** "Monthly", "Yearly" or "Every 6 months": a stored billing period in words. */
+export function billingPeriodWords(period: CoachBillingPeriod | null | undefined): string {
+  return period === 'annual' ? 'Yearly' : period === 'six_month' ? 'Every 6 months' : 'Monthly';
 }
 
 export interface StorePrice {
@@ -75,10 +112,10 @@ export function cardPrices(founding: boolean): Prices {
     standard[packageIdFor(plan, 'monthly')] = { priceString: formatUsdCents(PLAN_PRICES[plan].monthlyUsdCents) };
     standard[packageIdFor(plan, 'annual')] = { priceString: formatUsdCents(PLAN_PRICES[plan].annualUsdCents) };
   }
-  standard[coachPackageIdFor('autopilot_coach', 'monthly')] = { priceString: formatUsdCents(COACH_BUNDLE_PRICE.monthlyUsdCents) };
-  standard[coachPackageIdFor('autopilot_coach', 'annual')] = { priceString: formatUsdCents(COACH_BUNDLE_PRICE.annualUsdCents) };
-  standard[coachPackageIdFor('virtual_coach', 'monthly')] = { priceString: formatUsdCents(VIRTUAL_COACH_ADDON_PRICE.monthlyUsdCents) };
-  standard[coachPackageIdFor('virtual_coach', 'annual')] = { priceString: formatUsdCents(VIRTUAL_COACH_ADDON_PRICE.annualUsdCents) };
+  for (const coach of [COACH_BUNDLE_PRICE, VIRTUAL_COACH_ADDON_PRICE]) {
+    standard[coachPackageFor(coach.plan, 'monthly')] = { priceString: formatUsdCents(coach.monthlyUsdCents) };
+    standard[coachPackageFor(coach.plan, 'long')] = { priceString: formatUsdCents(coach.long.usdCents) };
+  }
   const cos = packageIdFor('chief_of_staff', 'monthly');
   standard[cos] = { ...standard[cos], introPriceString: formatUsdCents(CHIEF_OF_STAFF_INTRO_OFFERS.introductory.monthlyUsdCents) };
   const shown = founding ? { ...standard, [cos]: { priceString: formatUsdCents(CHIEF_OF_STAFF_INTRO_OFFERS.founding100.monthlyUsdCents) } } : standard;
@@ -139,14 +176,15 @@ export function tierOffers(period: BillingPeriod, founding: boolean, prices: Pri
 
 export interface CoachOffer {
   plan: CoachBillingPlan;
-  period: BillingPeriod;
+  /** What it bills: monthly, or the plan's longer period (bundle 'six_month', coach alone 'annual'). */
+  period: CoachBillingPeriod;
   displayName: string;
   tagline: string;
   subscriptionGroup: 'group_1_os' | 'group_2_coach';
   packageId: string;
-  /** e.g. "$149.99/month" or store-native string; absent while store prices have not loaded. */
+  /** e.g. "$149.99/month", "$749.99 every 6 months" (the store's own string); absent while store prices have not loaded. */
   priceLabel?: string;
-  /** Bundle savings / annual 2-months-free / standalone-or-stacked clarity note. */
+  /** Bundle savings / the longer plan's months free / standalone-or-stacked clarity note. */
   note?: string;
 }
 
@@ -157,20 +195,22 @@ export interface CoachOffer {
  * Store builds show ONLY store-native strings (never USD fallback while store is unknown).
  */
 /** `bundleSummary`: what the bundle includes today (content/sell virtualCoachCopy, which follows the live switches). */
-export function coachOffers(period: BillingPeriod, prices: Prices, bundleSummary: string): CoachOffer[] {
-  const unit = period === 'annual' ? 'year' : 'month';
+export function coachOffers(choice: BillingPeriod, prices: Prices, bundleSummary: string): CoachOffer[] {
   const defs = [COACH_BUNDLE_PRICE, VIRTUAL_COACH_ADDON_PRICE] as const;
   return defs.map((def) => {
-    const packageId = coachPackageIdFor(def.plan, period);
+    const period = coachPeriodFor(def.plan, choice);
+    const packageId = coachPackageIdFor(def.plan, choice);
     const store = prices.shown[packageId] ?? prices.standard[packageId];
-    const priceLabel = store?.priceString ? `${store.priceString}/${unit}` : undefined;
+    const priceLabel = store?.priceString ? `${store.priceString}${coachPeriodSuffix(period)}` : undefined;
     let note: string | undefined;
-    if (period === 'annual') {
+    if (period !== 'monthly') {
+      // The deal is beside a price only: while the store is unknown there is nothing to point at.
       const perMonth = (prices.standard[coachPackageIdFor(def.plan, 'monthly')] ?? prices.shown[coachPackageIdFor(def.plan, 'monthly')])?.priceString;
-      if (perMonth) {
+      if (priceLabel) {
+        const deal = perMonth ? `${coachLongDealLine(def)}, compared with ${perMonth}/month.` : `${coachLongDealLine(def)}.`;
         note = def.plan === 'autopilot_coach'
-          ? `2 months free versus ${perMonth}/month. Includes Autopilot and your AI coach, Cindy Mercer.`
-          : `2 months free versus ${perMonth}/month. Works on its own or alongside Executive Roundtable or Executive Suite.`;
+          ? `${deal} Renews ${coachRenewalWords(period)}. Includes Autopilot and your AI coach, Cindy Mercer.`
+          : `${deal} Works on its own or alongside Executive Roundtable or Executive Suite.`;
       }
     } else if (def.plan === 'autopilot_coach') {
       const bundlePrice = store?.priceString;
@@ -366,16 +406,17 @@ export function subscriptionDisclosure(store: BillingChannel, offer: TierOffer):
 
 /** Store-required subscription disclosure (App Store 3.1.2 / Play) for Virtual AI Coach & Bundle. */
 export function coachSubscriptionDisclosure(store: BillingChannel, offer: CoachOffer): string[] {
-  const unit = offer.period === 'annual' ? 'year' : 'month';
+  const every = coachRenewalWords(offer.period);
+  const kind = offer.period === 'annual' ? 'yearly' : offer.period === 'six_month' ? '6-month' : 'monthly';
   const labels = STORE_LABELS[store];
   const lines = [
     offer.priceLabel
-      ? `${offer.displayName} (${offer.period === 'annual' ? 'annual' : 'monthly'}) is an auto-renewing subscription at ${offer.priceLabel}.`
-      : `${offer.displayName} (${offer.period === 'annual' ? 'annual' : 'monthly'}) is an auto-renewing subscription; ${store === 'app_store' ? 'the App Store' : store === 'google_play' ? 'Google Play' : 'checkout'} shows its price before you confirm.`,
+      ? `${offer.displayName} (${kind}) is an auto-renewing subscription at ${offer.priceLabel}.`
+      : `${offer.displayName} (${kind}) is an auto-renewing subscription; ${store === 'app_store' ? 'the App Store' : store === 'google_play' ? 'Google Play' : 'checkout'} shows its price before you confirm.`,
     `Payment is charged to your ${labels.account} when you confirm the purchase.`,
     store === 'web'
-      ? `It renews automatically every ${unit} at the then-current price until you cancel; each renewal is charged to the same card at the start of the new period.`
-      : `It renews automatically every ${unit} at the then-current price unless auto-renew is turned off at least 24 hours before the end of the current period; renewal is charged within the 24 hours before the period ends.`,
+      ? `It renews automatically ${every} at the then-current price until you cancel; each renewal is charged to the same card at the start of the new period.`
+      : `It renews automatically ${every} at the then-current price unless auto-renew is turned off at least 24 hours before the end of the current period; renewal is charged within the 24 hours before the period ends.`,
     `Manage or cancel any time in ${labels.settings}. Cancelling stops the next renewal; you keep access until the end of the period you paid for.`,
     'There is no free trial.',
   ];

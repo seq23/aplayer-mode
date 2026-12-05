@@ -3,7 +3,7 @@
 //     Virtual AI Coach Standalone/Stacked & Autopilot + Coach Bundle = 'full_coach';
 //   * standalone Virtual AI Coach landing route bypasses /intake -> /(tabs)/apm;
 //   * roster filtering: 'none' -> 0, 'cindy_only' -> Cindy Mercer ONLY, 'full_coach' -> all 6 with R-PRF-02;
-//   * Bundle ($149.99/mo · $1,499.99/yr) vs. Virtual AI Coach ($99.99/mo · $999.99/yr) catalog,
+//   * Bundle ($149.99/mo · $749.99 every 6 months) vs. Virtual AI Coach ($99.99/mo · $899.99/yr) catalog,
 //     store-native pricing isolation, duplicate-billing warning, and zero Phase 2 "coming soon" stubs;
 //   * screen wiring, zero hardcoded https:// R2 URLs, and privacy/app.json declarations.
 import test from 'node:test';
@@ -202,7 +202,7 @@ test('roster filtering: none = 0, cindy_only = Cindy Mercer ONLY, full_coach = t
   assert.equal(liveVoice.formatCallClock(65), '01:05');
 });
 
-test('Bundle ($149.99/mo · $1,499.99/yr) vs. Virtual AI Coach ($99.99/mo · $999.99/yr) catalog & store-native isolation', () => {
+test('Bundle ($149.99/mo · $749.99 every 6 months) vs. Virtual AI Coach ($99.99/mo · $899.99/yr) catalog & store-native isolation (her ruling 5 Dec 2026)', () => {
   // Base 3 OS tiers remain strictly unchanged
   assert.deepEqual(catalog.PAID_PLANS, ['chief_of_staff', 'life_os', 'autopilot']);
 
@@ -219,16 +219,37 @@ test('Bundle ($149.99/mo · $1,499.99/yr) vs. Virtual AI Coach ($99.99/mo · $99
   assert.match(monthly[0].note, /Save \$30\/month/);
   assert.match(monthly[1].note, /Works on its own/);
 
-  const annual = catalog.coachOffers('annual', card, 'BUNDLE_NOTE');
+  // The longer choice: the bundle every 6 months (pay 5, get 6), the coach alone yearly (pay 9, get 12). No yearly bundle.
+  const longer = catalog.coachOffers('annual', card, 'BUNDLE_NOTE');
   assert.deepEqual(
-    annual.map((o) => [o.plan, o.priceLabel, o.packageId]),
+    longer.map((o) => [o.plan, o.period, o.priceLabel, o.packageId]),
     [
-      ['autopilot_coach', '$1499.99/year', 'autopilot_coach_annual'],
-      ['virtual_coach', '$999.99/year', 'coach_annual'],
+      ['autopilot_coach', 'six_month', '$749.99 every 6 months', 'autopilot_coach_six_month'],
+      ['virtual_coach', 'annual', '$899.99/year', 'coach_annual'],
     ],
   );
-  assert.match(annual[0].note, /2 months free/);
-  assert.match(annual[1].note, /2 months free/);
+  assert.equal(longer[0].note, 'Pay 5 months, get 6 (1 month free), compared with $149.99/month. Renews every 6 months. Includes Autopilot and your AI coach, Cindy Mercer.');
+  assert.equal(longer[1].note, 'Pay 9 months, get 12 (3 months free), compared with $99.99/month. Works on its own or alongside Executive Roundtable or Executive Suite.');
+  for (const offer of longer) assert.doesNotMatch(`${offer.priceLabel} ${offer.note}`, /2 months free|1,?499|999\.99/);
+  const bundleTerms = catalog.coachSubscriptionDisclosure('app_store', longer[0]).join(' ');
+  assert.match(bundleTerms, /Autopilot \+ Virtual AI Coach \(6-month\) is an auto-renewing subscription at \$749\.99 every 6 months\./);
+  assert.match(bundleTerms, /It renews automatically every 6 months at the then-current price/);
+  const coachTerms = catalog.coachSubscriptionDisclosure('google_play', longer[1]).join(' ');
+  assert.match(coachTerms, /Virtual AI Coach \(yearly\) is an auto-renewing subscription at \$899\.99\/year\./);
+  assert.match(coachTerms, /It renews automatically every year/);
+  // A store build shows the store's own strings for the 6-month package, never the USD list price.
+  const eurLonger = catalog.coachOffers('annual', catalog.storePrices({
+    availablePackages: [{ identifier: 'autopilot_coach_six_month', product: { priceString: '749,99 €' } }, { identifier: 'autopilot_coach_monthly', product: { priceString: '149,99 €' } }],
+  }), 'BUNDLE_NOTE');
+  assert.equal(eurLonger[0].priceLabel, '749,99 € every 6 months');
+  assert.match(eurLonger[0].note, /^Pay 5 months, get 6 \(1 month free\), compared with 149,99 €\/month\./);
+  assert.equal(eurLonger[1].priceLabel, undefined, 'coach yearly: no store price yet, so no price and no deal line');
+  assert.equal(eurLonger[1].note, undefined);
+  // A bundle held on the 6-month plan is the paywall's longer choice (its "Current" pill and the opening period).
+  assert.equal(catalog.periodChoiceOf('six_month'), 'annual');
+  assert.equal(catalog.periodChoiceOf('annual'), 'annual');
+  assert.equal(catalog.periodChoiceOf(null), 'monthly');
+  assert.deepEqual(['monthly', 'annual', 'six_month'].map(catalog.billingPeriodWords), ['Monthly', 'Yearly', 'Every 6 months']);
 
   // Store build in EUR shows ONLY store-native strings (no USD fallback!)
   const eurPkg = (identifier, priceString) => ({ identifier, product: { priceString, introPrice: null } });

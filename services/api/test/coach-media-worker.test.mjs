@@ -558,7 +558,7 @@ test('Layer 3 dynamic clips: D-ID primary, HeyGen fallback, BHPC guards, constan
   } finally { m.restore(); }
 });
 
-test('Renewal reminders format autopilot_coach ($1,499.99) and virtual_coach ($999.99), and persona code stays clean of hardcoded URLs/parody', async () => {
+test('Renewal reminders: virtual_coach yearly quotes $899.99; the bundle (every 6 months) has no yearly price to quote; persona code stays clean of hardcoded URLs/parody', async () => {
   const bundleEmail = renewalMod.renewalReminderEmail({
     userId: USER,
     email: 'member@example.com',
@@ -566,8 +566,7 @@ test('Renewal reminders format autopilot_coach ($1,499.99) and virtual_coach ($9
     provider: 'app_store',
     periodEnd: '2026-12-28T00:00:00Z',
   });
-  assert.ok(bundleEmail.text.includes('Autopilot + Virtual AI Coach'));
-  assert.ok(bundleEmail.text.includes('$1499.99'));
+  assert.equal(bundleEmail, undefined, 'never a guessed yearly price for a plan not sold yearly');
 
   const addonEmail = renewalMod.renewalReminderEmail({
     userId: USER,
@@ -577,7 +576,7 @@ test('Renewal reminders format autopilot_coach ($1,499.99) and virtual_coach ($9
     periodEnd: '2026-12-28T00:00:00Z',
   });
   assert.ok(addonEmail.text.includes('Virtual AI Coach'));
-  assert.ok(addonEmail.text.includes('$999.99'));
+  assert.ok(addonEmail.text.includes('Price: $899.99 for the next year.'));
 
   // No hardcoded https:// R2 URLs in persona definition modules.
   const policyPersonasSrc = await readFile(join(policyDir, 'personas.ts'), 'utf8');

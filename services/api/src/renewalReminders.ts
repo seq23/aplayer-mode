@@ -1,5 +1,6 @@
 import {
   COACH_BUNDLE_PRICE,
+  COACH_PLAN_PRICES,
   PLAN_PRICES,
   VIRTUAL_COACH_ADDON_PRICE,
   formatUsdCents,
@@ -46,9 +47,16 @@ const PLAN_NAMES: Record<ReminderPlan, string> = {
   virtual_coach: VIRTUAL_COACH_ADDON_PRICE.displayName,
 };
 
-function annualPriceCentsFor(plan: ReminderPlan): number {
-  if (plan === 'autopilot_coach') return COACH_BUNDLE_PRICE.annualUsdCents;
-  if (plan === 'virtual_coach') return VIRTUAL_COACH_ADDON_PRICE.annualUsdCents;
+/**
+ * The yearly price this reminder quotes. Only a plan sold yearly has one: the bundle renews every
+ * 6 months (her ruling 5 Dec 2026; a 6-month plan is not "a year or longer"), so a yearly bundle row
+ * (no longer sold) has no price to quote and is never sent a guessed one: it counts as failed.
+ */
+export function annualPriceCentsFor(plan: ReminderPlan): number | undefined {
+  if (plan === 'autopilot_coach' || plan === 'virtual_coach') {
+    const price = COACH_PLAN_PRICES[plan];
+    return price.long.period === 'annual' ? price.long.usdCents : undefined;
+  }
   return PLAN_PRICES[plan].annualUsdCents;
 }
 
@@ -58,10 +66,12 @@ export function renewalDateLabel(iso: string): string {
 }
 
 /** The reminder itself: plain text, price, date, how to cancel, a link. */
-export function renewalReminderEmail(due: DueReminder): { subject: string; text: string } {
+export function renewalReminderEmail(due: DueReminder): { subject: string; text: string } | undefined {
+  const cents = annualPriceCentsFor(due.plan);
+  if (cents === undefined) return undefined;
   const date = renewalDateLabel(due.periodEnd);
   const plan = PLAN_NAMES[due.plan];
-  const price = formatUsdCents(annualPriceCentsFor(due.plan));
+  const price = formatUsdCents(cents);
   const charged = due.provider === 'app_store' ? 'Apple charges it to your Apple ID.' : 'It is charged to the card on file.';
   const cancel = due.provider === 'app_store'
     ? 'To cancel before it renews: on your iPhone open Settings, tap your name, then Subscriptions, then A Player Mode, and tap Cancel Subscription. In the app, Settings, Plan, Manage subscription opens the same page. No call is needed.'
@@ -117,7 +127,10 @@ export async function runRenewalReminders(env: ApiEnv, now: Date, fetcher: typeo
   if (!key) return result(0, due.length, due.length, annualActive, 'EMAIL_NOT_CONFIGURED');
   let sent = 0;
   for (const item of due) {
-    const { subject, text } = renewalReminderEmail(item);
+    const email = renewalReminderEmail(item);
+    // No yearly price to quote (a yearly bundle, no longer sold): counted as failed, never a guessed price.
+    if (!email) continue;
+    const { subject, text } = email;
     try {
       const response = await fetcher('https://api.resend.com/emails', {
         method: 'POST',

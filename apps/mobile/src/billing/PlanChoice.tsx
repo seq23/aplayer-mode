@@ -8,7 +8,7 @@ import { Body, Button, Card, CardTitle, ChoiceRow, Disclosure, Figure, Heading, 
 import { fetchBillingOffering, fetchProductPlan, fetchWebBillingPortal, reconcileBilling, type BillingOfferingResponse, type ProductPlanResponse } from '../api/apmApi';
 import { useSession } from '../state/session';
 import { hasAnyAppAccess, hasCoachAddonAccess, hasDailyLoopAccess } from './access';
-import { APPLE_STANDARD_EULA_URL, PAID_PLANS, STORE_LABELS, buyBlockedReason, cardPrices, coachDuplicateBillingCopy, coachOffers, coachSubscriptionDisclosure, loadStoreOffering, storeManageUrl, storePrices, storeUnavailableCopy, subscriptionDisclosure, tierOffers, type CoachOffer, type StoreFault, type StoreLoad } from './catalog';
+import { APPLE_STANDARD_EULA_URL, PAID_PLANS, PAY_AHEAD_LABEL, manageFailedCopy, manageOpeningCopy, periodChoiceOf, STORE_LABELS, buyBlockedReason, cardPrices, coachDuplicateBillingCopy, coachOffers, coachSubscriptionDisclosure, loadStoreOffering, storeManageUrl, storePrices, storeUnavailableCopy, subscriptionDisclosure, tierOffers, type CoachOffer, type StoreFault, type StoreLoad } from './catalog';
 import { UNAVAILABLE_COPY, appDistribution, billingAvailability, buyPackage, identifyBillingUser, legalUrls, loadCoachAddonPackages, loadOffering, managementUrl, restoreStorePurchases, type StoreOffering } from './purchases';
 // iOS resolves this to webCheckout.ios.ts (no card checkout in an iPhone build; App Store 3.1.1).
 import { WEB_CHECKOUT_COPY, coachWebCheckoutFor, webCheckoutFor } from './webCheckout';
@@ -80,7 +80,7 @@ export function PlanChoice({ games = [], onboarding = false, onFinished, onProdu
         if (!active) return;
         setProduct(plan); onProduct?.(plan);
         setServerOffering(offering);
-        if (plan.billing?.period) setPeriod(plan.billing.period);
+        if (plan.billing?.period) setPeriod(periodChoiceOf(plan.billing.period));
         if (availability.available && user?.id && !isAnonymous) {
           if (active) { setStoreLoad('loading'); setStoreOffering(undefined); setCoachStorePackages([]); }
           // Show ONLY the offering the server named (Founding 100 is decided server-side).
@@ -273,8 +273,12 @@ export function PlanChoice({ games = [], onboarding = false, onFinished, onProdu
       return;
     }
     if (cardPay && !billing) { setNotice(WEB_CHECKOUT_COPY.manageFallback); return; }
-    const target = (availability.available ? await managementUrl() : undefined) ?? storeManageUrl(billing?.store ?? store ?? 'app_store');
-    await openExternal({ kind: 'web', url: target });
+    const where = billing?.store === 'google_play' || billing?.store === 'app_store' ? billing.store : store ?? 'app_store';
+    // The tap is answered here first: the store page opens outside the app, and on the web only once
+    // it has loaded, so the screen showed nothing until then (the tap-through found it dead, 5 Dec 2026).
+    setNotice(manageOpeningCopy(where));
+    const target = (availability.available ? await managementUrl() : undefined) ?? storeManageUrl(where);
+    if (!(await openExternal({ kind: 'web', url: target }))) setNotice(manageFailedCopy(where));
   };
 
   const disclosureOffer = offers.find((item) => item.plan === (PLAN_RANK[currentPlan]! >= 1 ? currentPlan : 'chief_of_staff')) ?? offers[0]!;
@@ -291,7 +295,7 @@ export function PlanChoice({ games = [], onboarding = false, onFinished, onProdu
           in front of them, four screens of reading before the one thing to do. The grids fold
           into "Compare the three plans" below. */}
       <SectionTitle>Choose your plan</SectionTitle>
-      <ChoiceRow<BillingPeriod> options={[{ id: 'monthly', label: 'Monthly' }, { id: 'annual', label: 'Annual · 2 months free' }]} value={period} onChange={setPeriod} />
+      <ChoiceRow<BillingPeriod> options={[{ id: 'monthly', label: 'Monthly' }, { id: 'annual', label: PAY_AHEAD_LABEL }]} value={period} onChange={setPeriod} />
       {!availability.available && !cardPay ? <Card tone="muted"><Body>{UNAVAILABLE_COPY[availability.reason]}</Body></Card> : null}
       {/* Free web preview only: nothing is bought; the sample plan lets the owner see the paid app. */}
       {PREVIEW && accessToken && !(usable && currentPlan !== 'beta') ? (
@@ -354,8 +358,8 @@ export function PlanChoice({ games = [], onboarding = false, onFinished, onProdu
       {coachPlanOffers.map((offer) => {
         const isBundle = offer.plan === 'autopilot_coach';
         const isCurrentCoach = isBundle
-          ? hasBundle && (billing?.period ?? 'monthly') === period
-          : hasCoachAddon && (coachAccess?.coachAddon?.period ?? 'monthly') === period;
+          ? hasBundle && periodChoiceOf(billing?.period) === period
+          : hasCoachAddon && periodChoiceOf(coachAccess?.coachAddon?.period) === period;
         const pkg = packagesById[offer.packageId];
         const cardReady = isBundle ? cardCheckout.kind === 'ready' : coachCardCheckout.kind === 'ready';
         const canCard = isBundle ? cardEnabled : coachCardEnabled;

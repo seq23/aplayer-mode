@@ -214,3 +214,19 @@ test('when the store is unavailable the buy buttons say so and the paywall shows
   assert.match(paywall, /Boolean\(storeOffering\)/, 'buying stays disabled without a ready offering');
   assert.match(paywall, /distribution === 'store' \? storePrices\(storeOffering\) : cardPrices\(founding\)/, 'a store build prices from the store alone');
 });
+
+test('"Manage subscription" answers in the app before the store page opens, and says so when it does not open (main red, 5 Dec 2026)', async () => {
+  // The tap-through found it dead: on the web the store page opens only once it has loaded, and the
+  // screen showed nothing until then. Every store path now sets a notice first.
+  assert.equal(catalog.manageOpeningCopy('app_store'), 'Opening App Store account settings…');
+  assert.equal(catalog.manageOpeningCopy('google_play'), 'Opening Google Play subscriptions…');
+  assert.match(catalog.manageFailedCopy('app_store'), /did not open\. On your iPhone, open Settings, tap your name, then Subscriptions\./);
+  assert.match(catalog.manageFailedCopy('google_play'), /did not open\. In the Play Store app/);
+  const src = await readFile(join(appDir, 'src/billing/PlanChoice.tsx'), 'utf8');
+  const manage = src.slice(src.indexOf('const manage = async () => {'), src.indexOf('\n  };', src.indexOf('const manage = async () => {')));
+  const notice = manage.indexOf('setNotice(manageOpeningCopy(where));');
+  const open = manage.indexOf('await openExternal({ kind: \'web\', url: target })');
+  assert.ok(notice > 0 && open > notice, 'the notice is set before the store page is asked for');
+  assert.match(manage, /if \(!\(await openExternal\(\{ kind: 'web', url: target \}\)\)\) setNotice\(manageFailedCopy\(where\)\);/, 'a page that did not open is said, never silent');
+  assert.doesNotMatch(manage, /\n\s*await openExternal\(\{ kind: 'web', url: target \}\);/, 'no open whose failure is dropped');
+});

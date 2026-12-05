@@ -85,13 +85,13 @@ test.before(async () => {
 });
 test.after(async () => { if (outDir) await rm(outDir, { recursive: true, force: true }); });
 
-test('the server catalogue is exactly BILLING_PRODUCTS + COACH_BILLING_PRODUCTS from packages/policy (33 products)', async () => {
+test('the server catalogue is exactly BILLING_PRODUCTS + COACH_BILLING_PRODUCTS + RETIRED_COACH_BILLING_PRODUCTS from packages/policy (36 products)', async () => {
   const rows = (await admin('select product_id, store, plan, billing_period, offer, entitlement_scope from private.billing_products order by product_id')).rows;
   const expected = [
     ...policy.BILLING_PRODUCTS.map((p) => ({ product_id: p.productId, store: p.store, plan: p.plan, billing_period: p.period, offer: p.offer, entitlement_scope: 'os_tier' })),
-    ...policy.COACH_BILLING_PRODUCTS.map((p) => ({ product_id: p.productId, store: p.store, plan: p.plan, billing_period: p.period, offer: p.offer, entitlement_scope: p.entitlementScope })),
+    ...[...policy.COACH_BILLING_PRODUCTS, ...policy.RETIRED_COACH_BILLING_PRODUCTS].map((p) => ({ product_id: p.productId, store: p.store, plan: p.plan, billing_period: p.period, offer: p.offer, entitlement_scope: p.entitlementScope })),
   ].sort((x, y) => (x.product_id < y.product_id ? -1 : 1));
-  assert.equal(rows.length, 33);
+  assert.equal(rows.length, 36);
   assert.deepEqual(rows, expected);
   // A founding row can only ever be Executive Roundtable (chief_of_staff) monthly.
   await rejects(admin("insert into private.billing_products (product_id, store, plan, billing_period, offer) values ('x', 'app_store', 'autopilot', 'monthly', 'founding')"), /check constraint/);
@@ -763,6 +763,25 @@ test('0110: Autopilot Cindy-only -> Group 1 Bundle upgrade prorates immediately 
   assert.equal((await ent(u)).pending_plan, null);
 });
 
+test('0117: the 6-month bundle (App Store and Google Play) unlocks the bundle and records six_month; the retired yearly bundle still applies', async () => {
+  for (const productId of ['apm_autopilot_coach_six_month', 'apm_autopilot_coach:six-month']) {
+    const u = await newUser();
+    const out = await apply(ev('INITIAL_PURCHASE', u, productId));
+    assert.deepEqual([out.outcome, out.plan, out.status], ['applied', 'autopilot_coach', 'active'], productId);
+    assert.deepEqual(await access(u), { core: true, life: true, auto: true });
+    assert.deepEqual(await coachTier(u), { tier: 'full_coach', full: true });
+    const row = await ent(u);
+    assert.deepEqual([row.plan, row.store_product_id, row.billing_period], ['autopilot', productId, 'six_month']);
+  }
+  // Whoever holds a yearly bundle (no longer sold) keeps it: its event is applied, never dropped.
+  const holder = await newUser();
+  const kept = await apply(ev('RENEWAL', holder, 'apm_autopilot_coach_annual', { expiration_at_ms: T0 + 365 * DAY }));
+  assert.deepEqual([kept.outcome, kept.plan], ['applied', 'autopilot_coach']);
+  assert.equal((await ent(holder)).billing_period, 'annual');
+  // A period nobody sells is still refused by the row itself.
+  await rejects(admin("update public.subscription_entitlements set billing_period = 'weekly' where user_id = $1", [holder]), /check constraint/);
+});
+
 test('0110: user_coach_preferences is governed and enforces strict tier gating', async () => {
   const tier1 = await newUser();
   const cindyUser = await newUser();
@@ -798,10 +817,14 @@ test('0110 & 0111: expiry sweep covers Group 2 Coach and renewal reminders cover
   const in30 = T0 + 30 * DAY;
   await apply(ev('INITIAL_PURCHASE', bundleUser, 'apm_web_autopilot_coach_annual', { expiration_at_ms: in30 }));
   await apply(ev('INITIAL_PURCHASE', coachAnnualUser, 'apm_coach_annual', { expiration_at_ms: in30 }));
+  const sixMonthUser = await newUser();
+  await admin("update auth.users set email = 'six-month@example.com' where id = $1", [sixMonthUser]);
+  await apply(ev('INITIAL_PURCHASE', sixMonthUser, 'apm_autopilot_coach_six_month', { expiration_at_ms: in30 }));
   const due = (await service('select public.apm_service_billing_renewal_reminders_due($1::timestamptz) r', [new Date(T0).toISOString()])).rows[0].r;
   const byEmail = Object.fromEntries(due.due.map((d) => [d.email, d.plan]));
   assert.equal(byEmail['bundle@example.com'], 'autopilot_coach');
   assert.equal(byEmail['coach@example.com'], 'virtual_coach');
+  assert.equal(byEmail['six-month@example.com'], undefined, 'a 6-month bundle is not a yearly plan: no yearly renewal reminder');
 });
 
 test('0111: minute ledger is atomic, idempotent, upgrades mid-month, settles accurately, and is server-only', async () => {

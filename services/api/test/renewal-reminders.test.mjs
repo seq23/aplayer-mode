@@ -138,3 +138,22 @@ test('one reminder per annual renewal 15-45 days out, with price, date, how to c
     await assert.rejects(asRole(role, 'select * from private.billing_renewal_reminders'), /permission denied/);
   }
 });
+
+test('coach prices (her ruling 5 Dec 2026): the yearly coach reminder quotes $899.99; a 6-month bundle gets none; a yearly bundle is never sent a guessed price', async () => {
+  const at = NOW + 200 * DAY; // past every renewal the test above set up
+  const coach = U(9101); const bundle = U(9102); const oldBundle = U(9103);
+  await buy(coach, 'coach@example.test', 'apm_coach_annual', 'APP_STORE', at + 20 * DAY);
+  await buy(bundle, 'bundle@example.test', 'apm_autopilot_coach_six_month', 'APP_STORE', at + 20 * DAY);
+  await buy(oldBundle, 'old-bundle@example.test', 'apm_autopilot_coach_annual', 'APP_STORE', at + 25 * DAY);
+  const fake = fakeFetch();
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = fake.fetcher;
+  let run;
+  try { run = await mod.runRenewalReminders(env, new Date(at), fake.fetcher); } finally { globalThis.fetch = realFetch; }
+  assert.deepEqual(fake.emails.map((e) => e.to[0]), ['coach@example.test'], 'the 6-month bundle is not a yearly plan; the yearly bundle has no price to quote');
+  assert.match(fake.emails[0].text, /Plan: Virtual AI Coach, yearly/);
+  assert.match(fake.emails[0].text, /Price: \$899\.99 for the next year\./);
+  assert.ok(!fake.emails[0].text.includes('$999.99'));
+  assert.deepEqual([run.sent, run.due, run.failed, run.stop], [1, 2, 1, 'SEND_FAILED']);
+  assert.equal(mod.renewalReminderEmail({ userId: oldBundle, email: 'x@example.test', plan: 'autopilot_coach', provider: 'app_store', periodEnd: new Date(at).toISOString() }), undefined);
+});
