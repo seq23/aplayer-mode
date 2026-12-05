@@ -280,6 +280,39 @@ test('Week 1 blocks new projects and foreground changes; after it, a goal is cre
   assert.equal(audit.metadata.from, GOAL_A);
 });
 
+test('0116: switching the foreground back to a goal with several active projects works and leaves exactly one foreground project', async () => {
+  // The App Review account: a goal with 4 active projects. Before 0116 the switch set every one of
+  // them foreground at once, which broke projects_one_foreground_idx and returned a server error.
+  const USER_R = '00000000-0000-4000-8000-0000000000f6';
+  await admin(`insert into auth.users (id) values ('${USER_R}')`);
+  await admin("update public.subscription_entitlements set plan = 'chief_of_staff', status = 'active' where user_id = $1", [USER_R]);
+  await admin(`insert into public.personal_os (user_id, active_mode, stabilization_started_at) values ('${USER_R}', 'standard', current_date - 10)`);
+  const goal = async (title, priority) => (await admin(`insert into public.goals (user_id, title, status, health, priority, provenance_kind, source_type) values ($1, $2, 'active', 'unknown', $3, 'stated', 'manual') returning id`, [USER_R, title, priority])).rows[0].id;
+  const many = await goal('Launch the podcast', 1);
+  const one = await goal('Run a half marathon', 2);
+  const project = async (goalId, title, foreground, minutesAgo, status = 'active') => (await admin(`insert into public.projects (user_id, goal_id, title, status, foreground, created_at) values ($1, $2, $3, $4, $5, now() - make_interval(mins => $6)) returning id`, [USER_R, goalId, title, status, foreground, minutesAgo])).rows[0].id;
+  const first = await project(many, 'Record the pilot', true, 40);
+  for (const [title, ago] of [['Book 5 guests', 30], ['Design the cover art', 20], ['Pick a host', 10]]) await project(many, title, false, ago);
+  const parked = await project(many, 'Old parked idea', false, 50, 'parked');
+  const solo = await project(one, 'Week 1 base miles', false, 5);
+  await admin('update public.personal_os set foreground_goal_id = $1 where user_id = $2', [many, USER_R]);
+  const foreground = async () => (await admin("select id, goal_id from public.projects where user_id = $1 and status = 'active' and foreground", [USER_R])).rows;
+
+  const away = await rpc(USER_R, 'apm_set_foreground_goal', [one]);
+  assert.equal(away.changed, true);
+  assert.deepEqual(await foreground(), [{ id: solo, goal_id: one }], 'the other goal\'s single project takes the foreground');
+
+  const back = await rpc(USER_R, 'apm_set_foreground_goal', [many]);
+  assert.deepEqual(back, { foregroundGoalId: many, changed: true }, 'switching back succeeds');
+  assert.deepEqual(await foreground(), [{ id: first, goal_id: many }], 'exactly one project, the goal\'s oldest active one, is foreground');
+  assert.equal((await admin('select foreground_goal_id from public.personal_os where user_id = $1', [USER_R])).rows[0].foreground_goal_id, many);
+  assert.equal((await admin('select status, foreground from public.projects where id = $1', [parked])).rows[0].status, 'parked', 'a parked project is never revived');
+  assert.equal((await admin('select foreground from public.projects where id = $1', [parked])).rows[0].foreground, false);
+  assert.equal((await admin("select count(*)::int n from public.audit_events where user_id = $1 and event_type = 'foreground.changed'", [USER_R])).rows[0].n, 2);
+  // A forged goal id (someone else's goal) is still refused.
+  await rejects(rpc(USER_R, 'apm_set_foreground_goal', [GOAL_A]), /loop_goal_not_found/);
+});
+
 test('gate reviews and the day-90 decision open only on time and compute the verdict server-side', async () => {
   const today = await localToday(USER_A);
   const fresh = (await admin(`select * from public.goal_plans where goal_id = '${GOAL_A}' and status = 'active'`)).rows[0];
