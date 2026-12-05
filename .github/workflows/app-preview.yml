@@ -11,9 +11,9 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['apps/mobile/**', 'packages/**', 'services/api/src/coach/**', 'package.json', '.github/workflows/app-preview.yml', 'tap-through.json', 'tap-through-review.json']
+    paths: ['apps/mobile/**', 'packages/**', 'services/api/src/coach/**', 'package.json', '.github/workflows/app-preview.yml', 'tap-through.json', 'tap-through-live-call.json', 'tap-through-review.json']
   pull_request:
-    paths: ['apps/mobile/**', 'packages/**', 'services/api/src/coach/**', 'package.json', '.github/workflows/app-preview.yml', 'tap-through.json', 'tap-through-review.json']
+    paths: ['apps/mobile/**', 'packages/**', 'services/api/src/coach/**', 'package.json', '.github/workflows/app-preview.yml', 'tap-through.json', 'tap-through-live-call.json', 'tap-through-review.json']
 permissions:
   contents: read
   pull-requests: write
@@ -89,6 +89,13 @@ jobs:
     with:
       target: ${{ needs.preview.outputs.url }}
       label: main-flow
+  tap-through-live-call:
+    needs: preview
+    uses: seq23/boss-os/.github/workflows/tap-through.yml@main
+    with:
+      target: ${{ needs.preview.outputs.url }}
+      flow_file: tap-through-live-call.json
+      label: live-call
   tap-through-review:
     needs: preview
     uses: seq23/boss-os/.github/workflows/tap-through.yml@main
