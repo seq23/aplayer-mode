@@ -54,6 +54,16 @@ test('several new migrations are applied in number order; an up-to-date ledger a
   assert.deepEqual(current.applied, []);
 });
 
+test('each apply after the first waits over a second: the ledger keys rows on the second (0115/0116 clash)', async () => {
+  const api = fakeApi({ ledger: ledgerThrough(files.at(-3)) });
+  const order = [];
+  const wait = async (ms) => order.push(`wait ${ms}`);
+  const realFetch = api.fetchImpl;
+  const fetchImpl = async (url, init = {}) => { if (init.method === 'POST') order.push('apply'); return realFetch(url, init); };
+  await syncMigrations({ dir, ref: REF, token: 't', fetchImpl, wait, log: () => {} });
+  assert.deepEqual(order, ['apply', 'wait 1100', 'apply']);
+});
+
 test('a failed migration stops the run: nothing after it is applied, and it refuses', async () => {
   const api = fakeApi({ ledger: ledgerThrough(files.at(-4)), failOn: files.at(-2) });
   await assert.rejects(syncMigrations({ dir, ref: REF, token: 't', fetchImpl: api.fetchImpl, log: () => {} }), Refusal);

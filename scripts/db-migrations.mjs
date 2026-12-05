@@ -9,6 +9,9 @@
 //   - a pending file numbered BELOW one already applied (a gap: applied by hand under another name,
 //     or skipped). Only the new tail is ever applied automatically;
 //   - a migration the database rejects (the rest stay unapplied).
+// The ledger keys each row on the second it was applied, so two applies inside one second clash
+// (0115 and 0116, 5 Dec 2026: "duplicate key ... schema_migrations_pkey"); each apply after the
+// first waits just over a second.
 // Replaces the hand-kept REQUIRED_RPCS probe list, which every new migration had to remember to
 // extend (the 0107 outage, 21 Nov 2026: `land` deployed a Worker whose migration was not applied).
 //
@@ -76,12 +79,13 @@ async function readLedger(ref, token, fetchImpl) {
 }
 
 /** Applies every pending migration in order, then proves the ledger holds them all. */
-export async function syncMigrations({ dir, ref, token, fetchImpl = fetch, log = console.log }) {
+export async function syncMigrations({ dir, ref, token, fetchImpl = fetch, log = console.log, wait = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
   if (!token) throw new Refusal('NAMED STOP [SUPABASE_ACCESS_TOKEN_MISSING] run the deploy inside the Boss OS vault (land does)');
   if (!/^[a-z0-9]{20}$/.test(ref || '')) throw new Refusal(`no Supabase project ref (got "${ref}")`);
   const files = migrationFiles(dir);
   const pending = pendingMigrations(files, await readLedger(ref, token, fetchImpl));
-  for (const stem of pending) {
+  for (const [i, stem] of pending.entries()) {
+    if (i > 0) await wait(1100);
     const query = fs.readFileSync(path.join(dir, `${stem}.sql`), 'utf8');
     const response = await fetchImpl(`${MANAGEMENT_API}/projects/${ref}/database/migrations`, {
       method: 'POST',
