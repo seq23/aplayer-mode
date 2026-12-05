@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Store listing paste gate: run before the listing text or screenshots go into App Store Connect or the Play
-// Console (npm run store:listing-ready -w apps/mobile). The listings sell Cindy Mercer's live voice and video
+// Console (npm run store:listing-ready -w apps/mobile), and before the App Review notes go in. The listings and notes sell Cindy Mercer's live voice and video
 // calls; those are switched on per environment in services/api/wrangler.jsonc (production vars
 // COACH_LIVE_VOICE_ENABLED, COACH_LIVE_VIDEO_ENABLED), and the production deploy script deploys that file. A
 // listing that sells calls production does not serve is a false promise, so the gate refuses it. A switch it
@@ -37,7 +37,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
   const apple = JSON.parse(read('../store/app-store.json')), play = JSON.parse(read('../store/google-play.json'));
   const texts = [apple.subtitle, apple.promotionalText, apple.description, ...apple.screenshots.map((s) => `${s.caption} ${s.note ?? ''}`),
-    play.shortDescription, play.fullDescription];
+    play.shortDescription, play.fullDescription, read('../store/app-review-notes.md')];
   const { ok, line } = listingReady({ texts, wrangler: read('../../../services/api/wrangler.jsonc') });
   (ok ? console.log : console.error)(line);
   process.exit(ok ? 0 : 1);

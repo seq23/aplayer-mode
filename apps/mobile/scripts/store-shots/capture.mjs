@@ -21,8 +21,13 @@ async function fresh() {
 }
 async function shot(p, name) {
   await p.waitForTimeout(2200);
-  // The preview marks its sample rows "(sample)"; the phone app shows a member's own rows, so the mark is not in a store shot.
-  await p.evaluate(() => { const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); for (let n; (n = w.nextNode());) if (n.nodeValue.includes('(sample)')) n.nodeValue = n.nodeValue.replace(/\s*\(sample\)/g, ''); });
+  // The preview marks its sample rows "(sample)" and says "your sample calendar"; the phone app shows a member's own rows
+  // and calendar, so neither is in a store shot. Any other visible "sample" stops the capture (no demo text in a store shot).
+  await p.evaluate(() => { const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); for (let n; (n = w.nextNode());) if (/sample/i.test(n.nodeValue)) n.nodeValue = n.nodeValue.replace(/\s*\(sample\)/g, '').replace(/\byour sample calendar\b/g, 'your calendar'); });
+  const left = await p.evaluate(() => { const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let n; (n = w.nextNode());) { if (!/\bsample\b/i.test(n.nodeValue)) continue; const r = document.createRange(); r.selectNodeContents(n);
+      const box = r.getBoundingClientRect(); if (box.width && box.height && box.bottom > 0 && box.top < innerHeight) return n.nodeValue.trim().slice(0, 120); } return null; });
+  if (left) throw Error(`SAMPLE_TEXT ${name}: "${left}" would show demo text in a store shot`);
   await p.screenshot({ path: `${out}/${name}.png` });
   fs.writeFileSync(`${out}/${name}.txt`, await p.locator('body').innerText());
   got.push(name); console.log('SHOT', name);
@@ -56,10 +61,8 @@ await p.getByText('Verify and continue').first().click(); await p.waitForTimeout
 await step('today-first-hour', async () => { await p.getByText('Show my plan for today').first().click(); await shot(p, 'today-first-hour'); });
 const page = (name, route, then) => step(name, async () => { await p.goto(U + route); await p.waitForTimeout(2500); if (then) await then(); await shot(p, name); });
 await page('radar', '/radar');
-await page('radar-why', '/radar', () => p.getByText('Why APM saw this').first().click());
 await page('goals', '/goals');
 await page('coach-session', '/apm', () => p.getByText('Start coaching').first().click());
-await page('coach-modes', '/apm', async () => { await p.getByText('Other modes').first().click(); await scrollTo(p, 'Other modes', 260); });
 await page('life-areas', '/settings/life', () => scrollTo(p, 'RELATIONSHIPS', 40).then(() => scrollTo(p, 'Jordan (sample)', 60)));
 await page('autopilot', '/settings/autopilot');
 

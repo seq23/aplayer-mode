@@ -252,7 +252,7 @@ export async function coachListingProblems(text) {
   const policy = await readFile(new URL('../../../packages/policy/src/index.ts', import.meta.url), 'utf8');
   const personas = await readFile(new URL('../../../packages/policy/src/personas.ts', import.meta.url), 'utf8');
   const out = [];
-  const price = (name) => policy.match(new RegExp(`displayName: '${name.replace(/[+]/g, '\\+')}',[\\s\\S]*?monthlyUsdCents: (\\d+),\\s*long: \\{ period: '(\\w+)', usdCents: (\\d+)`));
+  const price = (name) => policy.match(new RegExp(`displayName: '${name.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}',[\\s\\S]*?monthlyUsdCents: (\\d+),\\s*long: \\{ period: '(\\w+)', usdCents: (\\d+)`));
   const coach = price('Virtual AI Coach'), bundle = price('Autopilot + Virtual AI Coach');
   if (!coach || coach[2] !== 'annual') out.push('could not read the Virtual AI Coach yearly price');
   else if (!text.includes(`Virtual AI Coach ${usd(Number(coach[1]))}/month or ${usd(Number(coach[3]))}/year`)) out.push('Virtual AI Coach: price missing or wrong');
