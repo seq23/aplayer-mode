@@ -57,6 +57,10 @@ which are not zero-data-retention on this account, so they are a named exception
 - **What the member says, and their camera on video,** go to the vendor, as the notice says.
 - **Recording off on our side:** ElevenLabs agents record off; Tavus `enable_recording: false`.
   APM stores the call's coach, time and length only, never a transcript.
+- **Our ElevenLabs key is stored at Tavus.** Cindy's Tavus persona speaks with her own
+  ElevenLabs voice, so the account's ElevenLabs API key is saved at Tavus inside that persona's
+  voice settings (`layers.tts.api_key`, set by `scripts/tavus-cindy-pal.mjs`). Rotating that key
+  means re-running the script with `--apply`.
 - **Named publicly:** the privacy page (section 3 and 4) and Settings → Privacy → providers.
 
 ## Privacy Gateway

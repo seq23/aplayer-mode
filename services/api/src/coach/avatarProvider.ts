@@ -58,6 +58,11 @@ export interface LiveCallProvider {
   mode: LiveCallMode;
   /** Our cost estimate per billed second, micro-USD (used for the account-wide cap). */
   microUsdPerSecond: number;
+  /**
+   * A second vendor this one spends on during a call (Tavus speaks through our ElevenLabs key),
+   * held at its worst case on that vendor's cap too (0115). Absent when the call touches one vendor.
+   */
+  draws?: { provider: LiveCallProviderId; microUsdPerSecond: number };
   /** The vendor bills at least this many seconds once a session is created. */
   minBilledSeconds: number;
   /**
@@ -77,11 +82,27 @@ export interface LiveCallProvider {
 }
 
 /**
- * Tavus Starter: $22 a month buys 60 conversation minutes with no overage, so a second is booked
- * at $22 / 3,600 s, rounded up: 6,112 micro-USD. The account cap (policy
- * liveCallProviderCapMicroUsdDefault.tavus, $22) is then exactly the plan's 60 minutes.
+ * Tavus Starter: $22 a month and no overage. Her billing page (maker.tavus.io/dev/billing, read
+ * 5 Dec 2026) meters it as 120 CVI minutes a month (the plan card's text still says 60), so a
+ * second is booked at $22 / 7,200 s, rounded up: 3,056 micro-USD. The account cap (policy
+ * liveCallProviderCapMicroUsdDefault.tavus, $22) stays the binding limit: it books 7,198 s, just
+ * under the 120 minutes. If Tavus meters fewer minutes than that, it refuses the call itself (no
+ * overage exists) and the member is offered voice; nothing is ever billed past $22.
  */
-export const TAVUS_MICROUSD_PER_SECOND = 6_112;
+export const TAVUS_MICROUSD_PER_SECOND = 3_056;
+/** The Tavus Starter minutes her billing page shows (read 5 Dec 2026). */
+export const TAVUS_STARTER_METERED_MINUTES = 120;
+/**
+ * What a Tavus video second spends on ElevenLabs: Cindy's Tavus persona speaks with her own
+ * ElevenLabs voice through our key (scripts/tavus-cindy-pal.mjs, model eleven_flash_v2_5, which
+ * ElevenLabs prices at half a standard model's per-character rate: 0.5 credit a character).
+ * Worst case, the coach talks the whole call at 18 characters a second (fast speech): 9 credits a
+ * second, at the ElevenLabs cap's own credit price ($4.00 cap for the 23,736-credit balance of
+ * 4 Dec 2026 = 168.6 micro-USD a credit) = 1,517, booked at 1,520. A test pins the PAL's model so
+ * a dearer model cannot silently undercount.
+ */
+export const TAVUS_ELEVENLABS_DRAW_MICROUSD_PER_SECOND = 1_520;
+export const TAVUS_ELEVENLABS_TTS_MODEL = 'eleven_flash_v2_5';
 /** Tavus bills each conversation from creation with a 30-second minimum, joined or not. */
 export const TAVUS_MIN_BILLED_SECONDS = 30;
 /** ElevenLabs Agents, conservative: $0.12 a minute = 2,000 micro-USD a second. */
@@ -125,6 +146,7 @@ export const tavusProvider: LiveCallProvider = {
   id: 'tavus',
   mode: 'video',
   microUsdPerSecond: TAVUS_MICROUSD_PER_SECOND,
+  draws: { provider: 'elevenlabs', microUsdPerSecond: TAVUS_ELEVENLABS_DRAW_MICROUSD_PER_SECOND },
   minBilledSeconds: TAVUS_MIN_BILLED_SECONDS,
   joinValidSeconds: 0,
   unseenSessionWorstSeconds: 45, // participant_absent_timeout

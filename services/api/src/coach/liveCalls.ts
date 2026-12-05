@@ -216,9 +216,22 @@ async function getCall(env: ApiEnv, callId: string): Promise<StoredLiveCall | nu
   return row && typeof row === 'object' && row.callId ? row : null;
 }
 
+/**
+ * What a video call must leave on the ElevenLabs cap: one more full voice call at the longest
+ * cutoff any plan has, so video can never take the last of what the voice fallback needs.
+ */
+export function voiceFallbackFloorMicroUsd(): number {
+  const voice = liveCallProviderById('elevenlabs');
+  const longest = Math.max(...Object.values(COACH_MEDIA_LIMITS.liveVoiceMaxCallSeconds));
+  return longest * (voice?.microUsdPerSecond ?? 0);
+}
+
 async function openCall(env: ApiEnv, args: { callId: string; userId: string; provider: LiveCallProvider; personaId: CoachPersonaId; clientRequestId: string; maxSeconds: number }): Promise<OpenResult> {
   // 0114: the account-wide open-call limit (Tavus Starter: one video stream) under the vendor lock.
-  return serviceRpc<OpenResult>(env, 'apm_service_coach_open_live_call_limited', {
+  // 0115: a call that also spends on a second vendor (video speaks through ElevenLabs) is held on
+  // that vendor's cap too, and every open sees what other vendors' calls hold on its own.
+  const draws = args.provider.draws;
+  return serviceRpc<OpenResult>(env, 'apm_service_coach_open_live_call_drawing', {
     p_call_id: args.callId,
     p_user_id: args.userId,
     p_provider: args.provider.id,
@@ -231,6 +244,10 @@ async function openCall(env: ApiEnv, args: { callId: string; userId: string; pro
     p_cap_microusd: coachProviderCapMicroUsd(env, args.provider.id),
     p_window_days: COACH_MEDIA_LIMITS.liveCallCapWindowDays,
     p_max_open: COACH_MEDIA_LIMITS.liveCallMaxOpen[args.provider.id],
+    p_draw_provider: draws?.provider ?? null,
+    p_draw_microusd_per_second: draws?.microUsdPerSecond ?? null,
+    p_draw_cap_microusd: draws ? coachProviderCapMicroUsd(env, draws.provider) : null,
+    p_draw_floor_microusd: draws ? voiceFallbackFloorMicroUsd() : null,
   });
 }
 
