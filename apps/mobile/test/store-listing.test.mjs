@@ -274,6 +274,7 @@ test('both listings sell the coach at the policy prices, as built, saying "yearl
     assert.doesNotMatch(field, RIVALS);
     assert.doesNotMatch(field, /\bannual/i);
   }
+  for (const short of [listing.promotionalText, play.shortDescription]) if (/video/i.test(short)) assert.match(short, /video when available/, 'the short fields hedge video as the app does');
   const titleWords = `${listing.name} ${listing.subtitle}`.toLowerCase().split(/\W+/);
   const repeats = listing.keywords.split(',').filter((k) => titleWords.includes(k.toLowerCase()));
   assert.deepEqual(repeats, [], 'no keyword repeats a title or subtitle word');
