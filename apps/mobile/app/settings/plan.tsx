@@ -3,7 +3,7 @@ import { Body, Button, Card, CardTitle, KeyValue, Label, Muted, Screen } from '.
 import { fetchWebBillingPortal, type ProductPlanResponse } from '../../src/api/apmApi';
 import { PlanChoice } from '../../src/billing/PlanChoice';
 import { CoachFaceRow } from '../../src/components/coach/CoachAvatar';
-import { coachDuplicateBillingCopy, storeManageUrl } from '../../src/billing/catalog';
+import { billingPeriodWords, coachDuplicateBillingCopy, storeManageUrl } from '../../src/billing/catalog';
 import { appDistribution, billingAvailability, managementUrl } from '../../src/billing/purchases';
 import { webCheckoutAllowed } from '../../src/billing/distribution';
 import { openExternal } from '../../src/links/external';
@@ -61,7 +61,7 @@ export default function PlanScreen() {
             {entitlement.hasPlan === false ? null : <KeyValue label="Status" value={STATUS_WORDS[entitlement.status] ?? 'Not active'} />}
             {billing ? (
               <>
-                <KeyValue label="Billing" value={`${billing.period === 'annual' ? 'Annual' : 'Monthly'} · ${billing.store === 'app_store' ? 'App Store' : billing.store === 'google_play' ? 'Google Play' : 'Card'}${billing.founding ? ' · Founding Member price' : ''}`} />
+                <KeyValue label="Billing" value={`${billingPeriodWords(billing.period)} · ${billing.store === 'app_store' ? 'App Store' : billing.store === 'google_play' ? 'Google Play' : 'Card'}${billing.founding ? ' · Founding Member price' : ''}`} />
                 <KeyValue label={billing.renews ? 'Renews' : 'Access until'} value={formatDate(billing.periodEnd)} />
                 {billing.cancelAtPeriodEnd ? <Body muted>Auto-renew is off. You keep access until the end of the period you paid for.</Body> : null}
                 {billing.billingIssue ? <Body>The payment could not renew your subscription. Update your payment method in {billing.store === 'app_store' ? 'your App Store account' : billing.store === 'google_play' ? 'Google Play' : 'Manage subscription'} to keep access.</Body> : null}
@@ -103,7 +103,7 @@ export default function PlanScreen() {
             <>
               <KeyValue
                 label="Coach add-on billing"
-                value={`${coachAccess.coachAddon.period === 'annual' ? 'Annual' : 'Monthly'} · ${coachAccess.coachAddon.store === 'app_store' ? 'App Store' : coachAccess.coachAddon.store === 'google_play' ? 'Google Play' : 'Card'}`}
+                value={`${billingPeriodWords(coachAccess.coachAddon.period)} · ${coachAccess.coachAddon.store === 'app_store' ? 'App Store' : coachAccess.coachAddon.store === 'google_play' ? 'Google Play' : 'Card'}`}
               />
               <KeyValue
                 label={coachAccess.coachAddon.renews ? 'Coach add-on renews' : 'Coach add-on until'}

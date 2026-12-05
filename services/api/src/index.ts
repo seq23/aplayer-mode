@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { buildDailyPlan, reprintAgenda, weeklyDebrief, carryForwardProblem, continuityView, dayInsight, midDayReplanDecision, scoreAgendaDay, selectForeground } from '@apm/planning';
 import { buildRadarItems } from '@apm/radar';
 import { AREA_KEYS, toAreaKey, type ActionRecord, type AutonomyLevel, type OperatingModeKey, type SubscriptionEntitlement } from '@apm/domain';
-import { autonomyLabels, BILLING_PRODUCTS, capabilitiesForPlan, COACH_AI_DISCLOSURE_LINE, COACH_BILLING_PRODUCTS, COACH_BUNDLE_PRICE, COACH_LIVE_NOTICE_VERSION, COACH_MEDIA_LIMITS, COACH_PERSONA_IDS, COACH_REVENUECAT_CONFIG, formatUsdCents, PLAN_PRICES, REVENUECAT_CONFIG, VIRTUAL_COACH_ADDON_PRICE, type CoachPersonaId, type PaidPlan, forbiddenStandingActions, localMoment, maxAutonomyForPlan, planHasCapability, planPriceLabels, productPlanPolicies, standingActionClasses, STANDING_RULE_MAX_DAYS, validateStandingConstraints, type ActionDomain, type ProductPlan } from '@apm/policy';
+import { autonomyLabels, BILLING_PRODUCTS, capabilitiesForPlan, COACH_AI_DISCLOSURE_LINE, COACH_BILLING_PRODUCTS, COACH_BUNDLE_PRICE, COACH_LIVE_NOTICE_VERSION, coachPlanCatalog, COACH_MEDIA_LIMITS, COACH_PERSONA_IDS, COACH_REVENUECAT_CONFIG, formatUsdCents, PLAN_PRICES, REVENUECAT_CONFIG, VIRTUAL_COACH_ADDON_PRICE, type CoachPersonaId, type PaidPlan, forbiddenStandingActions, localMoment, maxAutonomyForPlan, planHasCapability, planPriceLabels, productPlanPolicies, standingActionClasses, STANDING_RULE_MAX_DAYS, validateStandingConstraints, type ActionDomain, type ProductPlan } from '@apm/policy';
 import { authenticateRequest, devBypassMisconfigured, verifyAccessToken } from './auth';
 import { claimIntakeInstall, deleteAuthUser, finishIntakeInstall, getIntakeDraft, hasServiceCredential, mergeAnonymousDraft, saveIntakeDraft } from './intakeRepository';
 import { synthesizeIntake } from './intakeSynthesis';
@@ -245,31 +245,8 @@ function planResponse(entitlement: SubscriptionEntitlement | undefined, userId: 
       maxAutonomyLabel: autonomyLabels[maxAutonomyLevel],
     },
     ...(coachAccess ? { coachAccess } : {}),
-    coachPlans: [
-      {
-        plan: COACH_BUNDLE_PRICE.plan,
-        displayName: COACH_BUNDLE_PRICE.displayName,
-        tagline: COACH_BUNDLE_PRICE.tagline,
-        subscriptionGroup: COACH_BUNDLE_PRICE.subscriptionGroup,
-        monthlyUsdCents: COACH_BUNDLE_PRICE.monthlyUsdCents,
-        annualUsdCents: COACH_BUNDLE_PRICE.annualUsdCents,
-        monthlyPriceLabel: `${formatUsdCents(COACH_BUNDLE_PRICE.monthlyUsdCents)}/month`,
-        annualPriceLabel: `${formatUsdCents(COACH_BUNDLE_PRICE.annualUsdCents)}/year`,
-        packages: COACH_REVENUECAT_CONFIG.bundlePackages,
-      },
-      {
-        plan: VIRTUAL_COACH_ADDON_PRICE.plan,
-        displayName: VIRTUAL_COACH_ADDON_PRICE.displayName,
-        tagline: VIRTUAL_COACH_ADDON_PRICE.tagline,
-        subscriptionGroup: VIRTUAL_COACH_ADDON_PRICE.subscriptionGroup,
-        monthlyUsdCents: VIRTUAL_COACH_ADDON_PRICE.monthlyUsdCents,
-        annualUsdCents: VIRTUAL_COACH_ADDON_PRICE.annualUsdCents,
-        monthlyPriceLabel: `${formatUsdCents(VIRTUAL_COACH_ADDON_PRICE.monthlyUsdCents)}/month`,
-        annualPriceLabel: `${formatUsdCents(VIRTUAL_COACH_ADDON_PRICE.annualUsdCents)}/year`,
-        offeringId: COACH_REVENUECAT_CONFIG.coachOffering,
-        packages: COACH_REVENUECAT_CONFIG.coachPackages,
-      },
-    ],
+    // The bundle every 6 months, the coach alone yearly (her ruling 5 Dec 2026).
+    coachPlans: coachPlanCatalog(),
     // Store or web (card) subscription state, as the verified RevenueCat webhook last wrote it (docs/33).
     billing: resolved.provider === 'app_store' || resolved.provider === 'google_play' || resolved.provider === 'web'
       ? {

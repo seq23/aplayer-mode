@@ -105,7 +105,7 @@ interface ActionRow {
 
 interface EntitlementRow {
   user_id: string; plan: SubscriptionEntitlement['plan']; status: SubscriptionEntitlement['status']; provider: string | null; current_period_end: string | null;
-  billing_period?: 'monthly' | 'annual' | null; store_product_id?: string | null; offer?: 'standard' | 'founding' | null;
+  billing_period?: 'monthly' | 'annual' | 'six_month' | null; store_product_id?: string | null; offer?: 'standard' | 'founding' | null;
   cancel_at_period_end?: boolean | null; billing_issue_at?: string | null; pending_plan?: SubscriptionEntitlement['pendingPlan'] | null;
   includes_virtual_coach?: boolean | null;
 }

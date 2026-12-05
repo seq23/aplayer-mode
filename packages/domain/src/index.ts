@@ -957,7 +957,7 @@ export interface SubscriptionEntitlement {
   provider?: string;
   currentPeriodEnd?: ISODateTime;
   /** Phase D (migration 0040): written only by the verified RevenueCat webhook. */
-  billingPeriod?: 'monthly' | 'annual';
+  billingPeriod?: 'monthly' | 'annual' | 'six_month';
   storeProductId?: string;
   offer?: 'standard' | 'founding';
   cancelAtPeriodEnd?: boolean;

@@ -229,21 +229,36 @@ export function billingProductFor(productId: string): BillingProduct | undefined
 }
 
 /**
- * Virtual AI Coach pricing & product catalogue (docs/39-VIRTUAL-AI-COACH-PLAN.md).
- * Kept distinct from the 3 base OS tiers in PLAN_PRICES / BILLING_PRODUCTS so existing
- * base-tier contracts and RevenueCat v2 maps remain invariant:
- *   - Autopilot + Virtual AI Coach Bundle (`autopilot_coach`, Group 1 above Autopilot): $149.99/mo or $1,499.99/yr (saves $30/mo)
- *   - Virtual AI Coach (`virtual_coach`, Group 2 standalone or stacked): $99.99/mo or $999.99/yr
+ * Virtual AI Coach pricing & product catalogue (docs/39-VIRTUAL-AI-COACH-PLAN.md; her ruling 5 Dec 2026,
+ * the a-player-mode brain's Settled decisions). Kept apart from the 3 base OS tiers in PLAN_PRICES /
+ * BILLING_PRODUCTS, so the base-tier contracts and RevenueCat maps stay as they are:
+ *   - Autopilot + Virtual AI Coach bundle (`autopilot_coach`, Group 1 above Autopilot): $149.99 a month,
+ *     or $749.99 every 6 months (pay 5 months, get 6). There is no yearly bundle.
+ *   - Virtual AI Coach (`virtual_coach`, Group 2, alone or alongside a plan): $99.99 a month, or
+ *     $899.99 a year (pay 9 months, get 12).
  */
 export type CoachBillingPlan = 'autopilot_coach' | 'virtual_coach';
 export type BillingEntitlementScope = 'os_tier' | 'coach_addon' | 'voice_pack';
+/** Each coach plan sells monthly and ONE longer period: the bundle every 6 months, the coach alone yearly. */
+export type CoachLongPeriod = 'annual' | 'six_month';
+export type CoachBillingPeriod = 'monthly' | CoachLongPeriod;
+
+export interface CoachLongPlan {
+  period: CoachLongPeriod;
+  usdCents: number;
+  /** Months one payment covers (12 for yearly, 6 for the 6-month plan). */
+  months: number;
+  /** Months it costs at the monthly price: the rest are free (9 of 12; 5 of 6). */
+  paidMonths: number;
+}
 
 export interface CoachPlanPrice {
   plan: CoachBillingPlan;
   displayName: string;
   tagline: string;
   monthlyUsdCents: number;
-  annualUsdCents: number;
+  /** The one longer plan this sells (store-native strings are what a buyer sees; this is the USD list price). */
+  long: CoachLongPlan;
   subscriptionGroup: 'group_1_os' | 'group_2_coach';
   includes: ReadonlyArray<'autopilot' | 'virtual_coach'>;
 }
@@ -253,7 +268,7 @@ export const COACH_BUNDLE_PRICE: CoachPlanPrice = {
   displayName: 'Autopilot + Virtual AI Coach',
   tagline: 'Autopilot plus your AI coach, Cindy Mercer',
   monthlyUsdCents: 14999,
-  annualUsdCents: 149999,
+  long: { period: 'six_month', usdCents: 74999, months: 6, paidMonths: 5 },
   subscriptionGroup: 'group_1_os',
   includes: ['autopilot', 'virtual_coach'],
 };
@@ -263,16 +278,37 @@ export const VIRTUAL_COACH_ADDON_PRICE: CoachPlanPrice = {
   displayName: 'Virtual AI Coach',
   tagline: 'your AI coach, Cindy Mercer, standalone or stacked',
   monthlyUsdCents: 9999,
-  annualUsdCents: 99999,
+  long: { period: 'annual', usdCents: 89999, months: 12, paidMonths: 9 },
   subscriptionGroup: 'group_2_coach',
   includes: [],
 };
+
+export const COACH_PLAN_PRICES: Readonly<Record<CoachBillingPlan, CoachPlanPrice>> = {
+  autopilot_coach: COACH_BUNDLE_PRICE,
+  virtual_coach: VIRTUAL_COACH_ADDON_PRICE,
+};
+
+/** "/month", "/year" or " every 6 months", after a price string ("$749.99 every 6 months"). */
+export function coachPeriodSuffix(period: CoachBillingPeriod): string {
+  return period === 'monthly' ? '/month' : period === 'annual' ? '/year' : ' every 6 months';
+}
+
+/** "every month", "every year", "every 6 months": how often it renews. */
+export function coachRenewalWords(period: CoachBillingPeriod): string {
+  return period === 'monthly' ? 'every month' : period === 'annual' ? 'every year' : 'every 6 months';
+}
+
+/** The longer plan's deal: "Pay 9 months, get 12 (3 months free)" / "Pay 5 months, get 6 (1 month free)". */
+export function coachLongDealLine(price: CoachPlanPrice): string {
+  const free = price.long.months - price.long.paidMonths;
+  return `Pay ${price.long.paidMonths} months, get ${price.long.months} (${free} ${free === 1 ? 'month' : 'months'} free)`;
+}
 
 export interface CoachBillingProduct {
   productId: string;
   store: BillingChannel;
   plan: CoachBillingPlan;
-  period: BillingPeriod;
+  period: CoachBillingPeriod;
   offer: 'standard';
   entitlementScope: 'os_tier' | 'coach_addon';
   usdCents: number;
@@ -282,38 +318,53 @@ const coachProduct = (
   productId: string,
   store: BillingChannel,
   plan: CoachBillingPlan,
-  period: BillingPeriod,
-): CoachBillingProduct => ({
-  productId,
-  store,
-  plan,
-  period,
-  offer: 'standard',
-  entitlementScope: plan === 'autopilot_coach' ? 'os_tier' : 'coach_addon',
-  usdCents:
-    plan === 'autopilot_coach'
-      ? period === 'annual' ? COACH_BUNDLE_PRICE.annualUsdCents : COACH_BUNDLE_PRICE.monthlyUsdCents
-      : period === 'annual' ? VIRTUAL_COACH_ADDON_PRICE.annualUsdCents : VIRTUAL_COACH_ADDON_PRICE.monthlyUsdCents,
-});
+  period: CoachBillingPeriod,
+  usdCents?: number,
+): CoachBillingProduct => {
+  const price = COACH_PLAN_PRICES[plan];
+  // A period this plan does not sell is a typo in this file: fail at load, never price it as monthly.
+  if (usdCents === undefined && period !== 'monthly' && period !== price.long.period) throw new Error(`coach_period_not_sold:${productId}`);
+  return {
+    productId,
+    store,
+    plan,
+    period,
+    offer: 'standard',
+    entitlementScope: plan === 'autopilot_coach' ? 'os_tier' : 'coach_addon',
+    usdCents: usdCents ?? (period === 'monthly' ? price.monthlyUsdCents : price.long.usdCents),
+  };
+};
 
-/** Phase 1 Virtual AI Coach store + web products (12 rows; seeded by migration 0110). */
+/** The Virtual AI Coach store + web products on sale (12 rows; seeded by migrations 0110 and 0117). */
 export const COACH_BILLING_PRODUCTS: ReadonlyArray<CoachBillingProduct> = [
   coachProduct('apm_autopilot_coach_monthly', 'app_store', 'autopilot_coach', 'monthly'),
-  coachProduct('apm_autopilot_coach_annual', 'app_store', 'autopilot_coach', 'annual'),
+  coachProduct('apm_autopilot_coach_six_month', 'app_store', 'autopilot_coach', 'six_month'),
   coachProduct('apm_coach_monthly', 'app_store', 'virtual_coach', 'monthly'),
   coachProduct('apm_coach_annual', 'app_store', 'virtual_coach', 'annual'),
   coachProduct('apm_autopilot_coach:monthly', 'google_play', 'autopilot_coach', 'monthly'),
-  coachProduct('apm_autopilot_coach:annual', 'google_play', 'autopilot_coach', 'annual'),
+  coachProduct('apm_autopilot_coach:six-month', 'google_play', 'autopilot_coach', 'six_month'),
   coachProduct('apm_coach:monthly', 'google_play', 'virtual_coach', 'monthly'),
   coachProduct('apm_coach:annual', 'google_play', 'virtual_coach', 'annual'),
   coachProduct('apm_web_autopilot_coach_monthly', 'web', 'autopilot_coach', 'monthly'),
-  coachProduct('apm_web_autopilot_coach_annual', 'web', 'autopilot_coach', 'annual'),
+  coachProduct('apm_web_autopilot_coach_six_month', 'web', 'autopilot_coach', 'six_month'),
   coachProduct('apm_web_coach_monthly', 'web', 'virtual_coach', 'monthly'),
   coachProduct('apm_web_coach_annual', 'web', 'virtual_coach', 'annual'),
 ];
 
+/**
+ * The yearly bundle, no longer sold anywhere (her ruling 5 Dec 2026; the store products are deleted).
+ * Its server catalogue rows stay (migrations are additive), so an event for one is still applied:
+ * whoever holds one keeps what they paid for. Never offered, never shown, never priced.
+ */
+export const RETIRED_COACH_BILLING_PRODUCTS: ReadonlyArray<CoachBillingProduct> = [
+  coachProduct('apm_autopilot_coach_annual', 'app_store', 'autopilot_coach', 'annual', 149999),
+  coachProduct('apm_autopilot_coach:annual', 'google_play', 'autopilot_coach', 'annual', 149999),
+  coachProduct('apm_web_autopilot_coach_annual', 'web', 'autopilot_coach', 'annual', 149999),
+];
+
 export function coachBillingProductFor(productId: string): CoachBillingProduct | undefined {
-  return COACH_BILLING_PRODUCTS.find((item) => item.productId === productId);
+  return COACH_BILLING_PRODUCTS.find((item) => item.productId === productId)
+    ?? RETIRED_COACH_BILLING_PRODUCTS.find((item) => item.productId === productId);
 }
 
 /** RevenueCat configuration for Group 1 Bundle & Group 2 Virtual AI Coach (docs/39 §7.2). */
@@ -325,7 +376,7 @@ export const COACH_REVENUECAT_CONFIG = {
   },
   bundlePackages: {
     monthly: 'autopilot_coach_monthly',
-    annual: 'autopilot_coach_annual',
+    six_month: 'autopilot_coach_six_month',
   },
   coachPackages: {
     monthly: 'coach_monthly',
@@ -333,7 +384,7 @@ export const COACH_REVENUECAT_CONFIG = {
   },
   webProductIds: [
     'apm_web_autopilot_coach_monthly',
-    'apm_web_autopilot_coach_annual',
+    'apm_web_autopilot_coach_six_month',
     'apm_web_coach_monthly',
     'apm_web_coach_annual',
   ] as const,
@@ -341,6 +392,30 @@ export const COACH_REVENUECAT_CONFIG = {
     coachAddon: 'EXPO_PUBLIC_RC_WEB_PURCHASE_URL_COACH',
   },
 } as const;
+
+/** The RevenueCat package for a coach plan: monthly, or the plan's one longer period. */
+export function coachPackageFor(plan: CoachBillingPlan, choice: 'monthly' | 'long'): string {
+  if (plan === 'autopilot_coach') return choice === 'monthly' ? COACH_REVENUECAT_CONFIG.bundlePackages.monthly : COACH_REVENUECAT_CONFIG.bundlePackages.six_month;
+  return choice === 'monthly' ? COACH_REVENUECAT_CONFIG.coachPackages.monthly : COACH_REVENUECAT_CONFIG.coachPackages.annual;
+}
+
+/** The coach plan cards GET /v1/product/plan returns (the API and the app preview both use this one builder). */
+export function coachPlanCatalog() {
+  return [COACH_BUNDLE_PRICE, VIRTUAL_COACH_ADDON_PRICE].map((price) => ({
+    plan: price.plan,
+    displayName: price.displayName,
+    tagline: price.tagline,
+    subscriptionGroup: price.subscriptionGroup,
+    monthlyUsdCents: price.monthlyUsdCents,
+    monthlyPriceLabel: `${formatUsdCents(price.monthlyUsdCents)}${coachPeriodSuffix('monthly')}`,
+    longPeriod: price.long.period,
+    longUsdCents: price.long.usdCents,
+    longPriceLabel: `${formatUsdCents(price.long.usdCents)}${coachPeriodSuffix(price.long.period)}`,
+    longDeal: coachLongDealLine(price),
+    ...(price.plan === 'virtual_coach' ? { offeringId: COACH_REVENUECAT_CONFIG.coachOffering } : {}),
+    packages: { monthly: coachPackageFor(price.plan, 'monthly'), long: coachPackageFor(price.plan, 'long') },
+  }));
+}
 
 export function formatUsdCents(cents: number): string {
   if (!Number.isInteger(cents) || cents < 0) throw new Error('price_cents_invalid');

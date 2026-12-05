@@ -15,11 +15,12 @@ This plan consolidates the product lineup, pricing architecture, 6-coach roster,
   - **Executive Roundtable** (`chief_of_staff`): **$24.99/mo** or **$249.99/yr** (Founding 100: **$9.99/mo** locked; 3-month intro: **$9.99/mo**). Default APM text coach **only** — no talking photos, no coach previews, no voice coaching; plain-text opt-in link only.
   - **Executive Suite** (`life_os`): **$39.99/mo** or **$399.99/yr**. Default APM text coach **only** — no talking photos, no coach previews, no voice coaching; plain-text opt-in link only.
   - **Autopilot** (`autopilot`): **$79.99/mo** or **$799.99/yr**. Full Executive OS + Autopilot + **Cindy Mercer ONLY** (no other coaches) with a capped free allowance (**15 live voice min/mo**, resetting monthly in Postgres; graceful fallback to default text coach or bundle upgrade CTA when depleted).
-- **Virtual AI Coach (Standalone OR Stacked — Subscription Group 2):** **$99.99/mo** or **$999.99/yr**.
+- **Virtual AI Coach (Standalone OR Stacked — Subscription Group 2):** **$99.99/mo** or **$899.99/yr** (pay 9 months, get 12: 3 months free; her ruling 5 Dec 2026).
   - Works **standalone** in lieu of Tiers 1–3 (lands directly on the `Coach` tab, bypasses OS intake/paywall, runs cleanly with an empty Life Graph).
   - Works **stacked** alongside Executive Roundtable ($124.98/mo combined) or Executive Suite ($139.98/mo combined), automatically pulling Life Graph, Today, Radar, Goals, and active Tracks context into every coaching turn.
-- **Autopilot + Virtual AI Coach Bundle (Subscription Group 1, ranked above Autopilot):** **$149.99/mo** or **$1,499.99/yr**.
+- **Autopilot + Virtual AI Coach Bundle (Subscription Group 1, ranked above Autopilot):** **$149.99/mo** or **$749.99 every 6 months** (pay 5 months, get 6: 1 month free), renewing every 6 months. **No yearly bundle** (her ruling 5 Dec 2026).
   - Saves **$30.00/mo** off buying Autopilot ($79.99) + Virtual AI Coach ($99.99) separately ($179.98/mo).
+- **Retired 5 Dec 2026:** the yearly bundle (`apm_autopilot_coach_annual`, `apm_autopilot_coach:annual`, `apm_web_autopilot_coach_annual`) is deleted from the stores and never offered. Its server catalogue rows stay (`RETIRED_COACH_BILLING_PRODUCTS`, migration 0117 is additive), so an event for one still applies.
   - Living in **Subscription Group 1** directly above Autopilot gives automatic Apple/Google proration on upgrade from Autopilot and eliminates any cross-group discount loophole (a user cannot cancel Autopilot while keeping a discounted add-on).
 - **Phase 2 (deferred — ship only if real demand proves out):** Two consumable Live Voice top-up packs (**30 min / $14.99**, **60 min / $24.99**) in a separate RevenueCat offering (`voice_packs`) backed by an append-only Postgres minute ledger. Zero UI stubs or "coming soon" copy in v1.1.0 (App Review 2.1).
 - **Release gate:** Do **not** alter App Store Connect products or submit v1.1.0 until **v1.0.1** (Waiting for Review since 21 Nov 2026) clears App Review.
@@ -30,13 +31,13 @@ This plan consolidates the product lineup, pricing architecture, 6-coach roster,
 
 ### 2.1 Lineup & Store Group Architecture
 
-| Offering | Internal Key | Store Group | Monthly | Annual | Coach Roster | Voice Notes (Layer 2) | Dynamic Clips (Layer 3) | Live Voice (Layer 4) |
+| Offering | Internal Key | Store Group | Monthly | Longer plan | Coach Roster | Voice Notes (Layer 2) | Dynamic Clips (Layer 3) | Live Voice (Layer 4) |
 |---|---|---|---:|---:|---|---|---|---|
 | **Executive Roundtable** | `chief_of_staff` | Group 1 | $24.99 *(Founding $9.99)* | $249.99 | Default APM text coach only | None | None | None |
 | **Executive Suite** | `life_os` | Group 1 | $39.99 | $399.99 | Default APM text coach only | None | None | None |
 | **Autopilot** | `autopilot` | Group 1 | $79.99 | $799.99 | **Cindy Mercer ONLY** | Cindy Mercer (capped within $6/mo ceiling) | Cindy Mercer (up to 4/mo) | **15 min/mo** (Cindy only) |
-| **Autopilot + Virtual AI Coach** | `autopilot_coach` | Group 1 *(top level)* | **$149.99** | **$1,499.99** | **All 6 coaches** | 25 turns/day (≤600 chars) | 15–20 clips/mo | **60 min/mo** |
-| **Virtual AI Coach** *(Standalone or Stacked)* | `virtual_coach` *(add-on table)* | **Group 2** *(independent)* | **$99.99** | **$999.99** | **All 6 coaches** | 25 turns/day (≤600 chars) | 15–20 clips/mo | **60 min/mo** |
+| **Autopilot + Virtual AI Coach** | `autopilot_coach` | Group 1 *(top level)* | **$149.99** | **$749.99 / 6 months** | **All 6 coaches** | 25 turns/day (≤600 chars) | 15–20 clips/mo | **60 min/mo** |
+| **Virtual AI Coach** *(Standalone or Stacked)* | `virtual_coach` *(add-on table)* | **Group 2** *(independent)* | **$99.99** | **$899.99 / year** | **All 6 coaches** | 25 turns/day (≤600 chars) | 15–20 clips/mo | **60 min/mo** |
 | *Phase 2: Live Voice 30 min* | `voice_pack_30` | Consumable IAP | $14.99 *(once)* | — | Active coach roster | — | — | +30 min *(never expires while subscribed)* |
 | *Phase 2: Live Voice 60 min* | `voice_pack_60` | Consumable IAP | $24.99 *(once)* | — | Active coach roster | — | — | +60 min *(never expires while subscribed)* |
 
@@ -183,7 +184,7 @@ All paths below were verified against `aplayer-mode` `main` (`7c55b3c`). Notice 
 |---|---|---|
 | `packages/policy/src/personas.ts` | **NEW** | Define the 6-coach roster (`COACH_PERSONAS` constant with `id`, `displayName`, `tagline`, `tierAvailability: 'autopilot_cindy' \| 'virtual_coach'`, `r2ClipPrefix`, `aiDisclosureLine`), `CINDY_PERSONA_ID = 'cindy_mercer'`, helper `allowedPersonasForAccess()`, and media limit constants (`COACH_MEDIA_LIMITS`: 25 voice notes/day, 600 chars/turn, 16 dynamic clips/mo, 60m/15m live voice). |
 | `packages/policy/src/index.ts` | **EDIT** | Keep `PLAN_PRICES` (the 3 base OS tiers) unchanged. Add: (1) `autopilot_coach` bundle definition (`COACH_BUNDLE_PRICE`: 14999 mo / 149999 yr, includes `autopilot` + `virtual_coach`); (2) `VIRTUAL_COACH_ADDON_PRICE` (9999 mo / 99999 yr); (3) `COACH_BILLING_PRODUCTS` (App Store Group 1 Bundle + Group 2 Virtual Coach, Google Play, Web Billing IDs); (4) `REVENUECAT_CONFIG` additions (`coachOffering: 'coach_addon'`, `bundlePackages`, `entitlements.virtual_coach: 'virtual_coach'`); (5) `COACH_AI_DISCLOSURE_LINE` (R-PRF-02); (6) re-export `personas.ts`. |
-| `packages/policy/test/pricing.test.mjs` | **EDIT** | Keep all existing base-tier assertions intact (zero weakening); add assertions pinning `COACH_BUNDLE_PRICE`, `VIRTUAL_COACH_ADDON_PRICE`, annual ~10× monthly `.99` invariant, Bundle savings ($30/mo vs. Autopilot + Virtual Coach), and unique product IDs across `BILLING_PRODUCTS` + `COACH_BILLING_PRODUCTS`. |
+| `packages/policy/test/pricing.test.mjs` | **EDIT** | Keep all existing base-tier assertions intact (zero weakening); add assertions pinning `COACH_BUNDLE_PRICE`, `VIRTUAL_COACH_ADDON_PRICE`, longer plan = paid months × monthly at `.99` (bundle 5 of 6, coach 9 of 12), Bundle savings ($30/mo vs. Autopilot + Virtual Coach), and unique product IDs across `BILLING_PRODUCTS` + `COACH_BILLING_PRODUCTS`. |
 | `packages/policy/test/personas.test.mjs` | **NEW** | Assert exactly 6 personas, Cindy Mercer as the sole `autopilot_cindy` persona, R-PRF-02 disclosure string non-empty on all 6, and hard media cap invariants. |
 
 ### 6.2 Database Migrations (`services/api/migrations/`)
@@ -208,7 +209,7 @@ All migrations are **strictly additive** (never mutating live user records) and 
 | `services/api/src/avatar.ts` | **NEW** | Async dynamic talking-photo orchestrator: generates ElevenLabs audio, submits to D-ID `/talks` (primary) with HeyGen `/v3/videos` fallback, copies finished MP4 to user-scoped R2 key (`clips/<userId>/<clipId>.mp4`, 30-day TTL), and serves authenticated signed/proxied playback streams (`GET /v1/apm/coach/clips/:id/media`). |
 | `services/api/src/coaching.ts` | **EDIT** | Accept optional `personaId` and handle **standalone empty Life Graph** gracefully (`minimizedCoachingContext` tolerates missing `personalOS` and `todayPlan`). Inject persona prompt overlay into `buildCoachingSlotTask` while keeping `assessSafety`, `hasCatchUpPhrasing`, `prescribesDietOrMedication`, and Track filters 100% invariant. |
 | `services/api/src/billing.ts` | **EDIT** | Extend `fetchProductPlan` / billing summary responses to include `coachAccess: { tier: 'none' \| 'cindy_only' \| 'full_coach', standalone: boolean, duplicateWarning: boolean, liveVoiceSecondsRemaining: number, dynamicClipsRemaining: number, voiceNotesRemainingToday: number }` and Group 2 offering resolution. |
-| `services/api/src/renewalReminders.ts` | **EDIT** | Include `autopilot_coach` annual and `coach_addon_entitlements` annual renewals in the daily 9 AM CT pre-renewal reminder sweep (R-SUB-03). |
+| `services/api/src/renewalReminders.ts` | **EDIT** | Include `coach_addon_entitlements` annual renewals (the bundle renews every 6 months, so it gets none; a retired yearly bundle row is never sent a guessed price) in the daily 9 AM CT pre-renewal reminder sweep (R-SUB-03). |
 | `services/api/src/index.ts` | **EDIT** | Add authenticated routes:<br>• `GET /v1/apm/coach/personas` (roster, R2 intro/mode clip URLs, active persona, remaining quotas)<br>• `PUT /v1/apm/coach/persona` (save preferred persona + autoplay preference)<br>• `POST /v1/apm/coach` (extend existing route to allow standalone Coach users without OS tier + optional `voiceNote: true` returning `voiceNoteUrl`)<br>• `GET /v1/apm/coach/turns/:turnId/audio` (authenticated stream/proxy of generated voice note)<br>• `POST /v1/apm/coach/clips` & `GET /v1/apm/coach/clips/:id` (trigger/poll async Weekly Debrief or milestone clip)<br>• `POST /v1/apm/coach/live/start` & `POST /v1/apm/coach/live/:callId/end` (live voice session lifecycle)<br>• `POST /v1/webhooks/avatar` (HMAC/secret-verified D-ID/HeyGen completion callback). |
 | `services/api/test/` | **NEW / EDIT** | Extend `billing-db.test.mjs` (verify 33 v1.1.0 products, Group 1 + Group 2 isolation, standalone Coach access, `autopilot_coach` proration/entitlement, minute ledger atomicity); add `coach-media-worker.test.mjs` (cap enforcement, Tier 1/2 refusal, Tier 3 Cindy-only lock, empty Life Graph standalone coaching, safety stop blocks voice/live call). |
 
@@ -240,9 +241,9 @@ Nothing in this section is executed by an agent without explicit approval and **
 | Offering | Period | App Store Product ID | App Store Group | Google Play `subscription:base-plan` | RevenueCat Web Billing ID | List Price |
 |---|---|---|---|---|---|---:|
 | **Autopilot + Virtual AI Coach** | Monthly | `apm_autopilot_coach_monthly` | Group 1: **A Player Mode** *(Level 1 — highest)* | `apm_autopilot_coach:monthly` | `apm_web_autopilot_coach_monthly` | $149.99/mo |
-| **Autopilot + Virtual AI Coach** | Annual | `apm_autopilot_coach_annual` | Group 1: **A Player Mode** *(Level 1 — highest)* | `apm_autopilot_coach:annual` | `apm_web_autopilot_coach_annual` | $1,499.99/yr |
+| **Autopilot + Virtual AI Coach** | Every 6 months | `apm_autopilot_coach_six_month` | Group 1: **A Player Mode** *(Level 1 — highest)* | `apm_autopilot_coach:six-month` | `apm_web_autopilot_coach_six_month` | $749.99 / 6 months |
 | **Virtual AI Coach** | Monthly | `apm_coach_monthly` | **Group 2: A Player Mode Virtual Coach** | `apm_coach:monthly` | `apm_web_coach_monthly` | $99.99/mo |
-| **Virtual AI Coach** | Annual | `apm_coach_annual` | **Group 2: A Player Mode Virtual Coach** | `apm_coach:annual` | `apm_web_coach_annual` | $999.99/yr |
+| **Virtual AI Coach** | Annual | `apm_coach_annual` | **Group 2: A Player Mode Virtual Coach** | `apm_coach:annual` | `apm_web_coach_annual` | $899.99/yr |
 
 **Phase 2 Consumable IDs (create ONLY if Phase 2 is greenlit):**
 - App Store: `apm_voice_pack_30` ($14.99), `apm_voice_pack_60` ($24.99) — Consumable IAPs.
@@ -251,16 +252,16 @@ Nothing in this section is executed by an agent without explicit approval and **
 
 ### 7.2 App Store Connect & Google Play Console Steps
 1. **App Store Connect:**
-   - Inside existing Group 1 (**A Player Mode**): add `apm_autopilot_coach_annual` and `apm_autopilot_coach_monthly` at **Level 1** (above Autopilot annual/monthly) so upgrading from Autopilot prorates automatically.
+   - Inside existing Group 1 (**A Player Mode**): add `apm_autopilot_coach_six_month` and `apm_autopilot_coach_monthly` at **Level 1** (above Autopilot annual/monthly) so upgrading from Autopilot prorates automatically.
    - Create **Group 2 ("A Player Mode Virtual Coach")**: add `apm_coach_annual` (Level 1) and `apm_coach_monthly` (Level 2). Set Billing Grace Period = 16 days. No free trial.
    - Update App Privacy nutrition label (Audio Data → App Functionality, not linked to tracking/ads) and submit v1.1.0 with updated review notes explaining standalone Virtual AI Coach vs. stacked OS access.
 2. **Google Play Console:**
-   - Add subscriptions `apm_autopilot_coach` (base plans `monthly`, `annual`) and `apm_coach` (base plans `monthly`, `annual`) with 7-day grace period + account hold.
+   - Add subscriptions `apm_autopilot_coach` (base plans `monthly`, `six-month`) and `apm_coach` (base plans `monthly`, `annual`) with 7-day grace period + account hold.
    - Update Data Safety form for audio processing.
 3. **RevenueCat Dashboard (`proj2c0586cf`):**
    - Import all 12 Phase 1 product IDs (App Store + Play + Web).
    - Create entitlement **`virtual_coach`** and attach `apm_coach_*`, `apm_autopilot_coach_*` (and Play/Web equivalents); also attach `apm_autopilot_coach_*` to `autopilot` (informational — server remains sole authority via `private.billing_products`).
-   - Add `autopilot_coach_monthly` and `autopilot_coach_annual` packages to existing `default` and `founding` offerings.
+   - Add `autopilot_coach_monthly` and `autopilot_coach_six_month` packages to existing `default` and `founding` offerings.
    - Create offering **`coach_addon`** with `coach_monthly` and `coach_annual` packages (plus Web Purchase Link for web/sideload channel).
    - *(Phase 2 only)* Create offering **`voice_packs`** with `voice_pack_30` and `voice_pack_60`.
 
@@ -295,7 +296,7 @@ Nothing in this section is executed by an agent without explicit approval and **
 | **R-ADV-04 / R-ADV-05 / R-ADV-06** | `risk.md`, `spry.md` | No therapy, medical, legal, financial, income, or weight-loss promises. `assessSafety()` runs deterministically before every LLM, voice-note, video-clip, and live-voice call; crisis/medical triggers halt coaching and show crisis/clinician cards. |
 | **User-generated / AI moderation** | `docs/35-APP-REVIEW.md` | Existing `ReportThis` component (`POST /v1/apm/coach/report`) stays visible on every text turn, voice note, and dynamic video clip. |
 | **R-PRV-06 & Provider Transparency** | `risk.md`, `docs/01` | ElevenLabs and D-ID/HeyGen run with zero-data-retention / no-training settings enabled and are disclosed in `app/settings/privacy/providers.tsx` and `apps/mobile/store/privacy.json`. User-generated dynamic clips auto-delete from R2 after 30 days and are wiped immediately on account deletion (`POST /v1/privacy/delete`). |
-| **R-SUB-01 / R-SUB-02 / R-SUB-03** | `risk.md`, `docs/33` | Clear price, billing period, auto-renew disclosure, and cancellation instructions next to every buy button; no free trial wording; `renewalReminders.ts` sends pre-renewal emails for annual Bundle and annual Virtual AI Coach plans (App Store + card). |
+| **R-SUB-01 / R-SUB-02 / R-SUB-03** | `risk.md`, `docs/33` | Clear price, billing period, auto-renew disclosure, and cancellation instructions next to every buy button; no free trial wording; `renewalReminders.ts` sends pre-renewal emails for yearly plans: the yearly Virtual AI Coach and the yearly base tiers (App Store + card); the bundle renews every 6 months. |
 | **App Review 3.1.1 & 3.1.2** | Apple Guidelines | Store builds buy **only** through Apple/Google IAP (enforced by `npm run presubmit:ios`). Standalone Virtual AI Coach clearly functions end-to-end without requiring an OS tier; stacked & bundle options explain clearly what unlocks. |
 | **App Review 2.1 (No placeholders)** | `docs/35`, `presubmit:ios` | Zero "coming soon" text or stub buttons. Phase 2 consumable voice packs do not appear anywhere in v1.1.0 UI. |
 | **R-REPO-01 / R-REPO-05** | `risk.md` | Public repo stays 100% free of secrets, emails, customer data, and any other company's branding/assets. |

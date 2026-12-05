@@ -20,8 +20,8 @@ import {
   type DailyAgenda, type GoalPlan, type IntakeInstallPayload, type PlanEntry,
 } from '@apm/planning';
 import {
-  CINDY_PERSONA_ID, COACH_AI_DISCLOSURE_LINE, COACH_BUNDLE_PRICE, COACH_LIVE_NOTICE_VERSION, COACH_MEDIA_LIMITS, ACTIVE_COACH_PERSONAS, COACH_REVENUECAT_CONFIG,
-  PLAN_PRICES, REVENUECAT_CONFIG, VIRTUAL_COACH_ADDON_PRICE, autonomyLabels, capabilitiesForPlan, forbiddenStandingActions, formatUsdCents,
+  CINDY_PERSONA_ID, COACH_AI_DISCLOSURE_LINE, COACH_LIVE_NOTICE_VERSION, COACH_MEDIA_LIMITS, ACTIVE_COACH_PERSONAS, COACH_REVENUECAT_CONFIG, coachPlanCatalog,
+  PLAN_PRICES, REVENUECAT_CONFIG, autonomyLabels, capabilitiesForPlan, forbiddenStandingActions, formatUsdCents,
   isActiveCoachId, maxAutonomyForPlan, productPlanPolicies, standingActionClasses, type CoachPersonaId, type PaidPlan, type ProductPlan,
 } from '@apm/policy';
 import { applyModeToPlan, modeView, transitionMode, type ModeRequest, type ModeState } from '../../../../services/api/src/coach/modes';
@@ -367,20 +367,7 @@ function planResponse() {
       liveVideo: coachTier !== 'none',
       coachAddon: null,
     },
-    coachPlans: [
-      {
-        plan: COACH_BUNDLE_PRICE.plan, displayName: COACH_BUNDLE_PRICE.displayName, tagline: COACH_BUNDLE_PRICE.tagline,
-        subscriptionGroup: COACH_BUNDLE_PRICE.subscriptionGroup, monthlyUsdCents: COACH_BUNDLE_PRICE.monthlyUsdCents, annualUsdCents: COACH_BUNDLE_PRICE.annualUsdCents,
-        monthlyPriceLabel: `${formatUsdCents(COACH_BUNDLE_PRICE.monthlyUsdCents)}/month`, annualPriceLabel: `${formatUsdCents(COACH_BUNDLE_PRICE.annualUsdCents)}/year`,
-        packages: COACH_REVENUECAT_CONFIG.bundlePackages,
-      },
-      {
-        plan: VIRTUAL_COACH_ADDON_PRICE.plan, displayName: VIRTUAL_COACH_ADDON_PRICE.displayName, tagline: VIRTUAL_COACH_ADDON_PRICE.tagline,
-        subscriptionGroup: VIRTUAL_COACH_ADDON_PRICE.subscriptionGroup, monthlyUsdCents: VIRTUAL_COACH_ADDON_PRICE.monthlyUsdCents, annualUsdCents: VIRTUAL_COACH_ADDON_PRICE.annualUsdCents,
-        monthlyPriceLabel: `${formatUsdCents(VIRTUAL_COACH_ADDON_PRICE.monthlyUsdCents)}/month`, annualPriceLabel: `${formatUsdCents(VIRTUAL_COACH_ADDON_PRICE.annualUsdCents)}/year`,
-        offeringId: COACH_REVENUECAT_CONFIG.coachOffering, packages: COACH_REVENUECAT_CONFIG.coachPackages,
-      },
-    ],
+    coachPlans: coachPlanCatalog(),
     billing: raw.provider === 'app_store' ? { store: 'app_store', period: raw.billingPeriod ?? null, founding: false, periodEnd: null, renews: usable, cancelAtPeriodEnd: false, billingIssue: false, pendingPlan: null } : null,
     plans: (Object.keys(productPlanPolicies) as ProductPlan[]).map((plan) => {
       const item = productPlanPolicies[plan];
