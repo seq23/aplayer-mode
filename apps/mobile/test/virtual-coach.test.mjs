@@ -475,3 +475,18 @@ test('no show, network or company name, and no six-coach copy, anywhere in the a
   assert.ok(scanned && (await readFile(join(appDir, 'store/app-store.json'), 'utf8')).length > 0);
   assert.deepEqual(hits, []);
 });
+
+// The tap-through robot matches a plain `see` string against a whole text block (Playwright getByText exact),
+// so a shortened notice is never "seen" even when the screen shows it (main red after #136, 5 Dec 2026).
+test("every tap-through step that looks for Cindy's small print asks for the whole notice", async () => {
+  const repo = join(appDir, '../..');
+  const flows = (await readdir(repo)).filter((f) => /^tap-through.*\.json$/.test(f));
+  const sees = [];
+  for (const f of flows) {
+    for (const j of JSON.parse(await readFile(join(repo, f), 'utf8')).journeys ?? []) {
+      for (const s of j.steps ?? []) if (typeof s.see === 'string' && s.see.includes('is a fictional')) sees.push([f, s.see]);
+    }
+  }
+  assert.ok(sees.length >= 3, `expected the live-call flow's three small-print checks, saw ${sees.length}`);
+  for (const [f, see] of sees) assert.equal(see, policy.CINDY_CHARACTER_NOTICE, f);
+});

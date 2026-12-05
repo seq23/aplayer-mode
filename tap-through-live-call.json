@@ -95,7 +95,7 @@
           "id": "live-card"
         },
         {
-          "see": "Cindy Mercer is a fictional, AI-generated character",
+          "see": "Cindy Mercer is a fictional, AI-generated character. Any resemblance to any real person, or to any character in film or television, is coincidental.",
           "id": "cindy-small-print-card"
         },
         {
@@ -115,7 +115,7 @@
           "id": "live-call-screen"
         },
         {
-          "see": "Cindy Mercer is a fictional, AI-generated character",
+          "see": "Cindy Mercer is a fictional, AI-generated character. Any resemblance to any real person, or to any character in film or television, is coincidental.",
           "id": "cindy-small-print-call"
         },
         {
@@ -146,15 +146,15 @@
             "role": "button",
             "name": "Video call with Cindy Mercer"
           },
-          "then": "Video calls are full right now, so Cindy Mercer is on a voice call with you instead",
+          "then": "Video calls are full right now, so Cindy Mercer is on a voice call with you instead. No minutes were used on video.",
           "id": "video-fallback-voice"
         },
         {
-          "see": "No minutes were used on video",
+          "see": "/No minutes were used on video\\.$/",
           "id": "video-fallback-no-minutes"
         },
         {
-          "see": "Cindy Mercer is a fictional, AI-generated character",
+          "see": "Cindy Mercer is a fictional, AI-generated character. Any resemblance to any real person, or to any character in film or television, is coincidental.",
           "id": "cindy-small-print-fallback-call"
         },
         {

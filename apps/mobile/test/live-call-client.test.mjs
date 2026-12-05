@@ -323,3 +323,13 @@ test('a voice call is never "fallen back" from: a voice refusal with a stray fal
   assert.deepEqual(await voice.start(), {});
   assert.match(voice.current.error, /full/);
 });
+
+// The tap-through robot matches a plain `then`/`see` against a whole text block (Playwright getByText exact), so the
+// live-call flow must ask for the fallback line the app really shows, word for word (main red after #136, 5 Dec 2026).
+test('the live-call tap-through waits for the exact video-fallback line the app shows', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const flow = JSON.parse(await readFile(join(appDir, '../../tap-through-live-call.json'), 'utf8'));
+  const step = flow.journeys.flatMap((j) => j.steps).find((s) => s.id === 'video-fallback-voice');
+  assert.ok(step, 'the live-call flow has its video-fallback step');
+  assert.equal(step.then, mod.videoFallbackLine('live_video_capacity', 'Cindy Mercer'));
+});
