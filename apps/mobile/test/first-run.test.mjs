@@ -145,7 +145,7 @@ test('on a store build the plan screen shows only Google Play\'s prices, and non
   }
   // One plan with no Play monthly price: that row goes rather than mix a known and an unknown price.
   const gap = sell.tierGridWho(catalog.storePrices({ availablePackages: std.slice(1), standardPackages: std.slice(1) }));
-  assert.deepEqual(gap.rows.map((r) => r.label).slice(3), ['Annual (2 months free)']);
+  assert.deepEqual(gap.rows.map((r) => r.label).slice(3), ['Yearly (2 months free)']);
 });
 
 const read = (rel) => readFile(join(appDir, rel), 'utf8');

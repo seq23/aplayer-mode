@@ -119,6 +119,9 @@ test('one reminder per annual renewal 15-45 days out, with price, date, how to c
     assert.equal(web.html, undefined, 'plain text only');
     assert.ok(web.subject.includes(date));
     for (const must of ['$399.99', date, 'Settings, then Plan, then Manage subscription', 'No call is needed', 'https://app.aplayermode.com/settings/plan']) assert.ok(web.text.includes(must), `web reminder has ${must}`);
+    // One word for paying ahead, as on the paywall and the store listings: "yearly", never "annual".
+    assert.ok(web.text.includes('Your yearly A Player Mode plan renews automatically'));
+    assert.doesNotMatch(`${web.subject} ${web.text}`, /\bannual/i);
     const apple = fake.emails.find((e) => e.to[0] === 'apple@example.com');
     for (const must of ['$249.99', 'Apple charges it', 'Subscriptions, then A Player Mode']) assert.ok(apple.text.includes(must), `App Store reminder has ${must}`);
 

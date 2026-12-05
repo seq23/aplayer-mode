@@ -8,7 +8,7 @@
 //     unreadable counts) fail closed;
 //   * D-ID primary -> HeyGen fallback, constant-time avatar webhook -> R2 put -> authenticated R2 stream -> erasure wipe;
 //   * Live calls (voice + video) are proven in coach-live-calls-worker.test.mjs and coach-live-calls-db.test.mjs;
-//   * Annual renewal reminders format autopilot_coach ($1,499.99) and virtual_coach ($999.99);
+//   * Yearly renewal reminders quote virtual_coach at $899.99; the bundle (every 6 months, no yearly plan) has none;
 //   * Public repo hygiene: no hardcoded https:// R2 URLs in persona definitions.
 import test from 'node:test';
 import assert from 'node:assert/strict';

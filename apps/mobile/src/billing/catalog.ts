@@ -389,8 +389,8 @@ export function subscriptionDisclosure(store: BillingChannel, offer: TierOffer):
   const labels = STORE_LABELS[store];
   const lines = [
     offer.priceLabel
-      ? `${offer.displayName} (${offer.period === 'annual' ? 'annual' : 'monthly'}) is an auto-renewing subscription at ${offer.priceLabel}.`
-      : `${offer.displayName} (${offer.period === 'annual' ? 'annual' : 'monthly'}) is an auto-renewing subscription; ${store === 'app_store' ? 'the App Store' : store === 'google_play' ? 'Google Play' : 'checkout'} shows its price before you confirm.`,
+      ? `${offer.displayName} (${offer.period === 'annual' ? 'yearly' : 'monthly'}) is an auto-renewing subscription at ${offer.priceLabel}.`
+      : `${offer.displayName} (${offer.period === 'annual' ? 'yearly' : 'monthly'}) is an auto-renewing subscription; ${store === 'app_store' ? 'the App Store' : store === 'google_play' ? 'Google Play' : 'checkout'} shows its price before you confirm.`,
     `Payment is charged to your ${labels.account} when you confirm the purchase.`,
     store === 'web'
       ? `It renews automatically every ${unit} at the then-current price until you cancel; each renewal is charged to the same card at the start of the new period.`
