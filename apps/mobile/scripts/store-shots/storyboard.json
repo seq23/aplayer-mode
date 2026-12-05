@@ -8,7 +8,7 @@
     { "screen": "radar", "kicker": "Radar", "head": "It remembers ==what you promised.==", "note": "Included with Executive Roundtable" },
     { "screen": "intake-games", "kicker": "About 4 minutes", "head": "Easy taps to ==a working plan.== No essays." },
     { "screen": "goals", "kicker": "Goals", "head": "Goal to plan ==to daily steps.==", "note": "Included with Executive Roundtable" },
-    { "screen": "coach-session", "kicker": "Text coaching", "head": "Stuck? Talk it through, ==one question at a time.==", "note": "Included with Executive Roundtable" },
+    { "screen": "coach-session", "kicker": "Text coaching", "head": "Stuck? Talk it through, ==one question at a time.==", "note": "With Autopilot or Virtual AI Coach" },
     { "screen": "life-areas", "kicker": "Life areas", "head": "Birthdays, bills, travel. ==Off your mind.==", "note": "Included with Executive Suite" },
     { "screen": "autopilot", "kicker": "Autopilot", "head": "It acts only inside ==rules you set.==", "note": "Included with Autopilot · it never spends money" }
   ],

@@ -21,6 +21,8 @@ async function fresh() {
 }
 async function shot(p, name) {
   await p.waitForTimeout(2200);
+  // The preview marks its sample rows "(sample)"; the phone app shows a member's own rows, so the mark is not in a store shot.
+  await p.evaluate(() => { const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); for (let n; (n = w.nextNode());) if (n.nodeValue.includes('(sample)')) n.nodeValue = n.nodeValue.replace(/\s*\(sample\)/g, ''); });
   await p.screenshot({ path: `${out}/${name}.png` });
   fs.writeFileSync(`${out}/${name}.txt`, await p.locator('body').innerText());
   got.push(name); console.log('SHOT', name);
