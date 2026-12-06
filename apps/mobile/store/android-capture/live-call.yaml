@@ -7,6 +7,14 @@
 appId: com.aplayermode.app
 ---
 - openLink: aplayermode://apm
+# iOS asks before a custom-scheme link opens the app (system sheet: Open in "A Player Mode"?, Cancel / Open).
+- waitForAnimationToEnd:
+    timeout: 5000
+- runFlow:
+    when:
+      visible: "Open in .*A Player Mode.*"
+    commands:
+      - tapOn: "Open"
 - scrollUntilVisible:
     element: "Live call \\(.*min\\)"
     direction: DOWN

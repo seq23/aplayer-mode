@@ -17,6 +17,8 @@ const sources = (await Promise.all([
 
 // Every quoted selector in the flow: tapOn, visible, element.
 const selectors = [...flow.matchAll(/(?:tapOn|visible|element):\s*"([^"]+)"/g)].map((m) => m[1]);
+// iOS's own sheet before a custom-scheme link opens the app: system text, not the app's.
+const SYSTEM = new Set(['Open in .*A Player Mode.*', 'Open']);
 
 test('the flow waits for the call to connect, for Cindy to speak, and for the hang-up', () => {
   for (const must of ['Voice call with Cindy Mercer', 'Live voice call · AI coach', 'Cindy Mercer is speaking', 'End call', 'Call ended.']) {
@@ -26,7 +28,7 @@ test('the flow waits for the call to connect, for Cindy to speak, and for the ha
 
 test('every literal text the flow taps or waits for is text the app shows', () => {
   // "(a|b)" waits for either text: each alternative must be real text too.
-  const literals = selectors.filter((s) => !s.includes('\\(')).flatMap((s) => (/^\(.+\|.+\)$/.test(s) ? s.slice(1, -1).split('|') : [s]));
+  const literals = selectors.filter((s) => !s.includes('\\(') && !SYSTEM.has(s)).flatMap((s) => (/^\(.+\|.+\)$/.test(s) ? s.slice(1, -1).split('|') : [s]));
   assert.ok(literals.length >= 6, `only ${literals.length} literal selectors read from the flow`);
   for (const s of literals) assert.ok(sources.includes(s), `the app never shows "${s}" (live-call.yaml would wait for nothing)`);
 });
@@ -38,6 +40,11 @@ test('the Live call button pattern matches the button the APM tab draws', () => 
   assert.ok(template, 'apps/mobile/app/(tabs)/apm.tsx no longer draws `Live call (N min)`');
   const shown = template[1].replace(/\$\{[^}]+\}\}?\)?/, '13');
   assert.match(shown, new RegExp(`^${pattern.replaceAll('\\\\', '\\')}$`), `"${shown}" is not matched by ${pattern}`);
+});
+
+test('the iOS open-link sheet is answered with Open before the flow looks for the call button', () => {
+  const sheet = flow.indexOf('Open in .*A Player Mode.*'), open = flow.indexOf('tapOn: "Open"'), live = flow.indexOf('element: "Live call');
+  assert.ok(sheet > 0 && open > sheet && live > open, 'live-call.yaml no longer answers iOS\'s "Open in A Player Mode?" sheet first');
 });
 
 test('the flow is short: connect within 12 s and first words within 15 s, so a TEST call stays under 30 s', () => {
