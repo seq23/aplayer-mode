@@ -30,5 +30,12 @@
   },
   "devDependencies": {
     "google-auth-library": "11.3.3"
+  },
+  "overrides": {
+    "cross-spawn": "^7.1.1",
+    "minimatch": "^11.0.8",
+    "node-forge": "^1.4.4",
+    "terser": "^5.51.3",
+    "ws@8": "^8.23.0"
   }
 }

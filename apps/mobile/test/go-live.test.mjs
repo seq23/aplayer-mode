@@ -12,8 +12,8 @@ test('production API config: the web origin, the custom domain, and no sandbox b
   const wrangler = await read('../../services/api/wrangler.jsonc');
   const production = wrangler.slice(wrangler.indexOf('"production": {'));
   assert.match(production, /"pattern": "api\.aplayermode\.com", "custom_domain": true/);
-  assert.match(production, new RegExp(`"ALLOWED_ORIGIN": "${WEB}"`));
-  assert.match(production, new RegExp(`"APP_PUBLIC_URL": "${WEB}"`));
+  assert.ok(production.includes(`"ALLOWED_ORIGIN": "${WEB}"`));
+  assert.ok(production.includes(`"APP_PUBLIC_URL": "${WEB}"`));
   assert.doesNotMatch(wrangler, /"BILLING_ALLOW_SANDBOX"\s*:/, 'sandbox purchases are never a committed var');
   assert.doesNotMatch(wrangler, /sb_secret_|OPENROUTER_API_KEY"\s*:/, 'no secret in the committed config');
   const deploy = await read('../../scripts/deploy-api-production.sh');
@@ -29,9 +29,9 @@ test('store and web builds point at the same API and the hosted Terms and Privac
     assert.equal(eas.build[profile].env.EXPO_PUBLIC_PRIVACY_POLICY_URL, `${WEB}/privacy`);
   }
   const web = await read('../../scripts/deploy-web-production.sh');
-  assert.match(web, new RegExp(`EXPO_PUBLIC_TERMS_URL="${WEB}/terms"`));
-  assert.match(web, new RegExp(`EXPO_PUBLIC_PRIVACY_POLICY_URL="${WEB}/privacy"`));
-  assert.match(web, new RegExp(`EXPO_PUBLIC_APM_API_URL="${API}"`));
+  assert.ok(web.includes(`EXPO_PUBLIC_TERMS_URL="${WEB}/terms"`));
+  assert.ok(web.includes(`EXPO_PUBLIC_PRIVACY_POLICY_URL="${WEB}/privacy"`));
+  assert.ok(web.includes(`EXPO_PUBLIC_APM_API_URL="${API}"`));
 });
 
 test('the legal pages are real, dated, and name the entity and contact', async () => {

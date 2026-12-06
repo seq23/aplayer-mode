@@ -76,7 +76,7 @@ test('route-level robots: "/" indexable, sign-up/account/billing/signed-in route
 test('non-JS crawlers: account/sign-up/billing paths carry X-Robots-Tag noindex', async () => {
   const headers = await read('public/_headers');
   for (const path of ['/join', '/account', '/billing/*', '/settings/*', '/intake', '/age', '/health-consent']) {
-    assert.match(headers, new RegExp(`^${path.replace(/[*/]/g, '\\$&')}\\n  X-Robots-Tag: noindex, nofollow$`, 'm'), path);
+    assert.match(headers, new RegExp(`^${path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\n  X-Robots-Tag: noindex, nofollow$`, 'm'), path);
   }
   assert.doesNotMatch(headers, /^\/\n  X-Robots-Tag/m);
 });

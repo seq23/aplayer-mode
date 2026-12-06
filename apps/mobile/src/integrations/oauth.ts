@@ -9,6 +9,16 @@ WebBrowser.maybeCompleteAuthSession();
 export type OAuthProvider = 'google' | 'microsoft';
 export type OAuthKind = 'calendar' | 'email';
 
+const ALLOWED_OAUTH_HOSTS = new Set(['accounts.google.com', 'login.microsoftonline.com']);
+
+export function safeOAuthAuthorizationUrl(raw: string): string {
+  const parsed = new URL(raw);
+  if (parsed.protocol !== 'https:' || !ALLOWED_OAUTH_HOSTS.has(parsed.hostname.toLowerCase())) {
+    throw new Error('Unsupported OAuth authorization host.');
+  }
+  return parsed.href;
+}
+
 export async function connectOAuthProvider(input: {
   provider: OAuthProvider;
   kind: OAuthKind;
@@ -32,7 +42,7 @@ export async function connectOAuthProvider(input: {
     }, input.accessToken);
     if (popup) {
       popup.opener = null;
-      popup.location.href = started.authorizationUrl;
+      popup.location.assign(safeOAuthAuthorizationUrl(started.authorizationUrl));
       const deadline = Date.now() + 10 * 60_000;
       while (Date.now() < deadline) {
         const { connectionId, error } = await fetchOAuthConnectionResult(started.state, input.accessToken);

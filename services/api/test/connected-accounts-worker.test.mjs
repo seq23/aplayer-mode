@@ -42,7 +42,7 @@ async function withPausedAccount(run) {
 test('a paused account yields no token for sync or actions', async () => {
   await withPausedAccount(async (calls) => {
     await assert.rejects(oauth.getValidConnectorToken({ env, accessToken: 'jwt', userId: USER, connectionId: PERSONAL }), /connection_paused/);
-    assert.ok(!calls.some((call) => call.includes('graph.microsoft.com')), 'nothing reached the provider');
+    assert.ok(!calls.some((call) => { const url = call.split(' ')[1]; try { return Boolean(url) && new URL(url).hostname === 'graph.microsoft.com'; } catch { return false; } }), 'nothing reached the provider');
   });
 });
 

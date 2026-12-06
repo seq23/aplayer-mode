@@ -513,7 +513,7 @@ test('a model drafts from the real thread and unsafe generated content cannot be
   assert.match(model.body.messages[0].content, /untrusted data/);
   assert.match(model.body.messages[1].content, /rehearsal schedule/);
   assert.doesNotMatch(JSON.stringify(model.body), /fake-connector-token|jordan@example.com/);
-  assert.equal(writes().filter((call) => call.url.includes('microsoft.com')).length, 0);
+  assert.equal(writes().filter((call) => { try { const h = new URL(call.url).hostname; return h === 'microsoft.com' || h.endsWith('.microsoft.com'); } catch { return false; } }).length, 0);
 });
 
 test('mail jobs use only the owner-approved route and stop by name at either daily ceiling, never switching route', async () => {

@@ -392,7 +392,7 @@ test('email.send sends exactly the database-composed message from Outlook, never
   assert.deepEqual(send.body.message.toRecipients, [{ emailAddress: { address: 'coach@club.example.com' } }]);
   assert.equal(send.body.message.subject, 'Happy birthday!');
   assert.equal(send.body.message.body.content, 'Wishing you a wonderful year.');
-  assert.equal(calls.some((c) => c.url.includes('gmail.googleapis.com')), false);
+  assert.equal(calls.some((c) => new URL(c.url, 'https://local.invalid').hostname === 'gmail.googleapis.com'), false);
   assert.equal(result.execution.status, 'verified');
 });
 
@@ -509,7 +509,7 @@ test('write scopes are a separate consent: read is the default, act adds only th
     const { oauthScopes } = await import(pathToFileURL(join(outOauth, 'oauth.js')).href);
     const writes = /calendar\.events(?!\.readonly)|gmail\.(send|compose)|ReadWrite|Mail\.Send/;
     // Google read consent is the narrowest calendar scope: events only, read-only (not calendar.readonly's settings and metadata).
-    assert.deepEqual(oauthScopes('google', 'calendar').filter((scope) => scope.includes('googleapis.com')), ['https://www.googleapis.com/auth/calendar.events.readonly']);
+    assert.deepEqual(oauthScopes('google', 'calendar').filter((scope) => { try { return new URL(scope).hostname === 'www.googleapis.com'; } catch { return false; } }), ['https://www.googleapis.com/auth/calendar.events.readonly']);
     for (const [provider, kind] of [['google', 'calendar'], ['microsoft', 'calendar'], ['microsoft', 'email']]) {
       assert.equal(oauthScopes(provider, kind).some((scope) => writes.test(scope)), false, `${provider}:${kind} read consent never carries a write scope`);
       assert.equal(oauthScopes(provider, kind, 'act').some((scope) => writes.test(scope)), true, `${provider}:${kind} act consent adds the write scope`);

@@ -84,7 +84,7 @@ function capMinutes(full: number, mvd: number, available?: number): number {
   return Math.max(mvd, Math.floor(available));
 }
 
-const FLOOR_MINUTES = /(\d{1,3})\s*-?\s*(min|minute)/i;
+const FLOOR_MINUTES = /\b(\d{1,3})[ \t]{0,4}-?[ \t]{0,4}(min|minute)/i;
 
 function userFloorMvd(floor: string | undefined): MvdAction | undefined {
   if (!floor || !isExecutableActionTitle(floor)) return undefined;
