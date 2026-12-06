@@ -355,6 +355,12 @@ test('screen wiring, privacy declarations, app.json permissions, and zero Phase 
   assert.equal(privacyJson.tracking, false);
   assert.ok(privacyJson.appleAppPrivacy.dataLinkedToYou.some((d) => d.type === 'Audio Data'));
   assert.ok(privacyJson.googlePlayDataSafety.dataTypes.some((d) => d.category === 'Audio'));
+  // Video calls stream the member's camera to Tavus (app.json asks for the camera for that), so both
+  // labels declare it: Apple "Photos or Videos", Play "Photos and videos / Videos" (5 Dec 2026).
+  const asksCamera = Boolean(JSON.parse(await src('app.json')).expo.ios.infoPlist.NSCameraUsageDescription);
+  assert.equal(asksCamera, true, 'the app asks for the camera for video calls');
+  assert.ok(privacyJson.appleAppPrivacy.dataLinkedToYou.some((d) => d.type === 'Photos or Videos' && /Tavus/.test(d.source)), 'Apple label declares the camera picture');
+  assert.ok(privacyJson.googlePlayDataSafety.dataTypes.some((d) => d.category === 'Photos and videos' && d.type === 'Videos'), 'Play data safety declares the camera picture');
   assert.deepEqual(
     privacyJson.mediaSubprocessors.map((p) => p.providerId),
     ['elevenlabs', 'tavus', 'd_id', 'heygen'],

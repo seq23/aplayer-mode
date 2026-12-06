@@ -1,6 +1,6 @@
 {
   "schemaVersion": "1.1.0",
-  "updatedAt": "2026-12-02",
+  "updatedAt": "2026-12-05",
   "privacyPolicyUrl": "https://app.aplayermode.com/privacy",
   "tracking": false,
   "appleAppPrivacy": {
@@ -53,6 +53,13 @@
         "purposes": ["App Functionality"],
         "tracking": false,
         "source": "Optional Virtual AI Coach voice-in dictation (on-device) and live coaching calls, voice (ElevenLabs) and video (Tavus); audio is streamed to the vendor for the call, never used for ads"
+      },
+      {
+        "category": "User Content",
+        "type": "Photos or Videos",
+        "purposes": ["App Functionality"],
+        "tracking": false,
+        "source": "Optional live Virtual AI Coach video calls: the camera picture is streamed to Tavus for that call so the coach can see the member; never used for ads"
       },
       {
         "category": "User Content",
@@ -130,6 +137,15 @@
         "optional": true,
         "purposes": ["App functionality"],
         "notes": "Used only when a subscribed member starts a live Virtual AI Coach call; streamed to ElevenLabs (voice) or Tavus (video) for that call, with recording switched off on our side, and never used for ads."
+      },
+      {
+        "category": "Photos and videos",
+        "type": "Videos",
+        "collected": true,
+        "shared": false,
+        "optional": true,
+        "purposes": ["App functionality"],
+        "notes": "Used only when a subscribed member starts a live Virtual AI Coach video call; the camera picture is streamed to Tavus for that call and never used for ads."
       },
       {
         "category": "Health and fitness",

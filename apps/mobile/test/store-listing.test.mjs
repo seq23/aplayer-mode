@@ -154,6 +154,8 @@ async function appText() {
   }
   const parts = await Promise.all(files.map((f) => readFile(new URL(f, import.meta.url), 'utf8')));
   parts.push(await readFile(new URL('../../../services/api/migrations/0105_review_account_suite.sql', import.meta.url), 'utf8'));
+  // The live-call notice's buttons are drawn from @apm/policy (COACH_LIVE_NOTICE.continueLabel).
+  parts.push(await readFile(new URL('../../../packages/policy/src/personas.ts', import.meta.url), 'utf8'));
   // A label written as 'I\'m 18 or older' in code reads I'm 18 or older on screen.
   return parts.join('\n').replaceAll("\\'", "'");
 }
