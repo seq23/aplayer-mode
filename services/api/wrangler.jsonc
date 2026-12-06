@@ -65,9 +65,9 @@
         "COACH_VOICE_ENABLED": "true",
         // Async talking-photo clips stay off: no clip vendor is funded (her ruling 4 Dec 2026).
         "COACH_DYNAMIC_CLIPS_ENABLED": "false",
-        // Off until the app carries real mic + speaker audio and a real voice call is proven
-        // against production (4 Dec 2026): a call without audio would bill for nothing.
-        "COACH_LIVE_VOICE_ENABLED": "false",
+        // Live voice calls: ON (her yes 5 Dec 2026, "yes do it all now"). The app carries real mic +
+        // speaker audio since #131/#136; spend stays inside COACH_PROVIDER_CAPS_MICROUSD below.
+        "COACH_LIVE_VOICE_ENABLED": "true",
         // Tavus live video: ON (her ruling 4 Dec 2026; Cindy's face rdf19260ff42, TAVUS_PAL_MAP set,
         // TEST call passed 5 Dec). Served only while COACH_LIVE_VOICE_ENABLED is on (its fallback).
         "COACH_LIVE_VIDEO_ENABLED": "true",
