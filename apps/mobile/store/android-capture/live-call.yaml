@@ -20,14 +20,20 @@ appId: com.aplayermode.app
     timeout: 30000
     centerElement: true
 - tapOn: "Voice call with Cindy Mercer"
-# The server asks for the one-tap notice only before an account's first live call; it replaces the buttons.
+# The server asks for the one-tap notice only before an account's first live call; it replaces the buttons,
+# and its Continue button sits below the fold on a phone (seen at 320 dp): wait for its title, then scroll.
 - extendedWaitUntil:
-    visible: "(Live voice call · AI coach|Continue to the call)"
+    visible: "(Live voice call · AI coach|Before your first live call)"
     timeout: 12000
 - runFlow:
     when:
-      visible: "Continue to the call"
+      visible: "Before your first live call"
     commands:
+      - scrollUntilVisible:
+          element: "Continue to the call"
+          direction: DOWN
+          timeout: 20000
+          centerElement: true
       - tapOn: "Continue to the call"
 - extendedWaitUntil:
     visible: "Live voice call · AI coach"
