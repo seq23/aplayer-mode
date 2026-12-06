@@ -48,7 +48,7 @@ function world({ subs = [], paidWith = 'buyer@example.com', users = new Map(), l
     const href = String(url); const method = init.method ?? 'GET';
     const headers = new Headers(init.headers);
     calls.push({ href, method, body: init.body ? JSON.parse(init.body) : undefined, apikey: headers.get('apikey'), auth: headers.get('authorization') });
-    if (href.includes('api.revenuecat.com')) {
+    if (new URL(href).hostname === 'api.revenuecat.com') {
       if (rcStatus !== 200) return json({}, rcStatus);
       if (href.includes('/subscriptions')) return json({ items: subs });
       if (href.includes('/attributes')) return json({ items: paidWith ? [{ name: '$email', value: paidWith }] : [] });
@@ -298,8 +298,9 @@ test('existing account: reconcile and the portal also read the linked checkout (
   const writer = fakeWriter();
   try {
     const rc = async (url, init) => {
-      if (String(url).includes('api.revenuecat.com') && String(url).includes(`/customers/${EXISTING}/`)) return json({}, 404);
-      if (String(url).includes('api.revenuecat.com')) return json({ items: [{ ...sub(id), management_url: 'https://billing.revenuecat.com/portal/x', starts_at: NOW - 60_000 }] });
+      const rcHost = new URL(String(url)).hostname === 'api.revenuecat.com';
+      if (rcHost && String(url).includes(`/customers/${EXISTING}/`)) return json({}, 404);
+      if (rcHost) return json({ items: [{ ...sub(id), management_url: 'https://billing.revenuecat.com/portal/x', starts_at: NOW - 60_000 }] });
       return w.fetcher(url, init);
     };
     const r = await billing.reconcileBillingFor(env, EXISTING, rc, NOW);

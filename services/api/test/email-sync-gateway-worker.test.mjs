@@ -47,7 +47,7 @@ test('email sync: bad answers and sensitive messages are skipped, secrets redact
     if (href.startsWith('https://graph.microsoft.com/v1.0/me/messages?')) return json({ value: ['m1', 'm2', 'm3'].map((id) => ({
       id, conversationId: `t-${id}`, subject: id, receivedDateTime: '2026-10-06T08:00:00Z', isDraft: false,
       from: { emailAddress: { address: 'sender@example.com' } }, body: { contentType: 'text', content: bodies[id] } })) });
-    if (href.includes('gmail.googleapis.com')) throw new Error('Gmail is never called');
+    if (new URL(href).hostname === 'gmail.googleapis.com') throw new Error('Gmail is never called');
     if (href.includes('/rest/v1/model_routes')) return json([routeRow]);
     if (href.startsWith('https://openrouter.ai/')) {
       const body = JSON.parse(init.body); calls.openrouter.push(body.messages[1].content);

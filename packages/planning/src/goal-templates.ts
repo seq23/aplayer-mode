@@ -209,7 +209,10 @@ export function daysBetween(from: string, to: string): number {
 }
 
 function shortGoal(goalText: string): string {
-  const trimmed = goalText.trim().replace(/\s+/g, ' ').replace(/[.!?]+$/, '');
+  let trimmed = goalText.trim().replace(/\s+/g, ' ');
+  while (trimmed.length > 0 && '.!?'.includes(trimmed[trimmed.length - 1] ?? '')) {
+    trimmed = trimmed.slice(0, -1);
+  }
   return trimmed.length > 60 ? `${trimmed.slice(0, 57).trimEnd()}...` : trimmed;
 }
 
@@ -236,7 +239,7 @@ interface WeightTarget {
 }
 
 export function parseWeightTarget(goalText: string): WeightTarget | undefined {
-  const match = goalText.match(/(\d+(?:\.\d+)?)\s*(lbs?|pounds|kg|kilos?|kilograms)\b/i);
+  const match = goalText.match(/\b(\d{1,4}(?:\.\d{1,2})?)[ \t]{0,4}(lbs?|pounds|kg|kilos?|kilograms)\b/i);
   if (!match) return undefined;
   const unit = /^(kg|kilo)/i.test(match[2] ?? '') ? 'kg' : 'lb';
   return { amount: Number(match[1]), unit };

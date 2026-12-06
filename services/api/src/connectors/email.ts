@@ -47,7 +47,63 @@ export function sanitizeSignals(raw: unknown): ExtractedSignal[] {
 }
 
 function htmlToText(value: string): string {
-  return value.replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  const input = String(value ?? '');
+  const lower = input.toLowerCase();
+  const out: string[] = [];
+  let i = 0;
+  const n = input.length;
+  while (i < n) {
+    if (input.startsWith('<!--', i)) {
+      const end = input.indexOf('-->', i + 4);
+      out.push(' ');
+      if (end < 0) break;
+      i = end + 3;
+      continue;
+    }
+    if (input[i] === '<') {
+      const gt = input.indexOf('>', i + 1);
+      if (gt < 0) break;
+      const raw = input.slice(i + 1, gt).trim();
+      const isClose = raw.startsWith('/');
+      const body = isClose ? raw.slice(1).trim() : raw;
+      let j = 0;
+      while (j < body.length && /[A-Za-z0-9:-]/.test(body[j] ?? '')) j += 1;
+      const tag = body.slice(0, j).toLowerCase();
+      if (!isClose && (tag === 'style' || tag === 'script')) {
+        let pos = gt + 1;
+        let closed = false;
+        while (pos < n) {
+          const closeIdx = lower.indexOf(`</${tag}`, pos);
+          if (closeIdx < 0) break;
+          const after = closeIdx + 2 + tag.length;
+          const ch = lower[after];
+          if (ch === '>' || ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r' || ch === '/') {
+            const closeGt = input.indexOf('>', after);
+            if (closeGt >= 0) {
+              i = closeGt + 1;
+              closed = true;
+              break;
+            }
+          }
+          pos = closeIdx + 2;
+        }
+        out.push(' ');
+        if (!closed) break;
+        continue;
+      }
+      out.push(' ');
+      i = gt + 1;
+      continue;
+    }
+    const nextLt = input.indexOf('<', i);
+    if (nextLt < 0) {
+      out.push(input.slice(i));
+      break;
+    }
+    out.push(input.slice(i, nextLt));
+    i = nextLt;
+  }
+  return out.join('').replace(/\s+/g, ' ').trim();
 }
 
 export async function fetchMicrosoftMessages(token: string, maxMessages: number): Promise<SourceMessage[]> {
