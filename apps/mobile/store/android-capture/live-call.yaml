@@ -13,18 +13,22 @@ appId: com.aplayermode.app
     timeout: 60000
     centerElement: true
 - tapOn: "Live call \\(.*min\\)"
-# The one-tap notice shows only before an account's first live call.
+# The call card opens ABOVE the coaching card (app/(tabs)/apm.tsx draws LiveCallSession first): scroll up.
+- scrollUntilVisible:
+    element: "Voice call with Cindy Mercer"
+    direction: UP
+    timeout: 30000
+    centerElement: true
+- tapOn: "Voice call with Cindy Mercer"
+# The server asks for the one-tap notice only before an account's first live call; it replaces the buttons.
+- extendedWaitUntil:
+    visible: "(Live voice call · AI coach|Continue to the call)"
+    timeout: 12000
 - runFlow:
     when:
       visible: "Continue to the call"
     commands:
       - tapOn: "Continue to the call"
-- scrollUntilVisible:
-    element: "Voice call with Cindy Mercer"
-    direction: DOWN
-    timeout: 30000
-    centerElement: true
-- tapOn: "Voice call with Cindy Mercer"
 - extendedWaitUntil:
     visible: "Live voice call · AI coach"
     timeout: 12000
