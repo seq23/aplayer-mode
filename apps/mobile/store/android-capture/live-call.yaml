@@ -1,0 +1,39 @@
+# TEST call (marked TEST in the run and the shot name): one live voice call with Cindy Mercer on the
+# App Review account, on the real store build (Android emulator) or the store-config simulator build (iOS).
+# Run by scripts/live-call-test.sh after sign-in.yaml. Passes only when the call connects AND Cindy speaks
+# (the app shows "Cindy Mercer is speaking" only while the voice vendor's audio plays), then hangs up.
+# Budget: connect <= 12 s + first words <= 15 s, so a call never runs past ~30 s (the review account has
+# 900 live seconds a month). On any failure the script force-stops the app, which ends the call.
+appId: com.aplayermode.app
+---
+- openLink: aplayermode://apm
+- scrollUntilVisible:
+    element: "Live call \\(.*min\\)"
+    direction: DOWN
+    timeout: 60000
+    centerElement: true
+- tapOn: "Live call \\(.*min\\)"
+# The one-tap notice shows only before an account's first live call.
+- runFlow:
+    when:
+      visible: "Continue to the call"
+    commands:
+      - tapOn: "Continue to the call"
+- scrollUntilVisible:
+    element: "Voice call with Cindy Mercer"
+    direction: DOWN
+    timeout: 30000
+    centerElement: true
+- tapOn: "Voice call with Cindy Mercer"
+- extendedWaitUntil:
+    visible: "Live voice call · AI coach"
+    timeout: 12000
+- extendedWaitUntil:
+    visible: "Cindy Mercer is speaking"
+    timeout: 15000
+- takeScreenshot: ${OUT}/TEST-live-call-speaking
+- tapOn: "End call"
+- extendedWaitUntil:
+    visible: "Call ended."
+    timeout: 15000
+- takeScreenshot: ${OUT}/TEST-live-call-ended

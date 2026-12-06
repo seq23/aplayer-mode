@@ -172,6 +172,21 @@ jobs:
           arch: x86_64
           disable-animations: true
           script: bash scripts/android-paywall-capture.sh "${{ runner.temp }}/apk/universal.apk" "${{ runner.temp }}/capture"
+      # One marked TEST voice call with Cindy on this exact APK (scripts/live-call-test.sh; under 30 s of the
+      # review account's 900 live seconds). Audio stays on in this emulator: the call needs a microphone.
+      - name: TEST live voice call on the emulator
+        if: ${{ !cancelled() }}
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          EMAIL: ${{ secrets.APM_REVIEW_EMAIL }}
+          CODE: ${{ secrets.APM_REVIEW_CODE }}
+        with:
+          api-level: 34
+          target: playstore
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim
+          script: bash scripts/live-call-test.sh android "${{ runner.temp }}/apk/universal.apk" "${{ runner.temp }}/capture/live-call"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

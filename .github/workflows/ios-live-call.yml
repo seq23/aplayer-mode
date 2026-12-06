@@ -1,0 +1,76 @@
+# One marked TEST live voice call with Cindy Mercer on iOS, without her iPhone or TestFlight (coordinator
+# decision 6 Dec 2026): the store-config app (eas.json "simulator" extends "production": live API, no
+# preview server) built for the simulator from this commit, signed in as the App Review account.
+# scripts/live-call-test.sh fails unless the call connects, Cindy speaks and the call is hung up (< 30 s).
+name: iOS live call (TEST)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ios-live-call
+  cancel-in-progress: false
+jobs:
+  call:
+    if: github.ref == 'refs/heads/main'
+    environment: reviewed-main
+    runs-on: macos-26
+    timeout-minutes: 90
+    env:
+      CI: '1'
+      EXPO_NO_TELEMETRY: '1'
+      EAS_CLI: eas-cli@27.11.0
+      EAS_BUILD_SKIP_LOCKFILE_CHECK: '1'
+      EXPO_NO_CAPABILITY_SYNC: '1'
+    steps:
+      - name: Named stop when a secret is missing
+        env:
+          HAS_EXPO_TOKEN: ${{ secrets.EXPO_TOKEN != '' }}
+          HAS_REVIEW: ${{ secrets.APM_REVIEW_EMAIL != '' && secrets.APM_REVIEW_CODE != '' }}
+        run: |
+          [ "$HAS_EXPO_TOKEN" = "true" ] || { echo "NAMED STOP [EXPO_TOKEN_MISSING] set the EXPO_TOKEN repo secret"; exit 1; }
+          [ "$HAS_REVIEW" = "true" ] || { echo "NAMED STOP [APM_REVIEW_SECRETS_MISSING] set APM_REVIEW_EMAIL and APM_REVIEW_CODE"; exit 1; }
+      - uses: actions/checkout@v4
+      - name: Use the newest Xcode on the runner
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          sudo xcode-select -s "$XCODE"
+          xcodebuild -version
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.13.0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: npm install --legacy-peer-deps --no-audit --no-fund
+      - name: Build the store-config app for the simulator
+        working-directory: apps/mobile
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          npx -y "$EAS_CLI" build --platform ios --profile simulator --local --non-interactive --output "$RUNNER_TEMP/sim.tar.gz"
+          mkdir -p "$RUNNER_TEMP/sim" && tar -xzf "$RUNNER_TEMP/sim.tar.gz" -C "$RUNNER_TEMP/sim"
+          app=$(find "$RUNNER_TEMP/sim" -maxdepth 2 -name '*.app' -type d | head -1)
+          [ -n "$app" ] || { echo "no .app in the simulator build"; exit 1; }
+          echo "APP=$app" >> "$GITHUB_ENV"
+      - name: Boot an iPhone simulator
+        run: |
+          udid=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries | sort_by(.key)[] | select(.key | test("iOS")) | .value[] | select(.name | test("^iPhone [0-9]+( Pro)?$"))] | last | .udid // empty')
+          [ -n "$udid" ] || { echo "no iPhone simulator on this runner"; exit 1; }
+          xcrun simctl boot "$udid"; xcrun simctl bootstatus "$udid" -b > /dev/null
+      - name: Install Maestro
+        run: |
+          curl -fsSL "https://get.maestro.mobile.dev" | bash
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+      - name: TEST live voice call on the simulator
+        env:
+          EMAIL: ${{ secrets.APM_REVIEW_EMAIL }}
+          CODE: ${{ secrets.APM_REVIEW_CODE }}
+        run: bash scripts/live-call-test.sh ios "$APP" "$RUNNER_TEMP/live-call"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-live-call
+          path: ${{ runner.temp }}/live-call
+          retention-days: 14
