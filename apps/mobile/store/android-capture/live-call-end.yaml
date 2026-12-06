@@ -1,0 +1,7 @@
+# Hangs up the TEST call that live-call.yaml connected (scripts/live-call-test.sh shoots the screen between).
+appId: com.aplayermode.app
+---
+- tapOn: "End call"
+- extendedWaitUntil:
+    visible: "Call ended."
+    timeout: 15000

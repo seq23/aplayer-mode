@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
 const read = (p) => readFile(new URL(p, import.meta.url), 'utf8');
-const flow = await read('../store/android-capture/live-call.yaml');
+const flow = (await read('../store/android-capture/live-call.yaml')) + (await read('../store/android-capture/live-call-end.yaml'));
 const coach = 'Cindy Mercer';
 const sources = (await Promise.all([
   read('../src/components/coach/LiveCallSession.tsx'),
