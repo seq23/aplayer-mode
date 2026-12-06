@@ -15,6 +15,8 @@ Privacy policy URL on the label: `https://aplayermode.com/privacy` (301 to `http
 | Sensitive Info | App Functionality | The health questions ask whether pregnancy applies (Apple lists pregnancy under Sensitive Info) |
 | Emails or Text Messages | App Functionality | Gmail and Outlook connections: `/v1/connections/oauth/*`, `/v1/email/connections/:id/sync` (`app/settings/privacy/connections.tsx`) |
 | Other User Content | App Functionality | Intake answers, goals, diary, check-ins, coaching chats, weekly reviews, life-OS items and relationships, plus phone calendar events (`/v1/calendar/device/sync`) |
+| Audio Data | App Functionality | Live Virtual AI Coach calls (from 1.0.1): the member's voice is streamed to ElevenLabs (voice calls) or Tavus (video calls) for the call (`apps/mobile/src/media/liveVoiceClient.ts`, `src/components/coach/CoachVideoView.tsx`); recording is switched off on our coach agents. Dictation stays on the device |
+| Photos or Videos | App Functionality | Live Virtual AI Coach video calls (from 1.0.1): the camera picture is streamed to Tavus for the call so the coach can see the member (`NSCameraUsageDescription` in `apps/mobile/app.json`) |
 | User ID | App Functionality | The Supabase account id, also used as the RevenueCat `appUserID` (`apps/mobile/src/billing/purchases.ts`) |
 | Purchase History | App Functionality, Analytics | RevenueCat (`react-native-purchases`), `/v1/billing/*` |
 | Product Interaction | Analytics, App Functionality | `trackEvent` → `POST /v1/analytics/event`, sent with the account token (`apps/mobile/src/intake/store.tsx`) |
