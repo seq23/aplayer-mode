@@ -49,9 +49,3 @@ appId: com.aplayermode.app
 - extendedWaitUntil:
     visible: "Cindy Mercer is speaking"
     timeout: 15000
-- takeScreenshot: ${OUT}/TEST-live-call-speaking
-- tapOn: "End call"
-- extendedWaitUntil:
-    visible: "Call ended."
-    timeout: 15000
-- takeScreenshot: ${OUT}/TEST-live-call-ended

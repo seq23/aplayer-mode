@@ -25,7 +25,11 @@ maestro test -e EMAIL="$EMAIL" -e CODE="$CODE" "$flows/sign-in.yaml"
 # sign-in.yaml clears app state, which resets permissions: grant the microphone after it (the call needs it).
 if [ "$platform" = android ]; then adb shell pm grant "$pkg" android.permission.RECORD_AUDIO; else xcrun simctl privacy booted grant microphone "$pkg"; fi
 start=$(date +%s)
-maestro test -e OUT="$out" "$flows/live-call.yaml"
+# Maestro may only write shots inside its own output folder, so the script shoots the screen itself.
+maestro test "$flows/live-call.yaml"
+shot "$out/TEST-live-call-speaking.png"
+maestro test "$flows/live-call-end.yaml"
+shot "$out/TEST-live-call-ended.png"
 secs=$(( $(date +%s) - start ))
 for f in "$out/TEST-live-call-speaking.png" "$out/TEST-live-call-ended.png"; do [ -s "$f" ] || { echo "capture missing: $f"; exit 1; }; done
 echo "OUTPUT live-call-test $platform: TEST voice call with Cindy Mercer connected, she spoke, hung up; flow took ${secs}s"
