@@ -10,7 +10,8 @@ platform="$1"; app="$2"; out="$3"; flows="$(cd "$(dirname "$0")/../apps/mobile/s
 pkg=com.aplayermode.app
 mkdir -p "$out"; out="$(cd "$out" && pwd)"
 [ -n "${EMAIL:-}" ] && [ -n "${CODE:-}" ] || { echo "NAMED STOP [APM_REVIEW_SECRETS_MISSING] set APM_REVIEW_EMAIL and APM_REVIEW_CODE"; exit 1; }
-stop_app() { if [ "$platform" = android ]; then adb shell am force-stop "$pkg" || true; else xcrun simctl terminate booted "$pkg" || true; fi; }
+shot() { if [ "$platform" = android ]; then adb exec-out screencap -p > "$1" || true; else xcrun simctl io booted screenshot "$1" >/dev/null 2>&1 || true; fi; }
+stop_app() { shot "$out/TEST-live-call-failed-here.png"; if [ "$platform" = android ]; then adb shell am force-stop "$pkg" || true; else xcrun simctl terminate booted "$pkg" || true; fi; }
 trap 'rc=$?; [ "$rc" != 0 ] && { stop_app; echo "live call TEST FAILED: app stopped so no call keeps running"; }; exit $rc' EXIT
 case "$platform" in
   android)

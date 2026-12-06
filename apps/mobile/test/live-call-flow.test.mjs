@@ -25,7 +25,8 @@ test('the flow waits for the call to connect, for Cindy to speak, and for the ha
 });
 
 test('every literal text the flow taps or waits for is text the app shows', () => {
-  const literals = selectors.filter((s) => !s.includes('\\('));
+  // "(a|b)" waits for either text: each alternative must be real text too.
+  const literals = selectors.filter((s) => !s.includes('\\(')).flatMap((s) => (/^\(.+\|.+\)$/.test(s) ? s.slice(1, -1).split('|') : [s]));
   assert.ok(literals.length >= 6, `only ${literals.length} literal selectors read from the flow`);
   for (const s of literals) assert.ok(sources.includes(s), `the app never shows "${s}" (live-call.yaml would wait for nothing)`);
 });
