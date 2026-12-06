@@ -19,7 +19,7 @@ A Player Mode (APM) is a daily planning app for busy adults with an AI coach: it
 - Tap "I'm 18 or older", then "I agree" for health information ("Not now" also works).
 - Answer the setup questions, then tap "Start my plan". The review account holds Autopilot (all three plans), so no purchase is needed.
 - Tabs: Today ("Show my plan for today", then "Mark done"), Radar ("Why APM saw this"), Goals ("Add goal and build its plan"), Coach.
-- AI COACH: Cindy Mercer is a fictional, AI-generated coach, not a person. The app says so on her card and before every call. Text: Coach > "Start coaching". Live calls (15 min a month on this account): Coach > "Live call" > Voice call with Cindy Mercer, or Video call with Cindy Mercer. A one-time notice names ElevenLabs and Tavus; tap "Continue to the call" and allow the microphone (video: also the camera). "End call" hangs up. If video is busy, the call goes on as voice and says so.
+- AI COACH: Cindy Mercer is a fictional, AI-generated coach, not a person. The app says so on her card and before every call. Text: Coach > "Start coaching". Live calls (the card shows minutes left): Coach > "Live call" > Voice call with Cindy Mercer, or Video call with Cindy Mercer. A one-time notice names ElevenLabs and Tavus; tap "Continue to the call" and allow the microphone (video: also the camera). "End call" hangs up. If video is busy, the call goes on as voice and says so.
 - Executive Suite and Autopilot (no Google or Microsoft account needed): Settings > Life areas has three items marked "(sample)".
   1. Settings > Privacy & AI > Permissions & Autonomy > "Goal checklists and task moves": tap "Increase to" until it shows "4 · Approve & execute".
   2. Today: pick 1 or 2 as the morning score, tap "Show my plan for today". A "Take a task off today" card offers to move "Pick up groceries for the week (sample)" to a later day. Tap "Approve" and the task moves.
@@ -27,7 +27,7 @@ A Player Mode (APM) is a daily planning app for busy adults with an AI coach: it
   4. Settings > Autopilot shows the standing rules, "Pause all Autopilot" and the done-list. It moves events only on a connected Google or Outlook calendar; emails and cancellations stay drafts sent on a tap.
 - Report (1.2): every coach reply, plan item and Radar item has "Report this" > reason > "Reported".
 - Settings (round button, top right): Your plan has "Change plan" and "Restore purchases"; Privacy & AI covers AI use, connections, export and delete.
-- Account deletion: Settings > Delete account > "Delete my account" > "Delete everything". Erased within 24 hours; the demo account is recreated on the next demo sign-in.
+- Account deletion: Settings > Delete account > "Delete my account" > "Delete everything". Erased within 24 hours; a demo sign-in recreates the demo account.
 - Subscriptions (auto-renewing IAP): Executive Roundtable, Executive Suite, Autopilot and Virtual AI Coach, monthly or yearly; Autopilot + Virtual AI Coach, monthly or every 6 months. All can be bought in sandbox from "Change plan".
 
 3. EXTERNAL SERVICES
