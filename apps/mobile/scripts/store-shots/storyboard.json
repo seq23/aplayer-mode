@@ -3,7 +3,7 @@
   "appstore": [
     { "screen": "welcome-jobs", "kicker": "Five jobs in one", "head": "Billionaires have an executive team. ==Now you do too.==" },
     { "screen": "coach-cindy", "kicker": "Your AI coach", "head": "Your coach ==picks up.==", "note": "With Autopilot or Virtual AI Coach" },
-    { "screen": "live-call", "kicker": "Live voice and video calls", "head": "Think out loud. ==She answers.==", "note": "AI coach · video when available" },
+    { "screen": "live-call", "kicker": "Live voice and video calls", "head": "Think out loud. ==She answers.==", "note": "AI coach · live voice & video calls" },
     { "screen": "today-first-hour", "kicker": "Today", "head": "One priority ==before 9 a.m.==", "note": "Included with Executive Roundtable" },
     { "screen": "radar", "kicker": "Radar", "head": "It remembers ==what you promised.==", "note": "Included with Executive Roundtable" },
     { "screen": "intake-games", "kicker": "About 4 minutes", "head": "Easy taps to ==a working plan.== No essays." },
@@ -15,7 +15,7 @@
   "play": [
     { "screen": "welcome-jobs", "slug": "executive-team", "kicker": "Five jobs in one", "head": "Billionaires have an executive team. ==Now you do too.==" },
     { "screen": "coach-cindy", "slug": "ai-coach", "kicker": "Your AI coach", "head": "Your coach ==picks up.==", "note": "With Autopilot or Virtual AI Coach" },
-    { "screen": "live-call", "slug": "live-call", "kicker": "Live voice and video calls", "head": "Think out loud. ==She answers.==", "note": "AI coach · video when available" },
+    { "screen": "live-call", "slug": "live-call", "kicker": "Live voice and video calls", "head": "Think out loud. ==She answers.==", "note": "AI coach · live voice & video calls" },
     { "screen": "today-first-hour", "slug": "today", "kicker": "Today", "head": "One priority ==before 9 a.m.==", "note": "Included with Executive Roundtable" },
     { "screen": "radar", "slug": "radar", "kicker": "Radar", "head": "It remembers ==what you promised.==", "note": "Included with Executive Roundtable" },
     { "screen": "intake-games", "slug": "easy-start", "kicker": "About 4 minutes", "head": "Easy taps to ==a working plan.== No essays." },
