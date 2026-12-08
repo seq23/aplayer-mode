@@ -13,6 +13,7 @@ import * as WebBrowser from 'expo-web-browser';
 // Web: completes the Google sign-in popup (no-op on native).
 WebBrowser.maybeCompleteAuthSession();
 import { ThemeProvider, useTheme } from '../src/theme';
+import { noteAppOpened } from '../src/askForRating';
 
 export default function RootLayout() {
   return (
@@ -38,6 +39,10 @@ function ThemedStack() {
   useEffect(() => {
     if (Platform.OS === 'web' && typeof document !== 'undefined') applyRobots(pathname, document as never);
   }, [pathname]);
+  // The rating ask waits a day from the first open (src/ratingPrompt.ts); never asks on app open.
+  useEffect(() => {
+    void noteAppOpened();
+  }, []);
   const { maxFontSizeMultiplier: _scale, ...titleFont } = type.cardTitle;
   return (
     <>

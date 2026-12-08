@@ -59,6 +59,7 @@ import { hasDailyLoopAccess, isStandaloneCoachUser, noPlanCopy, standaloneOsOptI
 import { appDistribution, billingAvailability } from '../../src/billing/purchases';
 import { webCheckoutAllowed } from '../../src/billing/distribution';
 import { plainError } from '../../src/api/errors';
+import { askForRatingAfterWin } from '../../src/askForRating';
 import { greetingLine, hourIn, todayLine } from '../../src/content/greeting';
 import { GATE_WORDS, ITEM_KIND_WORDS, MODE_WORDS, TODAY_COPY, VERDICT_WORDS, radarTag, shortDate } from '../../src/content/words';
 
@@ -106,7 +107,11 @@ export default function TodayScreen() {
   };
   // The 1–10 energy score is health data: asked only with the health-data consent (server 0094).
   const askScore = healthDecision === 'granted';
-  const checkIn = () => (!askScore || mood !== undefined) && run('check-in', () => perform((token) => checkInToday(askScore ? mood : undefined, token)));
+  const checkIn = () => (!askScore || mood !== undefined) && run('check-in', async () => {
+    await perform((token) => checkInToday(askScore ? mood : undefined, token));
+    // Native 1-tap review prompt follows the saved morning briefing, never an error (src/ratingPrompt.ts).
+    void askForRatingAfterWin('morning_briefing');
+  });
   const completeItem = (item: AgendaItem) => run('complete', async () => {
     setBusyItemId(item.id);
     try {
