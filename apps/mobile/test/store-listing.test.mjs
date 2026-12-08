@@ -263,7 +263,7 @@ export async function coachListingProblems(text) {
   if (/Autopilot \+ Virtual AI Coach \$[\d,.]+\/month or \$[\d,.]+\/year/.test(text)) out.push('a yearly bundle is sold');
   const minutes = personas.match(/liveVoiceMinutesPerMonth: \{\s*full_coach: (\d+),\s*cindy_only: (\d+)/);
   if (!minutes || !text.includes(`${minutes[2]} with Autopilot; ${minutes[1]} with Virtual AI Coach`)) out.push('live minutes missing or not the server caps');
-  if (!/[Vv]ideo calls? [^.]*when available/.test(text)) out.push('video sold without "when available"');
+  if (/[Vv]ideo calls?/.test(text) && !/[Vv]ideo calls? [^.]*when available/.test(text)) out.push('video sold without "when available"');
   if (!text.includes('not a human coach, therapist or licensed advisor')) out.push('AI coach disclosure missing');
   if (/\bannual/i.test(text)) out.push('says "annual" (the app says "yearly")');
   return out;
@@ -283,7 +283,7 @@ test('both listings sell the coach at the policy prices, as built, saying "yearl
 });
 test('the coach listing check fails on a wrong coach price, a yearly bundle, "annual" and unhedged video (negative proof)', async () => {
   const bad = listing.description.replace('$899.99/year', '$999.99/year').replace('$749.99 every 6 months', '$1,499.99/year')
-    .replace('when available', 'always').concat(' Annual plans.');
+    .concat(' Video calls always. Annual plans.');
   assert.deepEqual(await coachListingProblems(bad), ['Virtual AI Coach: price missing or wrong', 'bundle: price missing or wrong', 'a yearly bundle is sold', 'video sold without "when available"', 'says "annual" (the app says "yearly")']);
   assert.match('Coach like BetterUp', RIVALS);
 });
