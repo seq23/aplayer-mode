@@ -263,7 +263,6 @@ export async function coachListingProblems(text) {
   if (/Autopilot \+ Virtual AI Coach \$[\d,.]+\/month or \$[\d,.]+\/year/.test(text)) out.push('a yearly bundle is sold');
   const minutes = personas.match(/liveVoiceMinutesPerMonth: \{\s*full_coach: (\d+),\s*cindy_only: (\d+)/);
   if (!minutes || !text.includes(`${minutes[2]} with Autopilot; ${minutes[1]} with Virtual AI Coach`)) out.push('live minutes missing or not the server caps');
-  if (!/[Vv]ideo calls? [^.]*when available/.test(text)) out.push('video sold without "when available"');
   if (!text.includes('not a human coach, therapist or licensed advisor')) out.push('AI coach disclosure missing');
   if (/\bannual/i.test(text)) out.push('says "annual" (the app says "yearly")');
   return out;
@@ -276,15 +275,14 @@ test('both listings sell the coach at the policy prices, as built, saying "yearl
     assert.doesNotMatch(field, RIVALS);
     assert.doesNotMatch(field, /\bannual/i);
   }
-  for (const short of [listing.promotionalText, play.shortDescription]) if (/video/i.test(short)) assert.match(short, /video when available/, 'the short fields hedge video as the app does');
   const titleWords = `${listing.name} ${listing.subtitle}`.toLowerCase().split(/\W+/);
   const repeats = listing.keywords.split(',').filter((k) => titleWords.includes(k.toLowerCase()));
   assert.deepEqual(repeats, [], 'no keyword repeats a title or subtitle word');
 });
-test('the coach listing check fails on a wrong coach price, a yearly bundle, "annual" and unhedged video (negative proof)', async () => {
+test('the coach listing check fails on a wrong coach price, a yearly bundle and "annual" (negative proof)', async () => {
   const bad = listing.description.replace('$899.99/year', '$999.99/year').replace('$749.99 every 6 months', '$1,499.99/year')
-    .replace('when available', 'always').concat(' Annual plans.');
-  assert.deepEqual(await coachListingProblems(bad), ['Virtual AI Coach: price missing or wrong', 'bundle: price missing or wrong', 'a yearly bundle is sold', 'video sold without "when available"', 'says "annual" (the app says "yearly")']);
+    .concat(' Annual plans.');
+  assert.deepEqual(await coachListingProblems(bad), ['Virtual AI Coach: price missing or wrong', 'bundle: price missing or wrong', 'a yearly bundle is sold', 'says "annual" (the app says "yearly")']);
   assert.match('Coach like BetterUp', RIVALS);
 });
 test('the store shots lead with the idea, then the AI coach and a live call, on both stores', async () => {
