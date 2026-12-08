@@ -14,6 +14,8 @@ import { startVideoOrVoice, videoFallbackLine, type CallView, type CoachCallMode
 import { callRuntimePlatform, openAppSettings } from '../../media/callRuntime';
 import { formatCallClock, formatRemainingMinutes } from '../../media/liveVoiceClient';
 import { useCoachCall } from '../../media/useCoachCall';
+import { askForRatingAfterWin } from '../../askForRating';
+import { isCompletedCindyCall } from '../../ratingPrompt';
 import { radius, spacing, useTheme, useThemedStyles, type Theme } from '../../theme';
 import { Body, Button, CallControl, Card, CardTitle, ErrorState, Fill, Label, Muted, Pill, Row, Small, Stack } from '../ui';
 import { CoachVideoView } from './CoachVideoView';
@@ -82,6 +84,21 @@ export function LiveCallSession({ tier, persona, accessToken, liveSecondsRemaini
       void Promise.resolve().then(() => deactivateKeepAwake(KEEP_AWAKE_TAG)).catch(() => undefined);
     };
   }, [onCall]);
+
+  // Native 1-tap review prompt after finishing a live voice or video call with Cindy Mercer.
+  const wasLiveRef = useRef(false);
+  useEffect(() => {
+    if (view.phase === 'live') {
+      wasLiveRef.current = true;
+      return;
+    }
+    if (isCompletedCindyCall({ personaId: persona.id, wasLive: wasLiveRef.current, phase: view.phase, endedBy: view.endedBy })) {
+      wasLiveRef.current = false;
+      void askForRatingAfterWin('cindy_call');
+      return;
+    }
+    if (view.phase !== 'connecting') wasLiveRef.current = false;
+  }, [persona.id, view.phase, view.endedBy]);
 
   return (
     <Card tone="feature">
