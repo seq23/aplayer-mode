@@ -64,7 +64,7 @@ jobs:
         run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost && df -h / | tail -1
       - run: npm install --legacy-peer-deps --no-audit --no-fund
       - name: Prove the track and billing checks on fixtures
-        run: node scripts/play-internal-check.mjs --self-check && node scripts/play-billing-check.mjs --self-check && node scripts/lib/play-auth.mjs --self-check && node scripts/android-capture-verdict.mjs --self-check
+        run: node scripts/play-internal-check.mjs --self-check && node scripts/play-billing-check.mjs --self-check && node scripts/lib/play-auth.mjs --self-check && node scripts/android-capture-verdict.mjs --self-check && node scripts/android-ndk-install.mjs --self-check
       - name: Every paid plan is sellable on Play and in RevenueCat as the policy says
         # Before minutes go on a build: a plan the paywall shows but Play or RevenueCat lacks (or prices
         # differently) would be a broken promise in Google's review. Read-only.
@@ -76,6 +76,11 @@ jobs:
           (umask 077; printenv GOOGLE_PLAY_UPLOAD_SA_JSON > "$key")
           trap 'rm -f "$key"' EXIT
           node scripts/play-billing-check.mjs --key-file "$key" "$PACKAGE"
+      - name: Install the NDK React Native builds with (a bad download is retried)
+        # Gradle would otherwise download it mid-build, once; on 9 Dec 2026 that download was corrupt and the
+        # store build failed (run 48365034262). Version from react-native's gradle/libs.versions.toml.
+        timeout-minutes: 20
+        run: node scripts/android-ndk-install.mjs apps/mobile
       - name: Build the store .aab
         # The eas-build-pre-install hook (apps/mobile/scripts/store-build-gate.mjs) refuses a build
         # without the goog_ RevenueCat key before anything is installed.

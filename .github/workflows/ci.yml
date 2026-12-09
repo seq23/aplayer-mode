@@ -40,7 +40,7 @@ jobs:
         run: npm run validate:outcomes
 
       - name: Play store checks prove their verdicts on fixtures (track placement, plans vs policy)
-        run: node scripts/play-internal-check.mjs --self-check && node scripts/play-billing-check.mjs --self-check && node scripts/lib/play-auth.mjs --self-check && node scripts/android-capture-verdict.mjs --self-check
+        run: node scripts/play-internal-check.mjs --self-check && node scripts/play-billing-check.mjs --self-check && node scripts/lib/play-auth.mjs --self-check && node scripts/android-capture-verdict.mjs --self-check && node scripts/android-ndk-install.mjs --self-check
 
       # The device gate runs nightly, not per PR: a screen change that breaks one of its mutation patches
       # (e.g. #125 moved plan.tsx and radar.tsx) would only show up as a red gate on main the next day.
