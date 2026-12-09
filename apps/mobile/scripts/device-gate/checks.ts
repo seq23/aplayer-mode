@@ -43,6 +43,7 @@ function openGate(c: Ctx) {
   c.sim.freshInstall(c.gateApp);
   c.sim.launch();
   waitScreen(c, CTA_LABEL, 'Welcome (gate build)', 90_000);
+  waitScreen(c, HAVE_ACCOUNT_LABEL, 'Existing account link (gate build)', 10_000);
 }
 
 /** Taps a visible button/link rendered in a sticky Screen footer outside ScrollArea (Welcome, Consent). */
