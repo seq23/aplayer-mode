@@ -19,7 +19,7 @@
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
     "presubmit:ios": "node scripts/presubmit-ios.mjs",
-    "validate:cost": "node scripts/validate-cost-posture.mjs",
+    "validate:cost": "node scripts/validate-cost-posture.mjs && node node_modules/search-loop/bin/model-call-check.mjs",
     "validate:workflow-push": "node scripts/validate-workflow-push.mjs",
     "validate:outcomes": "node scripts/weekly-outcome-report.mjs --self-check && node scripts/weekly-outcome-issues.mjs --self-check && node .github/scripts/spry-weekly-summary.mjs --self-check",
     "report:outcomes": "node scripts/weekly-outcome-report.mjs",
@@ -29,7 +29,8 @@
     "node": ">=22.13.0"
   },
   "devDependencies": {
-    "google-auth-library": "11.3.3"
+    "google-auth-library": "11.3.3",
+    "search-loop": "github:seq23/search-loop#v1.22.0"
   },
   "overrides": {
     "cross-spawn": "^7.1.1",
