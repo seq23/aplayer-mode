@@ -7,6 +7,7 @@
     "userInterfaceStyle": "automatic",
     "scheme": "aplayermode",
     "plugins": [
+      "./plugins/optional-hardware.js",
       "expo-router",
       "expo-secure-store",
       [
