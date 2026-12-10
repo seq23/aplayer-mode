@@ -1,3 +1,4 @@
+import { TIMEOUT_MESSAGE } from '../net/timedFetch';
 // Which "Continue with …" sign-in buttons the app shows, and the plain words for an auth failure.
 // Pure (no React Native imports) so the tests can load it directly.
 
@@ -34,6 +35,7 @@ export function friendlyAuthError(error: unknown, provider?: 'apple' | 'google')
     return provider ? `${PROVIDER_NAME[provider]} sign-in isn't available yet. Use your email instead.` : 'That sign-in isn\'t available yet. Use your email instead.';
   }
   const message = error instanceof Error ? error.message : String((error as { message?: string } | null)?.message ?? error ?? '');
+  if (/took too long|timed? ?out|aborted/i.test(message)) return TIMEOUT_MESSAGE;
   if (/token.*(expired|invalid)|otp|code/i.test(message)) return 'That code didn\'t match. Try again or resend.';
   if (/rate|too many/i.test(message)) return 'Too many tries. Wait a minute and try again.';
   if (/network|fetch/i.test(message)) return 'You seem to be offline. Your answers are saved on this phone.';

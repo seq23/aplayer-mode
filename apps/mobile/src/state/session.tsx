@@ -10,7 +10,8 @@ import { disableApmPushForSignOut } from '../integrations/push';
 import { apiBaseUrl, mergeAnonymousIntakeDraft, previewSample, reviewerSignIn, saveDisplayName, setAccessTokenRefresher } from '../api/apmApi';
 import { authStartUrl, openAuthSheet } from '../integrations/authStart';
 import { readSync, removeSync, writeSync } from '../intake/storage';
-import { PREVIEW } from '../preview/flag';
+import { PREVIEW, PREVIEW_DEAD_NETWORK_CODE } from '../preview/flag';
+import { AUTH_TIMEOUT_MS, timedFetch } from '../net/timedFetch';
 import { friendlyAuthError } from '../auth/signInOptions';
 
 type SessionStatus = 'loading' | 'signed_out' | 'signed_in' | 'unconfigured';
@@ -98,7 +99,14 @@ function PreviewSessionProvider({ children }: { children: ReactNode }) {
       startAnonymous: async () => { if (!account) become({ kind: 'anonymous' }); return true; },
       // The review address gets the review-code box, as in the store build (the sample server decides).
       sendEmailCode: async (email) => ({ review: Boolean((await reviewerSignIn({ email: email.trim().toLowerCase() }))?.review) }),
-      verifyEmailCode: (_email, _code, name) => signIn('email', name),
+      verifyEmailCode: async (_email, code, name) => {
+        if (code.trim() === PREVIEW_DEAD_NETWORK_CODE) {
+          // A call that never answers, through the real timed fetch: the screen must give up with a retry sentence.
+          try { await timedFetch('dead-network:verify', {}, AUTH_TIMEOUT_MS, (_i, init) => new Promise<Response>((_, reject) => init?.signal?.addEventListener('abort', () => reject(new Error('aborted'))))); }
+          catch (cause) { throw new Error(friendlyAuthError(cause)); }
+        }
+        return signIn('email', name);
+      },
       updateName: async (name) => { await saveDisplayName(name, 'preview'); if (account) become({ ...account, name: name.trim().slice(0, 60) }); },
       signInWithApple: () => signIn('apple'),
       signInWithGoogle: () => signIn('google'),

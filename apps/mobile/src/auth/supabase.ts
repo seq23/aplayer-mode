@@ -2,6 +2,7 @@ import { AppState, Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import { secureStoreKey } from './secureKey';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { AUTH_TIMEOUT_MS, timedFetch } from '../net/timedFetch';
 
 const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL?.replace(/\/$/, '');
 const supabasePublishableKey = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
@@ -92,6 +93,8 @@ export function getSupabaseClient(): SupabaseClient {
         // PKCE: Google sign-in returns a code the app exchanges itself (docs/34 §5).
         flowType: 'pkce',
       },
+      // No account call (send code, verify, save name, refresh) can hang forever on a dead network.
+      global: { fetch: (input, init) => timedFetch(input, init, AUTH_TIMEOUT_MS) },
     });
   }
 

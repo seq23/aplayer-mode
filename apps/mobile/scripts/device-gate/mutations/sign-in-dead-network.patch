@@ -1,0 +1,14 @@
+# check: sign-in-dead-network
+# breaks: a timed-out sign-in reads as a generic failure, not the retry sentence
+diff --git a/apps/mobile/src/auth/signInOptions.ts b/apps/mobile/src/auth/signInOptions.ts
+index 573506d..cf6b362 100644
+--- a/apps/mobile/src/auth/signInOptions.ts
++++ b/apps/mobile/src/auth/signInOptions.ts
+@@ -35,7 +35,6 @@ export function friendlyAuthError(error: unknown, provider?: 'apple' | 'google')
+     return provider ? `${PROVIDER_NAME[provider]} sign-in isn't available yet. Use your email instead.` : 'That sign-in isn\'t available yet. Use your email instead.';
+   }
+   const message = error instanceof Error ? error.message : String((error as { message?: string } | null)?.message ?? error ?? '');
+-  if (/took too long|timed? ?out|aborted/i.test(message)) return TIMEOUT_MESSAGE;
+   if (/token.*(expired|invalid)|otp|code/i.test(message)) return 'That code didn\'t match. Try again or resend.';
+   if (/rate|too many/i.test(message)) return 'Too many tries. Wait a minute and try again.';
+   if (/network|fetch/i.test(message)) return 'You seem to be offline. Your answers are saved on this phone.';

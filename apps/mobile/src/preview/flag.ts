@@ -15,3 +15,10 @@ export const PREVIEW_COPY = {
 
 /** The sample server's live-call token: the call view runs the silent sample call for it, never a vendor. */
 export const PREVIEW_CALL_TOKEN = 'preview-sample-call-no-vendor';
+
+/**
+ * The gate build's dead network (her go, 10 Dec 2026): this code makes the preview's Verify wait on a call that
+ * never answers, through the app's real timed fetch, so the Device gate proves the screen gives up with a retry
+ * sentence instead of sitting on "Checking…". Preview builds only; a store build never reads it.
+ */
+export const PREVIEW_DEAD_NETWORK_CODE = '000000';
