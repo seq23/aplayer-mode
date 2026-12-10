@@ -30,7 +30,7 @@
   },
   "devDependencies": {
     "google-auth-library": "11.3.3",
-    "search-loop": "github:seq23/search-loop#v1.22.0"
+    "search-loop": "github:seq23/search-loop#v1.23.0"
   },
   "overrides": {
     "cross-spawn": "^7.1.1",
