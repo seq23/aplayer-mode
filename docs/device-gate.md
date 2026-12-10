@@ -15,10 +15,9 @@ Two Release `.app` builds are made per commit with **zero secrets**:
 - **Group E:** `delete-account`
 
 ## Schedule & Triggers
-- **Nightly on `main`:** `0 8 * * *` (02:00 CST / 03:00 CDT)
+- **On change:** When the app changes (a pull request or a merge to main that touches the workflow's `paths`: the build paths, the gate's own folder and the workflow file), by hand before each store build, or a push to a `device-gate/mutate*` branch; never on a timer (her ruling 10 Dec 2026: no daily rerun of unchanged code).
 - **Manual:** `workflow_dispatch` (`group=all|A..E`, `mutate=none|all|<patch>`)
 - **Mutation proof:** push to `device-gate/mutate**`
-- Never runs on `pull_request` or `push` to `main`.
 
 ## Local Lint (No Xcode / No Simulator)
 ```sh
