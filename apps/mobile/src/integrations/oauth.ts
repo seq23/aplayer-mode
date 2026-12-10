@@ -54,7 +54,7 @@ export async function connectOAuthProvider(input: {
       throw new Error('Connection could not be confirmed');
     }
 
-    const start = authStartUrl(started.authorizationUrl, { provider: input.provider, returnUrl: redirectUri, apiBase: apiBaseUrl(), platform: Platform.OS });
+    const start = authStartUrl(safeOAuthAuthorizationUrl(started.authorizationUrl), { provider: input.provider, returnUrl: redirectUri, apiBase: apiBaseUrl(), platform: Platform.OS });
     const returned = await openAuthSheet(WebBrowser.openAuthSessionAsync, start, redirectUri);
     if (!returned) throw new Error('Connection was cancelled before authorization completed');
 
