@@ -46,64 +46,31 @@ export function sanitizeSignals(raw: unknown): ExtractedSignal[] {
   return out;
 }
 
-function htmlToText(value: string): string {
-  const input = String(value ?? '');
-  const lower = input.toLowerCase();
-  const out: string[] = [];
-  let i = 0;
-  const n = input.length;
-  while (i < n) {
-    if (input.startsWith('<!--', i)) {
-      const end = input.indexOf('-->', i + 4);
-      out.push(' ');
-      if (end < 0) break;
-      i = end + 3;
-      continue;
-    }
-    if (input[i] === '<') {
-      const gt = input.indexOf('>', i + 1);
-      if (gt < 0) break;
-      const raw = input.slice(i + 1, gt).trim();
-      const isClose = raw.startsWith('/');
-      const body = isClose ? raw.slice(1).trim() : raw;
-      let j = 0;
-      while (j < body.length && /[A-Za-z0-9:-]/.test(body[j] ?? '')) j += 1;
-      const tag = body.slice(0, j).toLowerCase();
-      if (!isClose && (tag === 'style' || tag === 'script')) {
-        let pos = gt + 1;
-        let closed = false;
-        while (pos < n) {
-          const closeIdx = lower.indexOf(`</${tag}`, pos);
-          if (closeIdx < 0) break;
-          const after = closeIdx + 2 + tag.length;
-          const ch = lower[after];
-          if (ch === '>' || ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r' || ch === '/') {
-            const closeGt = input.indexOf('>', after);
-            if (closeGt >= 0) {
-              i = closeGt + 1;
-              closed = true;
-              break;
-            }
-          }
-          pos = closeIdx + 2;
-        }
-        out.push(' ');
-        if (!closed) break;
-        continue;
-      }
-      out.push(' ');
-      i = gt + 1;
-      continue;
-    }
-    const nextLt = input.indexOf('<', i);
-    if (nextLt < 0) {
-      out.push(input.slice(i));
-      break;
-    }
-    out.push(input.slice(i, nextLt));
-    i = nextLt;
-  }
-  return out.join('').replace(/\s+/g, ' ').trim();
+// The Workers runtime's streaming HTML parser (lol-html). Only the part this file uses.
+declare class HTMLRewriter {
+  on(selector: string, handlers: { element?(element: { onEndTag(handler: () => void): void }): void }): HTMLRewriter;
+  onDocument(handlers: { text?(chunk: { text: string; lastInTextNode: boolean }): void }): HTMLRewriter;
+  transform(response: Response): Response;
+}
+
+/** The most body text one message hands the model. */
+export const MAX_BODY_CHARS = 16_000;
+
+/**
+ * Visible text of an HTML mail body, read by the platform's HTMLRewriter (a real HTML
+ * tokenizer: `<SCRIPT>`, `</script >`, comments and attributes holding `>` are parsed as
+ * a browser would). Script and style contents never reach the text; an unclosed one hides
+ * everything after it. Every tag is a word break. Rejects (never returns "") when the
+ * parser is unavailable, so the sync fails instead of passing an empty body on.
+ */
+export async function htmlToText(value: string): Promise<string> {
+  const parts: string[] = [];
+  let hidden = 0;
+  const rewriter = new HTMLRewriter()
+    .on('script, style', { element(element) { hidden += 1; element.onEndTag(() => { hidden -= 1; }); } })
+    .onDocument({ text(chunk) { if (hidden === 0) parts.push(chunk.text, chunk.lastInTextNode ? ' ' : ''); } });
+  await rewriter.transform(new Response(String(value ?? ''), { headers: { 'content-type': 'text/html' } })).arrayBuffer();
+  return parts.join('').replace(/\s+/g, ' ').trim();
 }
 
 export async function fetchMicrosoftMessages(token: string, maxMessages: number): Promise<SourceMessage[]> {
@@ -122,15 +89,15 @@ export async function fetchMicrosoftMessages(token: string, maxMessages: number)
       from?: { emailAddress?: { name?: string; address?: string } }; body?: { content?: string; contentType?: string };
     }>;
   };
-  return (data.value ?? []).filter((item) => !item.isDraft).map((item) => ({
+  return Promise.all((data.value ?? []).filter((item) => !item.isDraft).map(async (item) => ({
     provider: 'microsoft' as const,
     externalMessageId: item.id,
     externalThreadId: item.conversationId,
     subject: item.subject,
     from: item.from?.emailAddress?.address ?? item.from?.emailAddress?.name,
     receivedAt: item.receivedDateTime,
-    body: (item.body?.contentType?.toLowerCase() === 'html' ? htmlToText(item.body.content ?? '') : item.body?.content ?? '').slice(0, 16_000),
-  }));
+    body: (item.body?.contentType?.toLowerCase() === 'html' ? await htmlToText(item.body.content ?? '') : item.body?.content ?? '').slice(0, MAX_BODY_CHARS),
+  })));
 }
 
 const extractionSchema = {
