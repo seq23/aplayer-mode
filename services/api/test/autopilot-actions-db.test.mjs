@@ -161,7 +161,7 @@ test('email.send: only rule-defined kinds, bound to real sources, allow-listed r
   await record(A, chaser.execution.id, 'verified', 'gmail-msg-1');
   await rejects(rpc(A, 'apm_autopilot_undo_target', '$1::uuid', [chaser.execution.id]), /autopilot_cannot_undo/);
   const audit = (await admin(`select metadata from public.audit_events where event_type = 'autopilot.execution_claimed' and object_id = $1`, [chaser.execution.id])).rows[0].metadata;
-  assert.equal(JSON.stringify(audit).includes('office@'), false, 'audit metadata carries no recipients');
+  assert.equal(/school\.example\.org/.test(JSON.stringify(audit ?? {})), false, 'audit metadata carries no recipient domain, under any key');
   assert.equal('to' in (audit ?? {}), false, 'audit metadata has no recipient field');
   await revoke(A, rule.id);
 });
