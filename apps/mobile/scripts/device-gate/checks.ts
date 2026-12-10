@@ -16,7 +16,9 @@ import {
   waitLines,
   waitScreen,
   want,
+  words,
   type Check,
+  type El,
   type Ctx,
   type Layout,
   type Match,
@@ -46,13 +48,16 @@ function openGate(c: Ctx) {
   waitScreen(c, HAVE_ACCOUNT_LABEL, 'Existing account link (gate build)', 10_000);
 }
 
-/** Taps a visible button/link rendered in a sticky Screen footer outside ScrollArea (Welcome, Consent). */
-function tapSticky(c: Ctx, m: Match) {
-  const els = c.ui.tree();
-  const root = els[0]?.box ?? { x1: 0, y1: 0, x2: 402, y2: 874 };
-  const e = els.find((el) => Boolean(find([el], m)) && el.box.y1 >= root.y1 && el.box.y2 <= root.y2);
+/** Taps a visible button/link rendered in a sticky Screen footer outside ScrollArea (Welcome, Consent).
+ *  Waits for it: one read can land while the footer is still drawing (device gate 47919981718, group B, 7 Dec). */
+function tapSticky(c: Ctx, m: Match, ms = 15_000) {
+  const inView = (els: El[]) => {
+    const root = els[0]?.box ?? { x1: 0, y1: 0, x2: 402, y2: 874 };
+    return els.find((el) => Boolean(find([el], m)) && el.box.y1 >= root.y1 && el.box.y2 <= root.y2);
+  };
+  const e = c.ui.waitFor(inView, ms, `"${String(m)}" on screen`, false);
   if (!e) {
-    fail(`"${String(m)}" is not visible on screen`);
+    fail(`"${String(m)}" is not visible on screen (the screen says: ${words(c.ui.tree())})`);
     return;
   }
   c.ui.tapPoint(Math.round((e.box.x1 + e.box.x2) / 2), Math.round((e.box.y1 + e.box.y2) / 2), String(m));
@@ -72,19 +77,36 @@ function signInToToday(c: Ctx, email = 'gate@example.com') {
   c.ui.type('6-digit code', '123456');
   c.ui.tap('Verify and continue');
   // Consent gate may appear once on a fresh install.
+  landAfterVerify(c);
+  waitScreen(c, 'Settings', 'Today tab', 45_000);
+}
+
+/**
+ * After "Verify and continue": the 18+ gate (then the health choice) or Today. The app draws Today about 5 s after
+ * the tap (device gate 48147449348 export-data and 48565101233); LAND_MS is for a starved runner (8 Dec: 78 s to
+ * type one email address, two UIKit "Keyboard queue task timeout" faults). A screen with no label at all is named
+ * BLANK in the reason, so a real blank screen is never reported as a missing word.
+ */
+const LAND_MS = 90_000;
+function landAfterVerify(c: Ctx) {
   const landed = c.ui.waitFor(
     (els) => els.find((e) => e.text === AGE_GATE.confirm || e.text === 'Today' || e.text === 'Today, current tab'),
-    30_000,
+    LAND_MS,
     'Post-sign-in screen',
     false,
   );
-  if (!landed) { fail('Neither consent gate nor Today appeared after signing in'); return; }
+  if (!landed) {
+    const said = words(c.ui.tree().slice(1));
+    fail(said
+      ? `Neither consent gate nor Today appeared ${LAND_MS / 1000} s after Verify and continue (the screen says: ${said})`
+      : `The screen stayed BLANK ${LAND_MS / 1000} s after Verify and continue (no label on screen)`);
+    return;
+  }
   if (landed.text === AGE_GATE.confirm) {
     tapSticky(c, AGE_GATE.confirm);
     waitScreen(c, HEALTH_CONSENT.decline, 'Health consent');
     tapSticky(c, HEALTH_CONSENT.decline);
   }
-  waitScreen(c, 'Settings', 'Today tab', 45_000);
 }
 
 /** Scrolls to the bottom of Today and opens Settings reliably in 1–2 swipes. */
@@ -121,18 +143,7 @@ export const CHECKS: Record<string, Check> = {
       waitScreen(c, 'Verify and continue', 'Code entry');
       c.ui.type('6-digit code', '123456');
       c.ui.tap('Verify and continue');
-      const landed = c.ui.waitFor(
-        (els) => els.find((e) => e.text === AGE_GATE.confirm || e.text === 'Today' || e.text === 'Today, current tab'),
-        30_000,
-        'Post-sign-in screen',
-        false,
-      );
-      if (!landed) { fail('Neither consent gate nor Today appeared after signing in'); }
-      if (landed && landed.text === AGE_GATE.confirm) {
-        tapSticky(c, AGE_GATE.confirm);
-        waitScreen(c, HEALTH_CONSENT.decline, 'Health consent');
-        tapSticky(c, HEALTH_CONSENT.decline);
-      }
+      landAfterVerify(c);
       waitScreen(c, 'Settings', 'Signed-in Today tab', 45_000);
       return 'Signed in via 6-digit code flow and landed on Today';
     },
