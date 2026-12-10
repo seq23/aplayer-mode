@@ -23,7 +23,7 @@ const mockModules = {
   'integrations/push': 'export const disableApmPushForSignOut = async () => {};',
   'integrations/authStart': 'export const authStartUrl = () => ""; export const openAuthSheet = async () => ({ type: "cancel" });',
   'intake/storage': 'const m = new Map(); export const readSync = (k) => m.get(k) ?? null; export const writeSync = (k, v) => { m.set(k, v); }; export const removeSync = (k) => { m.delete(k); };',
-  'preview/flag': "export const PREVIEW = true; export const PREVIEW_COPY = {};",
+  'preview/flag': "export const PREVIEW = true; export const PREVIEW_COPY = {}; export const PREVIEW_DEAD_NETWORK_CODE = '000000';",
 };
 const bundle = await build({
   stdin: { contents: "export { SessionProvider, useSession } from './src/state/session';", resolveDir: dir, loader: 'ts' },

@@ -1,3 +1,4 @@
+import { MEDIA_TIMEOUT_MS, timedFetch } from '../../net/timedFetch';
 import { createElement, useEffect, useState } from 'react';
 import { Image, Platform, View } from 'react-native';
 import { COACH_AI_DISCLOSURE_LINE } from '@apm/policy';
@@ -59,7 +60,7 @@ export function CoachClipPlayer({
     // Authenticated Worker clip streams need the Bearer header on web, so fetch as a Blob URL.
     const needsAuthHeader = Platform.OS === 'web' && Boolean(accessToken) && videoUrl.includes('/v1/apm/coach/clips/');
     if (needsAuthHeader && accessToken) {
-      void fetch(videoUrl, { headers: { authorization: `Bearer ${accessToken}`, accept: 'video/mp4' } })
+      void timedFetch(videoUrl, { headers: { authorization: `Bearer ${accessToken}`, accept: 'video/mp4' } }, MEDIA_TIMEOUT_MS)
         .then(async (res) => {
           if (!res.ok) throw new Error('clip_fetch_failed');
           const blob = await res.blob();

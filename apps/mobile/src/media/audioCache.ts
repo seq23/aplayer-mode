@@ -1,3 +1,4 @@
+import { MEDIA_TIMEOUT_MS, NetworkTimeoutError, timedFetch } from '../net/timedFetch';
 // Layer 2 voice-note cache & playback helper (docs/39 §4).
 // Caches downloaded audio keyed by turnId + personaId so replaying a voice note costs $0:
 //   - Native (iOS/Android): expo-file-system cache directory (File.downloadFileAsync)
@@ -62,12 +63,12 @@ export async function getOrFetchVoiceNote(input: {
   if (Platform.OS === 'web') {
     const hit = webBlobCache.get(key);
     if (hit) return { uri: hit, fromCache: true };
-    const response = await fetch(input.url, {
+    const response = await timedFetch(input.url, {
       headers: {
         authorization: `Bearer ${input.accessToken}`,
         accept: 'audio/mpeg',
       },
-    });
+    }, MEDIA_TIMEOUT_MS);
     if (!response.ok) throw new Error('voice_note_fetch_failed');
     const blob = await response.blob();
     const objectUrl = URL.createObjectURL(blob);
@@ -81,13 +82,18 @@ export async function getOrFetchVoiceNote(input: {
   if (target.exists) {
     return { uri: target.uri, fromCache: true };
   }
-  const downloaded = await fs.File.downloadFileAsync(input.url, target, {
-    headers: {
-      authorization: `Bearer ${input.accessToken}`,
-      accept: 'audio/mpeg',
-    },
-    idempotent: true,
-  });
+  // The native download has no abort; the race stops the screen waiting on it past the ceiling.
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const downloaded = await Promise.race([
+    fs.File.downloadFileAsync(input.url, target, {
+      headers: {
+        authorization: `Bearer ${input.accessToken}`,
+        accept: 'audio/mpeg',
+      },
+      idempotent: true,
+    }),
+    new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new NetworkTimeoutError()), MEDIA_TIMEOUT_MS); }),
+  ]).finally(() => clearTimeout(timer));
   return { uri: downloaded.uri, fromCache: false };
 }
 

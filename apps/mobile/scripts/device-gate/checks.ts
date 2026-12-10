@@ -26,7 +26,8 @@ import {
 import { PLAN_PRICES } from '@apm/policy';
 import { CTA_LABEL, HAVE_ACCOUNT_LABEL, HERO, PLAN_SCREEN } from '../../src/content/sell';
 import { AGE_GATE, HEALTH_CONSENT } from '../../src/content/consent';
-import { PREVIEW_COPY } from '../../src/preview/flag';
+import { PREVIEW_COPY, PREVIEW_DEAD_NETWORK_CODE } from '../../src/preview/flag';
+import { AUTH_TIMEOUT_MS, TIMEOUT_MESSAGE } from '../../src/net/timedFetch';
 
 export const LAYOUT: Layout = {
   tabs: ['Today', 'Radar', 'Goals', 'Coach'],
@@ -146,6 +147,28 @@ export const CHECKS: Record<string, Check> = {
       landAfterVerify(c);
       waitScreen(c, 'Settings', 'Signed-in Today tab', 45_000);
       return 'Signed in via 6-digit code flow and landed on Today';
+    },
+  },
+
+  // Her go, 10 Dec 2026: a call that never answers at Verify must end in a retry sentence, never a frozen
+  // "Checking…". The gate build's dead-network code runs the app's real timed fetch against a call that never answers.
+  'sign-in-dead-network': {
+    min: 6,
+    run: (c) => {
+      openGate(c);
+      tapSticky(c, HAVE_ACCOUNT_LABEL);
+      waitScreen(c, 'Welcome back', 'Account sign-in');
+      c.ui.tap('Email me a 6-digit code');
+      waitScreen(c, 'Your email', 'Email entry');
+      c.ui.type('Email address', 'gate@example.com');
+      c.ui.tap('Email me a 6-digit code');
+      waitScreen(c, 'Verify and continue', 'Code entry');
+      c.ui.type('6-digit code', PREVIEW_DEAD_NETWORK_CODE);
+      c.ui.tap('Verify and continue');
+      waitScreen(c, TIMEOUT_MESSAGE, 'Timeout sentence after a call that never answers', AUTH_TIMEOUT_MS + 45_000);
+      want(c, 'Verify and continue', 'The Verify button is back, so the person can retry');
+      absent(c, 'Checking…', 'The screen never stays on Checking… after the timeout');
+      return `A dead network at Verify ended in "${TIMEOUT_MESSAGE}" with Verify back to retry`;
     },
   },
 
