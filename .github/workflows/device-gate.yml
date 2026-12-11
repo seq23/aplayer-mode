@@ -28,6 +28,9 @@ on:
       - 'apps/mobile/app.json'
       - 'apps/mobile/metro.config.js'
       - 'apps/mobile/tsconfig.json'
+      - 'apps/mobile/plugins/**'
+      - 'apps/mobile/public/testimonials.json'
+      - 'services/api/src/coach/**'
       - 'packages/**'
       - 'package.json'
       - 'package-lock.json'
@@ -43,6 +46,9 @@ on:
       - 'apps/mobile/app.json'
       - 'apps/mobile/metro.config.js'
       - 'apps/mobile/tsconfig.json'
+      - 'apps/mobile/plugins/**'
+      - 'apps/mobile/public/testimonials.json'
+      - 'services/api/src/coach/**'
       - 'packages/**'
       - 'package.json'
       - 'package-lock.json'
@@ -61,7 +67,7 @@ jobs:
       app-name: APlayerMode
       app-dir: apps/mobile
       install-dir: '.'
-      build-paths: apps/mobile/app apps/mobile/src apps/mobile/assets apps/mobile/package.json apps/mobile/app.json apps/mobile/metro.config.js apps/mobile/tsconfig.json packages package.json package-lock.json
+      build-paths: apps/mobile/app apps/mobile/src apps/mobile/assets apps/mobile/package.json apps/mobile/app.json apps/mobile/metro.config.js apps/mobile/tsconfig.json apps/mobile/plugins apps/mobile/public/testimonials.json services/api/src/coach packages package.json package-lock.json
       gate-build-env: |
         export EXPO_PUBLIC_APM_PREVIEW=1
         export EXPO_PUBLIC_TERMS_URL=https://app.aplayermode.com/terms
