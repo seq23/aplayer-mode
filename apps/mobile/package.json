@@ -57,7 +57,7 @@
     "react-native-webview": "14.0.1"
   },
   "devDependencies": {
-    "@seq23/device-gate": "github:seq23/device-gate#v1.1.0",
+    "@seq23/device-gate": "github:seq23/device-gate#v1.3.0",
     "@types/react": "~19.3.0",
     "esbuild": "^0.28.1",
     "tsx": "^4.23.15",
