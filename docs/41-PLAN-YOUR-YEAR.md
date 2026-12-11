@@ -145,4 +145,4 @@ the brief's two buyer types):
 - Storage: `services/api/migrations/0118_year_plans.sql`; API `GET`/`POST /v1/year-plan` in `services/api/src/index.ts`.
 - App: `apps/mobile/app/plan-year.tsx`, steps and save in `apps/mobile/src/yearPlan/flow.ts`
   (tests: `apps/mobile/test/plan-year.test.mjs`); preview stand-in in `apps/mobile/src/preview/server.ts`;
-  journeys `plan-your-year` and `coach-disclosure` in `tap-through.json`.
+  the `plan-your-year` journey (session to saved page, then the Recovery chat line) in `tap-through-plan-year.json`, run by `.github/workflows/app-preview.yml`.

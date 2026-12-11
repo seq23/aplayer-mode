@@ -113,7 +113,8 @@ export default function PlanYearScreen() {
   const setDraft = (next: (d: YearPlanDraft) => YearPlanDraft) => { requestId.current = undefined; setPatience(undefined); setProblems([]); setDraftState(next); };
 
   const load = useCallback(async () => {
-    if (!accessToken) { setLoaded('failed'); return; }
+    // Signed out there is nothing saved to read (saving asks for a sign-in); that is not a failed read.
+    if (!accessToken) { setStored(null); setLoaded('ready'); return; }
     setLoaded('loading');
     try { setStored(await fetchYearPlan(accessToken)); setLoaded('ready'); }
     catch { setLoaded('failed'); }

@@ -132,6 +132,8 @@ test('APM tab: the chat opens on the server\'s line; the mindset line has Call 9
   assert.match(apm, /disclosure\.mindset \? \(/);
   assert.match(apm, /openExternal\(\{ kind: 'call', number: CRISIS_LINE_NUMBER \}\)/);
   assert.match(apm, /openExternal\(\{ kind: 'text', number: CRISIS_LINE_NUMBER \}\)/);
+  assert.match(apm, /webHref=\{externalUrl\(\{ kind: 'call', number: CRISIS_LINE_NUMBER \}\)\}/, 'on the web build Call 988 is a real tel: link');
+  assert.match(apm, /webHref=\{externalUrl\(\{ kind: 'text', number: CRISIS_LINE_NUMBER \}\)\}/, 'on the web build Text 988 is a real sms: link');
   const personas = await readFile(join(repoDir, 'packages/policy/src/personas.ts'), 'utf8');
   assert.match(personas, /export const CRISIS_LINE_NUMBER = '988';/);
   // Safety text, pinned word for word (her ruling 11 Dec 2026).
@@ -144,6 +146,9 @@ test('entry points: Plan your year opens from the APM and Goals tabs, and the ca
   const screen = await readFile(join(appDir, 'app/plan-year.tsx'), 'utf8');
   for (const [name, src] of [['APM', apm], ['Goals', goals]]) assert.match(src, /router\.push\('\/plan-year'\)/, `${name} tab opens Plan your year`);
   assert.match(screen, /params: \{ call: 'plan_year' \}/);
+  // A failed read is "could not be opened" (unknown), never an empty "no plan"; signed out there is nothing to read, so no error.
+  assert.match(screen, /catch \{ setLoaded\('failed'\); \}/);
+  assert.match(screen, /if \(!accessToken\) \{ setStored\(null\); setLoaded\('ready'\); return; \}/);
   assert.match(apm, /params\.call === 'plan_year'\) \{ setLivePurpose\('plan_year'\)/);
   assert.match(apm, /purpose=\{livePurpose\}/);
   const session = await readFile(join(appDir, 'src/media/avatarSession.ts'), 'utf8');
@@ -157,4 +162,16 @@ test('the session runs any month: no year number and no "New Year" in its copy',
     const copy = src.split('\n').filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line)).join('\n');
     assert.doesNotMatch(copy, /\b20[2-9]\d\b|new year/i, `${rel} names a year or New Year`);
   }
+});
+
+test('the preview workflow walks Plan your year to the saved page and the mindset line (tap-through-plan-year.json)', async () => {
+  const flow = JSON.parse(await readFile(join(repoDir, 'tap-through-plan-year.json'), 'utf8'));
+  const workflow = await readFile(join(repoDir, '.github/workflows/app-preview.yml'), 'utf8');
+  assert.match(workflow, /flow_file: tap-through-plan-year\.json/, 'the preview workflow runs this flow');
+  const steps = flow.journeys.flatMap((j) => j.steps);
+  assert.ok(steps.length <= 40, `${steps.length} steps; one review takes 40`);
+  const ids = steps.map((s) => s.id).filter(Boolean);
+  for (const id of ['plan-year-intro', 'plan-year-saved', 'mindset-disclosure']) assert.ok(ids.includes(id), `the flow reaches ${id}`);
+  const saved = steps.findIndex((s) => s.id === 'plan-year-saved');
+  assert.ok(steps.slice(0, saved).some((s) => s.tap?.name === 'Save my plan'), 'the saved page is reached by tapping Save, not opened directly');
 });

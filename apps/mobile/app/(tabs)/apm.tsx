@@ -40,7 +40,7 @@ import {
   type ModeChangeRequest,
 } from '../../src/api/apmApi';
 import { plainError } from '../../src/api/errors';
-import { openExternal } from '../../src/links/external';
+import { externalUrl, openExternal } from '../../src/links/external';
 import { ReportThis } from '../../src/components/ReportThis';
 import { CoachRosterGrid } from '../../src/components/coach/CoachRosterGrid';
 import { CoachClipPlayer } from '../../src/components/coach/CoachClipPlayer';
@@ -75,8 +75,8 @@ function CoachDisclosureLine({ disclosure }: { disclosure: CoachSessionDisclosur
       <Muted>{disclosure.text}</Muted>
       {disclosure.mindset ? (
         <Row wrap gap="xs">
-          <Button label={`Call ${CRISIS_LINE_NUMBER}`} icon="phone" variant="secondary" onPress={() => void openExternal({ kind: 'call', number: CRISIS_LINE_NUMBER })} />
-          <Button label={`Text ${CRISIS_LINE_NUMBER}`} icon="message-square" variant="secondary" onPress={() => void openExternal({ kind: 'text', number: CRISIS_LINE_NUMBER })} />
+          <Button label={`Call ${CRISIS_LINE_NUMBER}`} webHref={externalUrl({ kind: 'call', number: CRISIS_LINE_NUMBER })} icon="phone" variant="secondary" onPress={() => void openExternal({ kind: 'call', number: CRISIS_LINE_NUMBER })} />
+          <Button label={`Text ${CRISIS_LINE_NUMBER}`} webHref={externalUrl({ kind: 'text', number: CRISIS_LINE_NUMBER })} icon="message-square" variant="secondary" onPress={() => void openExternal({ kind: 'text', number: CRISIS_LINE_NUMBER })} />
         </Row>
       ) : null}
       <Divider />
@@ -367,13 +367,6 @@ export default function ApmScreen() {
         ) : null}
       </Card>
 
-      <Card>
-        <Label tone="accent">Executive coach</Label>
-        <CardTitle>Plan your year</CardTitle>
-        <Body muted>An honest look back, up to three goals for the next 12 months, and one page you can keep. Any month you like; about 25 minutes.</Body>
-        <Button label="Plan your year" icon="map" variant="secondary" onPress={() => router.push('/plan-year')} />
-      </Card>
-
       {turns.length ? (
         <Card>
           {disclosure ? <CoachDisclosureLine disclosure={disclosure} /> : null}
@@ -438,6 +431,14 @@ export default function ApmScreen() {
       ) : null}
 
       {error ? <ErrorState message={error} /> : null}
+
+      {/* Plan your year sits below the chat, so a conversation always follows the mode card directly. */}
+      <Card>
+        <Label tone="accent">Executive coach</Label>
+        <CardTitle>Plan your year</CardTitle>
+        <Body muted>An honest look back, up to three goals for the next 12 months, and one page you can keep. Any month you like; about 25 minutes.</Body>
+        <Button label="Plan your year" icon="map" variant="secondary" onPress={() => router.push('/plan-year')} />
+      </Card>
 
       {/* Tier 1 / Tier 2 opt-in link only: zero talking photos, zero previews, zero voice controls. */}
       {tier === 'none' ? (

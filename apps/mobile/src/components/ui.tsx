@@ -238,8 +238,10 @@ export type ButtonVariant = 'primary' | 'accent' | 'secondary' | 'ghost' | 'dest
  * (synchronously, so a second tap in the same frame is dropped) and shows a spinner until
  * it settles (docs/36 H5).
  */
-export function Button({ label, onPress, variant = 'primary', disabled = false, disabledReason, busy = false, icon, large = false, accessibilityLabel, accessibilityHint }: {
+export function Button({ label, onPress, variant = 'primary', disabled = false, disabledReason, busy = false, icon, large = false, accessibilityLabel, accessibilityHint, webHref }: {
   label: string;
+  /** On the web build only: a real link (tel:, sms:) the browser follows; the phone app still runs onPress. */
+  webHref?: string;
   onPress: () => void | Promise<unknown>;
   variant?: ButtonVariant;
   disabled?: boolean;
@@ -259,7 +261,9 @@ export function Button({ label, onPress, variant = 'primary', disabled = false, 
   const v = variant === 'danger' ? 'destructive' : variant;
   const textTone: Tone = v === 'primary' ? 'onPrimary' : v === 'accent' ? 'onAccent' : v === 'destructive' ? 'onDanger' : v === 'ghost' ? 'accent' : 'ink';
   const working = busy || pending;
+  const asWebLink = Platform.OS === 'web' && Boolean(webHref);
   const press = () => {
+    if (asWebLink) return; // the browser follows the link itself; opening it here too would open it twice
     if (inFlight.current || working || disabled) return;
     const result = onPress();
     if (result && typeof (result as Promise<unknown>).then === 'function') {
@@ -271,7 +275,8 @@ export function Button({ label, onPress, variant = 'primary', disabled = false, 
   const showReason = disabled && Boolean(disabledReason);
   const button = (
     <Pressable
-      accessibilityRole="button"
+      accessibilityRole={asWebLink ? 'link' : 'button'}
+      {...(asWebLink ? ({ href: webHref } as object) : {})}
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityHint={showReason ? disabledReason : accessibilityHint}
       aria-disabled={disabled} aria-busy={working}
