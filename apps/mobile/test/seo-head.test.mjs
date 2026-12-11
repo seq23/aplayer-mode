@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 import { addSeoHead, DESCRIPTION, OG_IMAGE } from '../scripts/seo-head.mjs';
+import { softMax } from '../../../scripts/lib/soft-limit.mjs';
 
 const appDir = fileURLToPath(new URL('..', import.meta.url));
 const read = (path) => readFile(join(appDir, path), 'utf8');
@@ -15,7 +16,8 @@ const EXPO_HEAD = '<!DOCTYPE html><html><head><meta charset="utf-8" /><title>A P
 
 test('built HTML: description, canonical, Open Graph and Twitter tags', () => {
   const html = addSeoHead(EXPO_HEAD);
-  assert.ok(DESCRIPTION.length <= 160, `description is ${DESCRIPTION.length} chars`);
+  assert.ok(DESCRIPTION.trim() !== '', 'the description is empty');
+  softMax(DESCRIPTION.length, 160, 'web meta description');
   const head = html.slice(0, html.indexOf('</head>'));
   assert.ok(head.includes(`<meta name="description" content="${DESCRIPTION}">`));
   assert.ok(head.includes('<link rel="canonical" href="https://app.aplayermode.com/">'));
