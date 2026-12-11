@@ -35,6 +35,43 @@ export const COACH_AI_DISCLOSURE_LINE =
   'AI coaching persona — not a human coach, therapist, or licensed advisor.';
 
 /**
+ * Her ruling 11 Dec 2026: "behavioral mindset coach stays and she needs to clearly state she isnt a
+ * therapist but ppl want it". The Mindset Coach role is the coaching that resets you after an off
+ * day: Recovery mode. Its line opens every new chat and every call in that mode; every other chat
+ * start carries COACH_AI_DISCLOSURE_LINE (same kind of disclosure). The clinical name for this
+ * style of coaching never appears (apps/mobile/test/app-review.test.mjs).
+ */
+export const MINDSET_COACH_MODES: ReadonlyArray<string> = ['recovery'];
+export const MINDSET_COACH_DISCLOSURE =
+  'I am your behavioral mindset coach, and I am an AI coach, not a therapist or clinician. This is not therapy: I do not diagnose or treat anything. If you are in crisis, call or text 988 (US).';
+
+export interface CoachSessionDisclosure {
+  text: string;
+  /** True in the mindset role: the app shows the 988 crisis buttons beside the line. */
+  mindset: boolean;
+}
+
+/** The line that opens a new coaching chat in this mode. */
+export function coachSessionDisclosure(mode: string): CoachSessionDisclosure {
+  return MINDSET_COACH_MODES.includes(mode)
+    ? { text: MINDSET_COACH_DISCLOSURE, mindset: true }
+    : { text: COACH_AI_DISCLOSURE_LINE, mindset: false };
+}
+
+export type LiveCallPurpose = 'coaching' | 'plan_year';
+
+/** What the coach says first on a live call: always that she is an AI coach and not a therapist. */
+export function liveCallGreeting(displayName: string, input: { mode: string; purpose?: LiveCallPurpose }): string {
+  if (input.purpose === 'plan_year') {
+    return `Hi, it's ${displayName}, your AI coach. I'm not a therapist and I'm not a person. Let's plan your next 12 months: an honest look back first, then up to three goals. What are you proudest of from the last 12 months?`;
+  }
+  if (MINDSET_COACH_MODES.includes(input.mode)) {
+    return `Hi, it's ${displayName}, your AI mindset coach. I'm not a therapist or clinician, and this isn't therapy. If you're ever in crisis, call or text 988. What happened, and what is one small step for today?`;
+  }
+  return `Hi, it's ${displayName}, your AI coach. I'm not a therapist and I'm not a person. What do you want to work on?`;
+}
+
+/**
  * The one-tap notice before a member's first live call (her ruling 4 Dec 2026: "yes with a one
  * tap notice"). The server refuses a live call until the member has accepted THIS version;
  * bumping the version asks everyone again. Keep every line true: the live-call context sends

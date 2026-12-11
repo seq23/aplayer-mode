@@ -1,5 +1,5 @@
 import type { LifeGraphSnapshot, OperatingModeKey } from '@apm/domain';
-import { COACH_AI_DISCLOSURE_LINE, COACH_LIVE_NOTICE_VERSION, COACH_MEDIA_LIMITS, type CoachAccessTier, type CoachPersonaId } from '@apm/policy';
+import { COACH_AI_DISCLOSURE_LINE, COACH_LIVE_NOTICE_VERSION, COACH_MEDIA_LIMITS, liveCallGreeting, type CoachAccessTier, type CoachPersonaId, type LiveCallPurpose } from '@apm/policy';
 import type { ApiEnv } from '../env';
 import { coachProviderCapMicroUsd } from '../env';
 import { serviceRpc } from '../db';
@@ -47,15 +47,23 @@ export function liveCallMemberContext(graph?: LifeGraphSnapshot): { goal?: strin
   return { ...(goal ? { goal } : {}), ...(focus ? { focus } : {}) };
 }
 
+/** How a Plan your year call runs (the same steps as the in-app session, year-plan.ts). */
+export const PLAN_YEAR_CALL_GUIDE = 'This call is Plan your year, run as an executive coach. One question at a time: an honest look back over the last 12 months (proudest of, what did not happen, what drained them, what got in the way), then at most three goals for the next 12 months, one milestone a quarter, one tiny daily habit per goal (10 minutes or less), a weekly rhythm that fits the hours they really have, and an if-then plan for their likeliest obstacles. Never promise results. Close by asking them to save the plan in the app, where Plan your year turns it into goals and daily steps.';
+
 export function buildLiveCallContext(input: {
   promptOverlay: string;
   mode: OperatingModeKey;
   graph?: LifeGraphSnapshot;
+  greeting?: string;
+  purpose?: LiveCallPurpose;
 }): string {
   const modeInfo = MODE_LIBRARY[input.mode] ?? MODE_LIBRARY.standard;
   const lines = [
     'You are speaking live inside A Player Mode. Keep turns concise, calm, and behavioral.',
     COACH_AI_DISCLOSURE_LINE,
+    // The voice agent's own first line is set at the vendor; this makes the opener the same on both.
+    ...(input.greeting ? [`Open the call with these words, then wait for the answer: "${input.greeting}"`] : []),
+    ...(input.purpose === 'plan_year' ? [PLAN_YEAR_CALL_GUIDE] : []),
     input.promptOverlay,
     `Active operating mode: ${modeInfo.name}. Rules: ${modeInfo.rules.join(' ')}`,
     'Core BHPC laws: Never Miss Twice, Continuity > Intensity, No Catch-Up (never tell the user to catch up or double up), No Mid-Day Negotiation, Zeros Are Allowed, Minimum Viable Day.',
@@ -283,6 +291,8 @@ export async function startLiveCall(input: {
   preferredPersonaId?: string | null;
   operatingMode: OperatingModeKey;
   graph?: LifeGraphSnapshot;
+  /** plan_year: the Plan your year opener (her ask 11 Dec 2026), inside the member's own minutes. */
+  purpose?: LiveCallPurpose;
   callbackUrl: string;
   now?: Date;
   fetcher?: typeof fetch;
@@ -376,8 +386,9 @@ export async function startLiveCall(input: {
     return { ok: false, status: 409, error: 'call_in_progress', message: 'Your last call is still closing. Try again in a few seconds.' };
   }
 
-  const sessionContext = buildLiveCallContext({ promptOverlay: resolved.profile.promptOverlay, mode: input.operatingMode, graph: input.graph });
-  const started = await provider.startSession({ env, callId, personaId: persona, maxSeconds: Number(opened.reservedSeconds), sessionContext, callbackUrl: input.callbackUrl, fetcher });
+  const greeting = liveCallGreeting(resolved.persona.displayName, { mode: input.operatingMode, purpose: input.purpose });
+  const sessionContext = buildLiveCallContext({ promptOverlay: resolved.profile.promptOverlay, mode: input.operatingMode, graph: input.graph, greeting, ...(input.purpose ? { purpose: input.purpose } : {}) });
+  const started = await provider.startSession({ env, callId, personaId: persona, maxSeconds: Number(opened.reservedSeconds), sessionContext, greeting, callbackUrl: input.callbackUrl, fetcher });
   if (!started.ok) {
     // Release every reserved second: the person is never charged for a failed start.
     // A start that failed or could not be read may still have created a session at the vendor:

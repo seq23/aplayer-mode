@@ -48,6 +48,8 @@ export interface StartSessionInput {
   maxSeconds: number;
   /** The whole per-call context, safety stop included, sent as a session variable. */
   sessionContext: string;
+  /** What the coach says first (policy liveCallGreeting): AI coach, never a therapist. */
+  greeting: string;
   /** Where the vendor posts its signed callbacks (Tavus). */
   callbackUrl: string;
   fetcher: typeof fetch;
@@ -153,7 +155,7 @@ export const tavusProvider: LiveCallProvider = {
   configured(env, personaId) {
     return Boolean(env.TAVUS_API_KEY && (env.TAVUS_WEBHOOK_SECRET?.length ?? 0) >= 32 && parseTavusPalMap(env)[personaId]);
   },
-  async startSession({ env, callId, personaId, maxSeconds, sessionContext, callbackUrl, fetcher }) {
+  async startSession({ env, callId, personaId, maxSeconds, sessionContext, greeting, callbackUrl, fetcher }) {
     const binding = parseTavusPalMap(env)[personaId];
     if (!env.TAVUS_API_KEY || !binding || (env.TAVUS_WEBHOOK_SECRET?.length ?? 0) < 32) return { ok: false, error: 'provider_not_configured' };
     let response: Response;
@@ -167,7 +169,7 @@ export const tavusProvider: LiveCallProvider = {
           conversation_name: `apm-${callId}`,
           conversational_context: sessionContext,
           // The coach speaks first, as the voice agent does, so joining feels like a call picked up.
-          custom_greeting: `Hi, it's ${COACH_PERSONAS.find((p) => p.id === personaId)?.displayName ?? 'your coach'}, your AI coach. What do you want to work on?`,
+          custom_greeting: greeting,
           callback_url: callbackUrl,
           callback_secret: env.TAVUS_WEBHOOK_SECRET,
           require_auth: true,
@@ -246,7 +248,7 @@ export const elevenLabsVoiceProvider: LiveCallProvider = {
     // No webhook secret, no voice call: zero-retention calls settle only from the signed webhook.
     return Boolean(env.ELEVENLABS_API_KEY && (env.ELEVENLABS_WEBHOOK_SECRET?.length ?? 0) >= 20 && parseElevenLabsAgentMap(env)[personaId]?.agentId);
   },
-  async startSession({ env, personaId, sessionContext, fetcher }) {
+  async startSession({ env, personaId, sessionContext, greeting, fetcher }) {
     const agentId = parseElevenLabsAgentMap(env)[personaId]?.agentId;
     if (!env.ELEVENLABS_API_KEY || !agentId || (env.ELEVENLABS_WEBHOOK_SECRET?.length ?? 0) < 20) return { ok: false, error: 'provider_not_configured' };
     try {
@@ -265,7 +267,7 @@ export const elevenLabsVoiceProvider: LiveCallProvider = {
       return {
         ok: true,
         providerSessionId: conversationId,
-        join: { kind: 'elevenlabs_webrtc', conversationToken: payload.token, dynamicVariables: { session_context: sessionContext } },
+        join: { kind: 'elevenlabs_webrtc', conversationToken: payload.token, dynamicVariables: { session_context: sessionContext, opening_line: greeting } },
       };
     } catch {
       return { ok: false, error: 'provider_unavailable' };

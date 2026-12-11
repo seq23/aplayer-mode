@@ -204,7 +204,9 @@ test('video start: one Tavus session per tap, created only for an entitled perso
     const sent = m.calls.tavusCreate[0].body;
     assert.equal(sent.persona_id, 'pal_cindy_mercer');
     assert.equal(sent.replica_id, 'face_cindy_mercer');
-    assert.equal(sent.custom_greeting, "Hi, it's Cindy Mercer, your AI coach. What do you want to work on?", 'the coach greets first, by name, and says it is an AI');
+    assert.match(sent.custom_greeting, /Cindy Mercer/, 'the coach greets first, by name');
+    assert.match(sent.custom_greeting, /AI coach/, 'and says it is an AI');
+    assert.match(sent.custom_greeting, /not a therapist/, 'and that it is not a therapist (her ruling 11 Dec 2026)');
     assert.match(sent.conversational_context, /988/, 'safety stop rides in every call');
     assert.equal(sent.callback_url, 'https://api.aplayermode.com/v1/webhooks/tavus');
     assert.equal(sent.callback_secret, TAVUS_SECRET);
@@ -658,4 +660,39 @@ test('the ElevenLabs draw rate matches the model Cindy\'s Tavus persona is set t
   assert.ok(script.includes(`tts_model_name: '${provider.TAVUS_ELEVENLABS_TTS_MODEL}'`), 'a dearer model in the PAL script needs a new draw rate');
   // 18 characters a second x 0.5 credit a character x the cap's own credit price ($4.00 / 23,736 credits).
   assert.ok(provider.TAVUS_ELEVENLABS_DRAW_MICROUSD_PER_SECOND >= Math.ceil(18 * 0.5 * 4_000_000 / 23_736));
+});
+
+// Her ask 11 Dec 2026: Cindy opens Plan your year in her video face, inside the member's own
+// minutes (no new spend), and every call says she is an AI coach and not a therapist; the
+// mindset role (Recovery) adds the 988 line.
+test('Plan your year opener and the not-a-therapist greeting ride on both vendors; a forged purpose is refused', async () => {
+  const m = backend();
+  try {
+    const video = await start({ mode: 'video', personaId: 'cindy_mercer', clientRequestId: 'tap-year-video-01', purpose: 'plan_year' });
+    assert.equal(video.status, 200);
+    const sent = m.calls.tavusCreate[0].body;
+    assert.match(sent.custom_greeting, /next 12 months/, 'the opener is the year session');
+    assert.match(sent.custom_greeting, /last 12 months/, 'evergreen: it looks back 12 months, never a calendar year');
+    assert.doesNotMatch(sent.custom_greeting, /new year|\b20\d\d\b/i);
+    assert.match(sent.custom_greeting, /not a therapist/);
+    assert.match(sent.conversational_context, /Plan your year/);
+    assert.match(sent.conversational_context, /988/, 'the safety stop still rides in the call');
+    assert.equal(sent.properties.max_call_duration, 900, 'the same caps as any call: no new spend');
+    const voice = await start({ mode: 'voice', personaId: 'cindy_mercer', clientRequestId: 'tap-year-voice-01', purpose: 'plan_year' });
+    assert.equal(voice.status, 200);
+    const vars = (await voice.json()).join.dynamicVariables;
+    assert.match(vars.opening_line, /next 12 months/);
+    assert.match(vars.session_context, /Open the call with these words/);
+    const forged = await start({ mode: 'video', clientRequestId: 'tap-year-forged1', purpose: 'free_minutes' });
+    assert.equal(forged.status, 400);
+    assert.equal(m.calls.tavusCreate.length, 1, 'a forged purpose opens no vendor session');
+  } finally { m.restore(); }
+});
+
+test('the mindset role greeting carries the not-a-therapist line and 988', () => {
+  const recovery = policy.liveCallGreeting('Cindy Mercer', { mode: 'recovery' });
+  assert.match(recovery, /not a therapist or clinician/);
+  assert.match(recovery, /988/);
+  assert.doesNotMatch(policy.liveCallGreeting('Cindy Mercer', { mode: 'standard' }), /988/, 'the crisis line is not read out on an ordinary call');
+  assert.match(policy.liveCallGreeting('Cindy Mercer', { mode: 'standard' }), /not a therapist/);
 });

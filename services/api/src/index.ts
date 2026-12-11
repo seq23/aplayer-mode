@@ -1795,6 +1795,8 @@ app.post('/v1/apm/coach/live/start', async (c) => {
     personaId: z.enum(COACH_PERSONA_IDS as [CoachPersonaId, ...CoachPersonaId[]]).optional(),
     mode: z.enum(['voice', 'video']).default('voice'),
     clientRequestId: z.string().regex(/^[A-Za-z0-9_-]{8,80}$/),
+    /** plan_year: Cindy opens the call as the Plan your year session (same minutes, same caps). */
+    purpose: z.enum(['coaching', 'plan_year']).optional(),
   }).strict().safeParse((await c.req.json().catch(() => ({}))) ?? {});
   if (!parsed.success) return c.json({ error: 'invalid_request' }, 400);
 
@@ -1811,6 +1813,7 @@ app.post('/v1/apm/coach/live/start', async (c) => {
       preferredPersonaId: coachAccess.activePersonaId,
       operatingMode: state.mode.mode,
       graph: state.graph,
+      ...(parsed.data.purpose ? { purpose: parsed.data.purpose } : {}),
       callbackUrl: `${new URL(c.req.url).origin}/v1/webhooks/tavus`,
     });
     if (!started.ok) {
