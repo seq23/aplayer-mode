@@ -1,6 +1,6 @@
 # THE DEVICE GATE (docs/device-gate.md, apps/mobile/scripts/device-gate/checks.ts):
 # A Player Mode's real iPhone app (Release for iOS Simulator) walked on free GitHub macOS runners
-# via seq23/device-gate v1.1.0. Two Release builds, zero secrets:
+# via seq23/device-gate v1.3.0. Two Release builds, zero secrets:
 #   - store build (clean env, no EXPO_PUBLIC_APM_PREVIEW): first-open verifies zero "Preview only" copy.
 #   - gate build (EXPO_PUBLIC_APM_PREVIEW=1): any email + any 6 digits signs in against the in-app preview server.
 name: Device gate (Simulator)
@@ -62,7 +62,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   gate:
-    uses: seq23/device-gate/.github/workflows/gate.yml@d659526f639c82400a25b4261d8f78e2b4891648   # v1.1.1
+    uses: seq23/device-gate/.github/workflows/gate.yml@c82d0087985dc04b1b052bf229aee27cad087dfc   # v1.3.0
     with:
       app-name: APlayerMode
       app-dir: apps/mobile

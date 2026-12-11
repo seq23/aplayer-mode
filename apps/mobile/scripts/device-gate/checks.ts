@@ -65,11 +65,23 @@ function tapSticky(c: Ctx, m: Match, ms = 15_000) {
   c.ui.steps++;
 }
 
+/**
+ * Taps "I already have an account" and waits for the Account sign-in screen. iOS can hold a tap before the app gets
+ * it: device gate 48726589431 (11 Dec, group E, delete-account try 1) tapped at 07:10:47.4, UIKit logged "System
+ * gesture gate timed out" with RCTSurfaceTouchHandler "blocking its subgraph for 20.43 seconds", and the screen
+ * pushed 26.2 s after the tap (screen.mp4), after the last read of a 30 s wait had begun. The failure's own read
+ * then showed "Welcome back". ACCOUNT_MS = iOS's ~20 s gate hold + the 30 s draw budget, plus margin.
+ */
+const ACCOUNT_MS = 60_000;
+function openAccountSignIn(c: Ctx) {
+  tapSticky(c, HAVE_ACCOUNT_LABEL);
+  waitScreen(c, 'Welcome back', 'Account sign-in', ACCOUNT_MS);
+}
+
 /** Signs into the preview-mode gate build with any email + any 6 digits and lands on Today. */
 function signInToToday(c: Ctx, email = 'gate@example.com') {
   openGate(c);
-  tapSticky(c, HAVE_ACCOUNT_LABEL);
-  waitScreen(c, 'Welcome back', 'Account sign-in');
+  openAccountSignIn(c);
   c.ui.tap('Email me a 6-digit code');
   waitScreen(c, 'Your email', 'Email step');
   c.ui.type('Email address', email);
@@ -134,8 +146,7 @@ export const CHECKS: Record<string, Check> = {
     min: 6,
     run: (c) => {
       openGate(c);
-      tapSticky(c, HAVE_ACCOUNT_LABEL);
-      waitScreen(c, 'Welcome back', 'Account sign-in');
+      openAccountSignIn(c);
       want(c, 'Continue with Apple', 'Apple sign-in button');
       c.ui.tap('Email me a 6-digit code');
       waitScreen(c, 'Your email', 'Email entry');
@@ -156,8 +167,7 @@ export const CHECKS: Record<string, Check> = {
     min: 6,
     run: (c) => {
       openGate(c);
-      tapSticky(c, HAVE_ACCOUNT_LABEL);
-      waitScreen(c, 'Welcome back', 'Account sign-in');
+      openAccountSignIn(c);
       c.ui.tap('Email me a 6-digit code');
       waitScreen(c, 'Your email', 'Email entry');
       c.ui.type('Email address', 'gate@example.com');
