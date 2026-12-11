@@ -78,12 +78,26 @@ function harness({ installed = true, rpcErrors = {}, tracks = [], os = {} } = {}
       if (store.rpcErrorOnce?.[rpc]) { const message = store.rpcErrorOnce[rpc]; delete store.rpcErrorOnce[rpc]; return json({ message }, 400); }
       if (rpc === 'apm_service_save_goal_plan' || rpc === 'apm_service_create_goal') {
         const plan = body.p_plan;
-        const goalId = rpc === 'apm_service_save_goal_plan' ? body.p_goal_id : '00000000-0000-4000-8000-0000000000a2';
+        const goalId = rpc === 'apm_service_save_goal_plan' ? body.p_goal_id : `00000000-0000-4000-8000-0000000000a${store.goals.length + 1}`;
         if (rpc === 'apm_service_create_goal') store.goals.push({ ...store.goals[0], id: goalId, title: body.p_goal.title, priority: 2 });
         const row = { id: rpc === 'apm_service_save_goal_plan' ? PLAN_ID : '00000000-0000-4000-8000-0000000000b2', user_id: USER, goal_id: goalId, plan_key: plan.id, template_key: plan.provenance.templateKey, persona: plan.persona.key, foreground_pillar: plan.foreground.pillar, start_date: plan.startDate, end_date: plan.endDate, timezone: plan.timezone ?? null, plan, status: 'active', decision: null, decision_reason: null, decided_at: null, gate_reviews: {}, created_at: new Date().toISOString() };
         store.goal_plans = store.goal_plans.filter((existing) => existing.goal_id !== goalId).concat(row);
         return json(rpc === 'apm_service_create_goal' ? { goal: { id: goalId }, plan: row } : row);
       }
+      if (rpc === 'apm_service_year_plan_begin') {
+        const hit = (store.yearPlans ??= []).find((row) => row.requestId === body.p_request_id);
+        if (hit) return json(hit);
+        const row = { id: `yp${store.yearPlans.length + 1}`, requestId: body.p_request_id, startDate: body.p_start_date, plan: body.p_plan, goalIds: [], createdAt: new Date().toISOString() };
+        store.yearPlans.push(row);
+        return json(row);
+      }
+      if (rpc === 'apm_service_year_plan_set_goal') {
+        const row = store.yearPlans.find((r) => r.id === body.p_plan_id);
+        assert.equal(row.goalIds.length, body.p_index, 'goals are recorded in order');
+        row.goalIds.push(body.p_goal_id);
+        return json({ id: row.id, goalIds: row.goalIds });
+      }
+      if (rpc === 'apm_service_year_plan_latest') return json(store.yearPlans?.at(-1) ?? null);
       if (rpc === 'apm_service_day_check_in_v2') {
         calls.serviceAuth = new Headers(init.headers).get('apikey');
         const row = { id: 'd1', day: body.p_day, mode: 'standard', verdict: null, completed_action_ids: [], note: null, closed_at: null, mood: body.p_mood, day_state: body.p_state, agenda: body.p_agenda, agenda_status: 'locked', checked_in_at: new Date().toISOString(), replans: [] };
@@ -604,4 +618,96 @@ test('0094: without the health-data consent the mood is neither required nor use
     assert.equal(missing.status, 400, 'with consent the score is still required');
     assert.equal(consented.calls.rpc.filter((c) => c.fn === 'apm_service_day_check_in_v2').length, 0);
   } finally { consented.restore(); }
+});
+
+// Plan your year (her ask 11 Dec 2026). The rules (3 goals, tiny habit, hours, 5 if-thens) are
+// re-checked on the server; a retried save never doubles a goal; an outage never says saved.
+const yearGoal = (title, over = {}) => ({
+  title, area: 'work', why: 'So the business runs without me',
+  milestones: ['4 clients', '6 clients', '8 clients', '10 clients'],
+  habit: { title: 'Send 1 follow-up email to a lead', minutes: 5 }, blockDays: [1, 3], blockMinutes: 60, ...over,
+});
+const yearBody = (over = {}) => ({
+  requestId: '33333333-3333-4333-8333-333333333333',
+  lookBack: { proud: 'Two anchor clients', missed: 'The book proposal', drain: 'Unpaid discovery calls', future: 'A calm business' },
+  blockers: ['urgent_work'],
+  goals: [yearGoal('Grow the agency to 10 retainer clients'), yearGoal('Launch the online course', { habit: { title: 'Write 3 sentences of the course script', minutes: 5 } })],
+  hoursPerWeek: 6, reviewDay: 0,
+  ifThens: ['urgent_work', 'missed_days', 'low_energy', 'overcommitted', 'lost_motivation'].map((obstacle) => ({ obstacle, then: 'I move the block to the next open slot' })),
+  ...over,
+});
+const postYear = (body) => request('/v1/year-plan', { method: 'POST', body: JSON.stringify(body) });
+
+test('Plan your year: goals are created through the governed RPC with the daily habit as a floor, and the plan reads back', async () => {
+  const h = harness();
+  try {
+    const response = await postYear(yearBody());
+    assert.equal(response.status, 201);
+    const creates = h.calls.rpc.filter((c) => c.fn === 'apm_service_create_goal');
+    assert.equal(creates.length, 2);
+    assert.ok(creates[1].args.p_plan.floors.includes('practice:year_habit'), 'the habit is a daily floor of the goal plan');
+    assert.equal(creates[1].args.p_plan.actions['practice:year_habit'].title, 'Write 3 sentences of the course script');
+    const body = await response.json();
+    assert.equal(body.yearPlan.goalIds.length, 2);
+    assert.equal(body.yearPlan.startDate, localToday(), 'the plan starts on the member\'s own local day');
+    assert.equal(body.yearPlan.onePage.goals[0].quarters.length, 4);
+    assert.ok(body.today, 'the state comes back so Today shows the new goals');
+    const read = await (await request('/v1/year-plan')).json();
+    assert.equal(read.yearPlan.onePage.ifThens.length, 5);
+  } finally { h.restore(); }
+});
+
+test('Plan your year: forged sizes are refused before any write (4 goals, a 30-minute habit, too few hours, 4 if-thens, an unknown obstacle)', async () => {
+  const h = harness();
+  try {
+    const four = yearBody({ goals: [1, 2, 3, 4].map((n) => yearGoal(`Goal number ${n}`)) });
+    const bad = [
+      four,
+      yearBody({ goals: [yearGoal('Grow the agency', { habit: { title: 'Send 1 follow-up email to a lead', minutes: 30 } })] }),
+      yearBody({ hoursPerWeek: 1 }),
+      yearBody({ ifThens: yearBody().ifThens.slice(0, 4) }),
+      yearBody({ ifThens: [...yearBody().ifThens.slice(0, 4), { obstacle: 'aliens', then: 'run' }] }),
+      yearBody({ requestId: 'not-a-uuid' }),
+    ];
+    for (const body of bad) assert.equal((await postYear(body)).status, 400, JSON.stringify(body).slice(0, 80));
+    assert.equal(h.calls.rpc.filter((c) => /year_plan|create_goal/.test(c.fn)).length, 0, 'nothing written for a refused plan');
+  } finally { h.restore(); }
+});
+
+test('Plan your year: a failure mid-save is an error, and the retry creates only the missing goal', async () => {
+  const h = harness();
+  try {
+    let creates = 0;
+    h.store.rpcErrorOnce = {};
+    const original = globalThis.fetch;
+    globalThis.fetch = async (url, init = {}) => {
+      if (String(url).endsWith('/rpc/apm_service_create_goal') && ++creates === 2) return new Response(JSON.stringify({ message: 'loop_service_unavailable' }), { status: 503, headers: { 'content-type': 'application/json' } });
+      return original(url, init);
+    };
+    const first = await postYear(yearBody());
+    assert.ok(first.status >= 500, `an outage is never "saved": ${first.status}`);
+    const retry = await postYear(yearBody());
+    assert.equal(retry.status, 201);
+    assert.equal(h.store.goals.length, 3, 'the original goal plus the two year goals, none twice');
+    assert.equal((await retry.json()).yearPlan.goalIds.length, 2);
+    globalThis.fetch = original;
+  } finally { h.restore(); }
+});
+
+test('Plan your year: storage down means nothing is created; Strategic Patience asks for a declared choice', async () => {
+  const down = harness({ rpcErrors: { apm_service_year_plan_begin: 'loop_service_unavailable' } });
+  try {
+    const response = await postYear(yearBody());
+    assert.ok(response.status >= 500);
+    assert.equal(down.calls.rpc.filter((c) => c.fn === 'apm_service_create_goal').length, 0);
+  } finally { down.restore(); }
+  const patient = harness({ tracks: ['strategic_patience'] });
+  try {
+    await request('/v1/me/today');
+    patient.store.personal_os[0].foreground_goal_id = GOAL;
+    const gated = await postYear(yearBody());
+    assert.equal(gated.status, 409);
+    assert.equal((await gated.json()).error, 'patience_gate');
+    assert.equal((await postYear(yearBody({ confirmPivot: true }))).status, 201, 'a declared choice goes through');
+  } finally { patient.restore(); }
 });

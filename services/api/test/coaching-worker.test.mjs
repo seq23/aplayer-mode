@@ -212,3 +212,25 @@ test('crisis text: no model call even with an approved route, session stopped, a
     assert.equal(h.db.openrouterCalls.length, 0);
   } finally { h.restore(); }
 });
+
+// Her ruling 11 Dec 2026: every new chat opens with the AI-coach line; in the mindset role
+// (Recovery) it says plainly she is not a therapist and hands off to 988.
+test('chat start disclosure: the first reply of a new chat carries it, later replies do not; Recovery is the mindset line', async () => {
+  const h = harness({ routeStatus: 'candidate' });
+  try {
+    const first = (await call(baseEnv, { message: 'I feel off' })).reply;
+    assert.match(first.disclosure.text, /AI coach/i);
+    assert.match(first.disclosure.text, /not a human coach, therapist/);
+    assert.equal(first.disclosure.mindset, false);
+    const second = (await call(baseEnv, { message: 'Energy' })).reply;
+    assert.equal(second.disclosure, undefined, 'only at the start of a chat');
+  } finally { h.restore(); }
+  const r = harness({ routeStatus: 'candidate' });
+  try {
+    const first = (await coaching.coach({ env: baseEnv, accessToken: 'jwt', userId: USER, graph, plan, modeState: { mode: 'recovery' }, sessionId: SESSION, message: 'Yesterday fell apart' })).reply;
+    assert.equal(first.disclosure.mindset, true);
+    assert.match(first.disclosure.text, /not a therapist or clinician/);
+    assert.match(first.disclosure.text, /988/);
+    assert.doesNotMatch(first.disclosure.text, /cognitive/i, 'the clinical name never appears');
+  } finally { r.restore(); }
+});

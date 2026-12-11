@@ -74,6 +74,11 @@ export interface GoalPlanContext {
    * and a daily floor, so it reaches Today through the same governed supply as every floor.
    */
   practices?: PracticeFloorInput[];
+  /**
+   * The member's own tiny daily habit for this goal, from Plan your year (year-plan.ts). Always
+   * one plan action + one daily floor, even in an area the template already floors.
+   */
+  yearHabit?: PracticeFloorInput;
 }
 
 export interface PracticeFloorInput {

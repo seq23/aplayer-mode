@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Animated, Modal, StatusBar, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
-import { COACH_AI_DISCLOSURE_LINE, COACH_LIVE_NOTICE, type CoachAccessTier } from '@apm/policy';
+import { COACH_AI_DISCLOSURE_LINE, COACH_LIVE_NOTICE, type CoachAccessTier, type LiveCallPurpose } from '@apm/policy';
 import type { CoachPersonaRosterItem } from '../../api/apmApi';
 import { openExternal } from '../../links/external';
 import { PREVIEW, PREVIEW_COPY } from '../../preview/flag';
@@ -31,6 +31,8 @@ export interface LiveCallSessionProps {
   onBalanceChange?: (remainingSeconds: number) => void;
   onUpgradeToBundle?: () => void;
   onClose?: () => void;
+  /** plan_year: the coach opens the call as the Plan your year session (same minutes, same caps). */
+  purpose?: LiveCallPurpose;
 }
 
 const KEEP_AWAKE_TAG = 'apm-live-call';
@@ -49,10 +51,10 @@ export function endedLine(view: Pick<CallView, 'endedBy' | 'mode'>): string {
   }
 }
 
-export function LiveCallSession({ tier, persona, accessToken, liveSecondsRemaining, videoOn, onBalanceChange, onUpgradeToBundle, onClose }: LiveCallSessionProps) {
+export function LiveCallSession({ tier, persona, accessToken, liveSecondsRemaining, videoOn, onBalanceChange, onUpgradeToBundle, onClose, purpose }: LiveCallSessionProps) {
   const s = useThemedStyles(cardStyles);
-  const voice = useCoachCall({ mode: 'voice', personaId: persona.id, accessToken, onBalance: onBalanceChange });
-  const video = useCoachCall({ mode: 'video', personaId: persona.id, accessToken, onBalance: onBalanceChange });
+  const voice = useCoachCall({ mode: 'voice', personaId: persona.id, purpose, accessToken, onBalance: onBalanceChange });
+  const video = useCoachCall({ mode: 'video', personaId: persona.id, purpose, accessToken, onBalance: onBalanceChange });
   const [mode, setMode] = useState<CoachCallMode>('voice');
   /** Set when a video tap became a voice call (Tavus full, out of minutes or down). */
   const [fallbackCode, setFallbackCode] = useState<string | null>(null);

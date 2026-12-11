@@ -3,7 +3,7 @@ import { executeSuiteCalendarMove, movableEventIds } from './suiteCalendar';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { z } from 'zod';
-import { buildDailyPlan, reprintAgenda, weeklyDebrief, carryForwardProblem, continuityView, dayInsight, midDayReplanDecision, scoreAgendaDay, selectForeground } from '@apm/planning';
+import { buildDailyPlan, reprintAgenda, weeklyDebrief, carryForwardProblem, continuityView, dayInsight, midDayReplanDecision, scoreAgendaDay, selectForeground, buildOnePagePlan, quarterWindows, validateYearPlan, yearHabitPractice } from '@apm/planning';
 import { buildRadarItems } from '@apm/radar';
 import { AREA_KEYS, toAreaKey, type ActionRecord, type AutonomyLevel, type OperatingModeKey, type SubscriptionEntitlement } from '@apm/domain';
 import { autonomyLabels, BILLING_PRODUCTS, capabilitiesForPlan, COACH_AI_DISCLOSURE_LINE, COACH_BILLING_PRODUCTS, COACH_BUNDLE_PRICE, COACH_LIVE_NOTICE_VERSION, coachPlanCatalog, COACH_MEDIA_LIMITS, COACH_PERSONA_IDS, COACH_REVENUECAT_CONFIG, formatUsdCents, PLAN_PRICES, REVENUECAT_CONFIG, VIRTUAL_COACH_ADDON_PRICE, type CoachPersonaId, type PaidPlan, forbiddenStandingActions, localMoment, maxAutonomyForPlan, planHasCapability, planPriceLabels, productPlanPolicies, standingActionClasses, STANDING_RULE_MAX_DAYS, validateStandingConstraints, type ActionDomain, type ProductPlan } from '@apm/policy';
@@ -84,6 +84,7 @@ import { entitlementIsUsable } from './entitlement';
 import { CLIENT_ANALYTICS_EVENT_NAMES, sanitizeAnalyticsProperties } from './analytics';
 import { workPushHold } from './morningTrigger';
 import { authStartTarget } from './authStart';
+import { beginYearPlan, latestYearPlan, recordYearPlanGoal, toYearPlanInput, yearPlanRequestSchema } from './yearPlan';
 import { buildGoalPlan, criticalPillars, ensureGoalPlans, pauseBodyCoachingIfFlagged, pillarRebuildsPending, rebuildBodyPlans, redactForHardStart, trackContext, freshAgenda, localToday, planEntries, todayLoopState } from './dailyLoop';
 import {
   applyOsChange,
@@ -1420,6 +1421,66 @@ app.post('/v1/goals', async (c) => {
   }, 201);
 });
 
+// Plan your year (her ask 11 Dec 2026): an executive-coach session any member can run any time.
+// Every rule is re-checked here (validateYearPlan); the app's numbers are never trusted. All goal
+// plans are built before anything is written; a retry with the same requestId creates only the
+// goals still missing (0118), never a second copy.
+app.get('/v1/year-plan', async (c) => {
+  const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
+  let stored;
+  try { stored = await latestYearPlan(c.env, user.id); }
+  catch (error) { return loopFailure(c, error); }
+  return c.json({ yearPlan: stored ? { ...stored, onePage: buildOnePagePlan(stored.plan, stored.startDate) } : null });
+});
+
+app.post('/v1/year-plan', async (c) => {
+  const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
+  const parsed = yearPlanRequestSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: 'invalid_request', fields: parsed.error.issues.map((issue) => ({ path: issue.path.join('.'), message: issue.message })) }, 400);
+  const input = toYearPlanInput(parsed.data);
+  const problems = validateYearPlan(input);
+  if (problems.length) return c.json({ error: 'year_plan_invalid', problems }, 400);
+  const now = new Date();
+  let graph;
+  try { graph = await getLifeGraph(c.env, user.accessToken, user.id); }
+  catch (error) { return loopFailure(c, error); }
+  const activeTracks = new Set(graph.tracks.filter((track) => track.active).map((track) => track.key));
+  const foregroundPlan = planEntries(graph).find((entry) => entry.record.goalId === graph.personalOS?.foregroundGoalId && entry.record.status === 'active');
+  const foregroundDay = foregroundPlan ? Math.floor((Date.parse(`${localToday(graph, now)}T00:00:00Z`) - Date.parse(`${foregroundPlan.plan.startDate}T00:00:00Z`)) / 86_400_000) + 1 : undefined;
+  if (activeTracks.has('strategic_patience') && foregroundDay !== undefined && foregroundDay < 30 && !parsed.data.confirmPivot) {
+    return c.json({ error: 'patience_gate', reasonCode: 'patience.premature_pivot', message: `Strategic Patience is active: your current focus goal is on day ${foregroundDay} of 30. Save this year plan anyway only as a declared choice.` }, 409);
+  }
+  const startDate = localToday(graph, now);
+  const targetDate = quarterWindows(startDate)[3]!.endDate;
+  let planGraph = graph;
+  try {
+    const texts = input.goals.flatMap((g) => [g.title, g.why, g.habit.title, ...g.milestones]);
+    if (await pauseBodyCoachingIfFlagged(c.env, user.accessToken, user.id, texts, 'goal', now)) {
+      planGraph = await getLifeGraph(c.env, user.accessToken, user.id);
+    }
+  } catch (error) { return loopFailure(c, error); }
+  const goalInputs = input.goals.map((g) => ({ title: g.title, outcome: g.milestones[3], pillar: g.area, targetDate }));
+  let plans;
+  try { plans = input.goals.map((g, i) => buildGoalPlan(planGraph, goalInputs[i]!, now, { yearHabit: yearHabitPractice(g) })); }
+  catch (error) { return c.json({ error: 'year_plan_invalid', problems: [(error as Error).message.replace(/^goal_plan_invalid: /, '')] }, 400); }
+  let stored;
+  try {
+    stored = await beginYearPlan(c.env, user.id, parsed.data.requestId, startDate, input);
+    if (stored.plan.goals.length !== input.goals.length || stored.plan.goals.some((g, i) => g.title !== input.goals[i]!.title)) {
+      return c.json({ error: 'request_reused', message: 'This save id was already used for a different plan. Start the save again.' }, 409);
+    }
+    const goalIds = [...stored.goalIds];
+    for (let i = goalIds.length; i < input.goals.length; i += 1) {
+      const created = await createGoalWithPlan(c.env, user.id, goalInputs[i]!, plans[i]!);
+      await recordYearPlanGoal(c.env, user.id, stored.id, i, created.goal.id);
+      goalIds.push(created.goal.id);
+    }
+    stored = { ...stored, goalIds };
+  } catch (error) { return loopFailure(c, error); }
+  const state = await buildUserState(c.env, user.accessToken, user.id);
+  return c.json({ yearPlan: { ...stored, onePage: buildOnePagePlan(stored.plan, stored.startDate) }, ...state }, 201);
+});
+
 app.post('/v1/goals/:id/foreground', async (c) => {
   const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
   try { await setForegroundGoal(c.env, user.accessToken, c.req.param('id')); }
@@ -1734,6 +1795,8 @@ app.post('/v1/apm/coach/live/start', async (c) => {
     personaId: z.enum(COACH_PERSONA_IDS as [CoachPersonaId, ...CoachPersonaId[]]).optional(),
     mode: z.enum(['voice', 'video']).default('voice'),
     clientRequestId: z.string().regex(/^[A-Za-z0-9_-]{8,80}$/),
+    /** plan_year: Cindy opens the call as the Plan your year session (same minutes, same caps). */
+    purpose: z.enum(['coaching', 'plan_year']).optional(),
   }).strict().safeParse((await c.req.json().catch(() => ({}))) ?? {});
   if (!parsed.success) return c.json({ error: 'invalid_request' }, 400);
 
@@ -1750,6 +1813,7 @@ app.post('/v1/apm/coach/live/start', async (c) => {
       preferredPersonaId: coachAccess.activePersonaId,
       operatingMode: state.mode.mode,
       graph: state.graph,
+      ...(parsed.data.purpose ? { purpose: parsed.data.purpose } : {}),
       callbackUrl: `${new URL(c.req.url).origin}/v1/webhooks/tavus`,
     });
     if (!started.ok) {

@@ -2,14 +2,14 @@
 // and a hang-up when the screen goes away mid-call (navigation, sign-out, tab change).
 import { useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
-import type { CoachPersonaId } from '@apm/policy';
+import type { CoachPersonaId, LiveCallPurpose } from '@apm/policy';
 import { CoachCallController, type CallView, type CoachCallMode } from './avatarSession';
 
-export function useCoachCall(input: { mode: CoachCallMode; personaId?: CoachPersonaId; accessToken: string; onBalance?: (seconds: number) => void }) {
+export function useCoachCall(input: { mode: CoachCallMode; personaId?: CoachPersonaId; purpose?: LiveCallPurpose; accessToken: string; onBalance?: (seconds: number) => void }) {
   const onBalanceRef = useRef(input.onBalance);
   onBalanceRef.current = input.onBalance;
   const [controller] = useState(
-    () => new CoachCallController({ mode: input.mode, personaId: input.personaId, accessToken: input.accessToken, onBalance: (s) => onBalanceRef.current?.(s) }),
+    () => new CoachCallController({ mode: input.mode, personaId: input.personaId, ...(input.purpose ? { purpose: input.purpose } : {}), accessToken: input.accessToken, onBalance: (s) => onBalanceRef.current?.(s) }),
   );
   const [view, setView] = useState<CallView>(controller.current);
   const [now, setNow] = useState(() => Date.now());

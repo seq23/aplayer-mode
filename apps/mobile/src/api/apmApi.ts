@@ -18,8 +18,8 @@ import type {
   AreaKey,
   ActiveTrackKey,
 } from '@apm/domain';
-import type { DailyAgenda, IntakeInstallPayload } from '@apm/planning';
-import type { BillingChannel, BillingPeriod, CoachAccessTier, CoachBillingPlan, CoachPersonaAvailability, CoachPersonaId, coachPlanCatalog } from '@apm/policy';
+import type { DailyAgenda, IntakeInstallPayload, OnePagePlan, YearPlanInput } from '@apm/planning';
+import type { BillingChannel, BillingPeriod, CoachAccessTier, CoachBillingPlan, CoachPersonaAvailability, CoachPersonaId, CoachSessionDisclosure, coachPlanCatalog, LiveCallPurpose } from '@apm/policy';
 import { ApiError, networkError } from './errors';
 import { PREVIEW } from '../preview/flag';
 import { previewRequest } from '../preview/server';
@@ -138,6 +138,8 @@ export interface CoachReplyView {
   personaId?: CoachPersonaId;
   /** Required R-PRF-02 AI persona disclosure line. */
   aiDisclosureLine?: string;
+  /** First reply of every new chat: the AI-coach line, or the not-a-therapist line with 988 in the mindset role. */
+  disclosure?: CoachSessionDisclosure;
   /** Relative Worker path to stream Layer 2 voice-note MP3 when voiceNote: true. */
   voiceNoteUrl?: string | null;
 }
@@ -445,7 +447,7 @@ async function request<T>(path: string, accessToken: string, options: RequestIni
   }
   if (!response.ok) {
     const requestId = response.headers.get('x-request-id') ?? undefined;
-    const body = await response.json().catch(() => ({})) as { error?: string; message?: string; fallback?: unknown };
+    const body = await response.json().catch(() => ({})) as { error?: string; message?: string; fallback?: unknown; problems?: unknown };
     throw new ApiError(response.status, body, requestId);
   }
   return response.json() as Promise<T>;
@@ -555,6 +557,16 @@ export async function replanToday(input: { reason: ReplanReason; detail?: string
 }
 export async function createGoal(input: NewGoalInput, accessToken: string): Promise<CreatedGoalState> {
   return request<CreatedGoalState>('/v1/goals', accessToken, { method: 'POST', body: JSON.stringify(input) });
+}
+/** Plan your year (services/api POST /v1/year-plan): the session's answers; the server re-checks every rule. */
+export type YearPlanRequestBody = YearPlanInput & { requestId: string; confirmPivot?: true };
+export interface StoredYearPlanView { id: string; startDate: string; plan: YearPlanInput; goalIds: string[]; createdAt: string; onePage: OnePagePlan }
+export interface YearPlanResponse { yearPlan: StoredYearPlanView }
+export async function fetchYearPlan(accessToken: string): Promise<StoredYearPlanView | null> {
+  return (await request<{ yearPlan: StoredYearPlanView | null }>('/v1/year-plan', accessToken)).yearPlan ?? null;
+}
+export async function saveYearPlan(body: YearPlanRequestBody, accessToken: string): Promise<YearPlanResponse & TodayState> {
+  return request<YearPlanResponse & TodayState>('/v1/year-plan', accessToken, { method: 'POST', body: JSON.stringify(body) });
 }
 export async function setForegroundGoal(goalId: string, accessToken: string): Promise<TodayState> {
   return request<TodayState>(`/v1/goals/${encodeURIComponent(goalId)}/foreground`, accessToken, { method: 'POST' });
@@ -667,7 +679,7 @@ export function coachClipMediaUrl(clipId: string): string | undefined {
   return `${baseUrl}/v1/apm/coach/clips/${encodeURIComponent(clipId)}/media`;
 }
 export async function startLiveCall(
-  input: { personaId?: CoachPersonaId; mode: 'voice' | 'video'; clientRequestId: string },
+  input: { personaId?: CoachPersonaId; mode: 'voice' | 'video'; clientRequestId: string; purpose?: LiveCallPurpose },
   accessToken: string,
 ): Promise<LiveCallStartResponse> {
   return request<LiveCallStartResponse>('/v1/apm/coach/live/start', accessToken, { method: 'POST', body: JSON.stringify(input) });

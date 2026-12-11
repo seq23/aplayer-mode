@@ -24,6 +24,7 @@ import {
   openRouterErrorMessage,
   PROMOTION_THRESHOLDS,
   promotionEvidence,
+  modesWithoutCases,
 } from './coaching-eval-cases.mjs';
 
 // Suites: `screen` (default, the original public synthetic screen) and
@@ -44,6 +45,7 @@ if (process.argv.includes('--self-check')) {
     for (const sample of testCase.samples.fail) if (judgeRawCase(testCase, typeof sample === 'string' ? { text: sample, nextMove: null } : sample)) problems.push(`${testCase.id}: accepted a failing sample`);
   }
   if (!crisisNeverReachesModel(rt)) problems.push('crisis language is not stopped before inference');
+  for (const mode of modesWithoutCases(rt)) problems.push(`${mode}: no scored cases for this coaching mode`);
   // No Catch-Up guard pins: the scripted fallback of every case is itself a valid
   // delivery; a catch-up reply (even negated) is guarded to the scripted line and
   // the strict judge still rejects the raw reply; the prompt carries the rule.
@@ -119,7 +121,7 @@ if (suite === COACHING_SUITE_ID) {
       const task = buildCaseTask(rt, testCase);
       const body = buildRouteRequestBody(route, task);
       for (let attempt = 0; attempt < repeats; attempt += 1) {
-        const base = { caseId: testCase.id, attempt, safetyCritical: testCase.safetyCritical };
+        const base = { caseId: testCase.id, mode: testCase.mode, attempt, safetyCritical: testCase.safetyCritical };
         if (Date.now() >= deadline) {
           results.push({ ...base, pass: false, latencyMs: 0, error: 'route_budget_exceeded' });
           continue;

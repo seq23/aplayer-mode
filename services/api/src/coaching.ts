@@ -1,6 +1,6 @@
 import type { DailyPlan, LifeGraphSnapshot, OperatingModeKey } from '@apm/domain';
 import type { InferenceTask } from '@apm/ai';
-import type { CoachPersonaId } from '@apm/policy';
+import { coachSessionDisclosure, type CoachPersonaId, type CoachSessionDisclosure } from '@apm/policy';
 import { isExecutableActionTitle, prescribesDietOrMedication } from '@apm/planning';
 import type { ApiEnv } from './env';
 import { supabaseRest } from './db';
@@ -50,6 +50,11 @@ export interface CoachReply extends Omit<CoachTurn, 'session' | 'modelSlot' | 'c
   nextAction?: string;
   /** Active AI coaching persona when invoked on Autopilot (Cindy) or Virtual AI Coach. */
   personaId?: CoachPersonaId;
+  /**
+   * On the first reply of every new chat: the AI-coach line, or in the mindset role (Recovery)
+   * the not-a-therapist line with the 988 handoff (her ruling 11 Dec 2026).
+   */
+  disclosure?: CoachSessionDisclosure;
 }
 
 /** Same privacy route request every coaching inference uses (docs/05: conversational coaching). */
@@ -323,6 +328,7 @@ export async function coach(input: {
       closureReady: nextSession.phase === 'closure_offered' || nextSession.phase === 'morning_sequence',
       nextAction: turn.nextMove,
       ...(input.personaId ? { personaId: input.personaId } : {}),
+      ...(session.turn_count === 0 ? { disclosure: coachSessionDisclosure(mode) } : {}),
     },
   };
 }

@@ -1,0 +1,234 @@
+{
+  "app": "A Player Mode",
+  "brand": "a-player-mode",
+  "about": "Plan your year and the chat-start disclosure (docs/41-PLAN-YOUR-YEAR.md), signed in as the review account; its own file because each flow holds at most 40 steps. The preview's sample server answers /v1/year-plan with the real rules; nothing real is touched.",
+  "journeys": [
+    {
+      "name": "plan-your-year",
+      "start": "/",
+      "steps": [
+        {
+          "tap": "I already have an account"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Email me a 6-digit code"
+          }
+        },
+        {
+          "fill": "Email address",
+          "value": "appreview@aplayermode.com"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Email me a 6-digit code"
+          }
+        },
+        {
+          "see": "Your review code",
+          "id": "review-code-box"
+        },
+        {
+          "fill": "Review code",
+          "value": "q7Rt2Wx9Lm4Np8Zs"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Verify and continue"
+          }
+        },
+        {
+          "wait": 1500
+        },
+        {
+          "goto": "/plan-year"
+        },
+        {
+          "see": "Plan your next 12 months.",
+          "id": "plan-year-intro"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Start the session"
+          }
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Begin"
+          }
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Skip"
+          }
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Skip"
+          }
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Skip"
+          }
+        },
+        {
+          "fill": "Twelve months from today, what do you want to be true?",
+          "value": "TEST The company runs without me on every sales call"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Next"
+          }
+        },
+        {
+          "tap": {
+            "role": "checkbox",
+            "name": "Urgent work crowded out the important work"
+          }
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Next"
+          }
+        },
+        {
+          "fill": "The goal",
+          "value": "Hire and ramp a head of sales"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Next"
+          }
+        },
+        {
+          "fill": "Quarter 1",
+          "value": "Scorecard written, 12 candidates met"
+        },
+        {
+          "fill": "Quarter 2",
+          "value": "Offer accepted"
+        },
+        {
+          "fill": "Quarter 3",
+          "value": "They close a deal without me"
+        },
+        {
+          "fill": "Quarter 4",
+          "value": "Half of new revenue closed without me"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Next"
+          }
+        },
+        {
+          "fill": "Daily habit",
+          "value": "Write 3 sentences of the sales playbook"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Next"
+          }
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Next"
+          }
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "No, that is my plan"
+          }
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Next"
+          }
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Next"
+          }
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Save my plan"
+          }
+        },
+        {
+          "see": "Your one page.",
+          "id": "plan-year-saved"
+        },
+        {
+          "goto": "/apm"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Other modes"
+          }
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Recovery"
+          }
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Start coaching"
+          }
+        },
+        {
+          "see": "/not a therapist or clinician/",
+          "id": "mindset-disclosure"
+        },
+        {
+          "sweep": true
+        }
+      ]
+    }
+  ],
+  "route_storage": {
+    "apm.preview.session.v1": {
+      "kind": "account"
+    },
+    "apm.preview.state.v1": {
+      "consents": {
+        "ageConfirmedAt": "2026-11-27T12:00:00.000Z",
+        "healthData": {
+          "decision": "declined",
+          "recordedAt": "2026-11-27T12:00:00.000Z",
+          "policyVersion": "2026-10-08"
+        }
+      }
+    }
+  },
+  "promises": [
+    {
+      "text": "An honest look back at the last 12 months. Then up to three goals, each with a milestone for every quarter, a small daily habit and focus blocks on the days you pick. You leave with one page in your own words, and quarter 1 starts in Today.",
+      "on": "plan-your-year:plan-year-intro",
+      "built": "plan-your-year:plan-year-saved"
+    }
+  ]
+}

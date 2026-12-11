@@ -78,12 +78,15 @@ export class ApiError extends Error {
   readonly requestId?: string;
   /** A refused video call the server says a voice call can replace (Tavus full, out of minutes or down). */
   readonly fallback?: 'voice';
-  constructor(status: number, body: { error?: string; message?: string; fallback?: unknown } = {}, requestId?: string) {
+  /** The server's plain-language reasons a plan was refused (POST /v1/year-plan year_plan_invalid). */
+  readonly problems?: string[];
+  constructor(status: number, body: { error?: string; message?: string; fallback?: unknown; problems?: unknown } = {}, requestId?: string) {
     super(friendlyApiMessage(status, body));
     this.name = 'ApiError';
     this.status = status;
     if (body.error) this.code = body.error;
     if (body.fallback === 'voice') this.fallback = 'voice';
+    if (Array.isArray(body.problems)) this.problems = body.problems.filter((p): p is string => typeof p === 'string' && isHumanSentence(p));
     if (requestId) this.requestId = requestId;
   }
 }

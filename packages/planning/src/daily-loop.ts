@@ -17,8 +17,9 @@ import {
   type ArbitrationResult,
 } from './methodology.js';
 import { PLAN_LENGTH_DAYS, decideAtDay90, planDayIndex, reviewPlanGate, supplyDailyActions } from './goal-plan.js';
-import type { DailySupply, GateKey, GateVerdictKey, GoalPlan, GoalPlanContext, SuppliedAction, Weekday } from './goal-plan-types.js';
+import type { DailySupply, GateKey, GateVerdictKey, GoalPlan, GoalPlanContext, PracticeFloorInput, SuppliedAction, Weekday } from './goal-plan-types.js';
 import { addDays, daysBetween } from './goal-templates.js';
+import { YEAR_HABIT_ACTION_KEY } from './year-plan.js';
 import { applyTrackRules, type TrackFlag, type TrackRuleContext } from './track-rules.js';
 import { dailyPracticeFloors, practicesFromProfile } from './intake/profile.js';
 
@@ -56,7 +57,7 @@ export function weekdayFromName(name: string | undefined): Weekday | undefined {
 /** What the plan engine needs, read from the user's Personal OS (never from free text guesses). */
 export function planContextFromGraph(
   graph: Pick<LifeGraphSnapshot, 'roles' | 'identity' | 'pillarSettings' | 'personalOS'>,
-  input: { startDate: string; goal: Pick<Goal, 'targetDate'>; clinicianCleared?: boolean; healthNotes?: string[] },
+  input: { startDate: string; goal: Pick<Goal, 'targetDate'>; clinicianCleared?: boolean; healthNotes?: string[]; yearHabit?: PracticeFloorInput },
 ): GoalPlanContext {
   const minimumFloors: GoalPlanContext['minimumFloors'] = {};
   for (const pillar of graph.pillarSettings) {
@@ -79,6 +80,7 @@ export function planContextFromGraph(
     constraints: graph.personalOS?.hardBoundaries ?? [],
     minimumFloors,
     ...(practices.length ? { practices } : {}),
+    ...(input.yearHabit ? { yearHabit: input.yearHabit } : {}),
     body: {
       healthNotes,
       ...(graph.personalOS?.bodyReferral ? { referralActive: true } : {}),
@@ -440,7 +442,9 @@ export function composeAgenda(input: AgendaInput): DailyAgenda {
         // Under recovery scope the supplier may substitute a floor for the foreground; keep it.
         const maintenance = [backgroundSupply.foreground, ...backgroundSupply.floors].filter((action) => background.plan.floors.includes(action.actionKey));
         for (const floor of maintenance) {
-          if (coveredPillars.has(floor.pillar)) continue;
+          // A Plan-your-year habit is the member's own daily promise for that goal: never folded
+          // into another goal's floor in the same area.
+          if (coveredPillars.has(floor.pillar) && floor.actionKey !== YEAR_HABIT_ACTION_KEY) continue;
           coveredPillars.add(floor.pillar);
           dailyStack.push(itemFromSupplied(background, floor, 'plan_floor', ['background_maintenance']));
         }

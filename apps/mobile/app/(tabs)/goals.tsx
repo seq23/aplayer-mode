@@ -14,6 +14,7 @@ import {
   ErrorState,
   KeyValue,
   Label,
+  ListRow,
   Pill,
   Screen,
   SectionTitle,
@@ -107,6 +108,7 @@ export default function GoalsScreen() {
       subtitle="APM turns each goal into a 90-day plan with one small step a day. One goal is your main goal; the others tick over in the background."
     >
       {error ? <ErrorState message={error} /> : null}
+      <ListRow icon="map" title="Plan your year" detail="Up to three goals for the next 12 months, on one page. Any month you like." onPress={() => router.push('/plan-year')} />
       {graph.goals.length ? (
         <View style={uiStyles.stack}>
           {graph.goals.map((goal) => {

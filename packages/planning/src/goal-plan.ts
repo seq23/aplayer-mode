@@ -155,6 +155,25 @@ export function generateGoalPlan(goalText: string, context: GoalPlanContext): Go
   // per area, never an area the template already floors).
   const practiceFloors: string[] = [];
   const flooredAreas = new Set(template.floors.map((key) => actions[key]?.pillar));
+  // Plan your year: the member's own daily habit is a promise, so it is never dropped for a
+  // template floor in the same area (an unclear one is refused before it gets here).
+  const yearHabit = context.yearHabit;
+  // A body referral (clinician stop) suppresses body coaching, the member's own habit included.
+  const habitPaused = yearHabit && safety.referral && lifePillarOf(yearHabit.area) === 'body';
+  if (yearHabit && !habitPaused && isExecutableActionTitle(yearHabit.floor.title)) {
+    const key = `practice:${yearHabit.key}`;
+    actions[key] = {
+      key,
+      title: yearHabit.title,
+      output: yearHabit.output,
+      durationMinutes: Math.min(yearHabit.minutes, ACTION_MAX_MINUTES),
+      pillar: yearHabit.area,
+      satisfiesFloors: [],
+      mvd: { ...yearHabit.floor, durationMinutes: Math.min(yearHabit.floor.durationMinutes, MVD_MAX_MINUTES) },
+    };
+    practiceFloors.push(key);
+    flooredAreas.add(yearHabit.area);
+  }
   for (const practice of context.practices ?? []) {
     if (flooredAreas.has(practice.area) || !isExecutableActionTitle(practice.floor.title)) continue;
     flooredAreas.add(practice.area);
