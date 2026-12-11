@@ -17,6 +17,8 @@ import {
   planContextFromGraph,
   validatePlan,
   withCompletionStatus,
+  carriedYearHabit,
+  type PracticeFloorInput,
   type ContinuityDay,
   type DailyAgenda,
   type DayStateResult,
@@ -49,9 +51,9 @@ function goalText(goal: Pick<Goal, 'title' | 'outcome'>): string {
 }
 
 /** Goal → validated 30/60/90 plan starting today (local). Throws if the engine output fails its own validation. */
-export function buildGoalPlan(graph: LifeGraphSnapshot, goal: Pick<Goal, 'title' | 'outcome' | 'targetDate'>, now: Date): GoalPlan {
+export function buildGoalPlan(graph: LifeGraphSnapshot, goal: Pick<Goal, 'title' | 'outcome' | 'targetDate'>, now: Date, extra: { yearHabit?: PracticeFloorInput } = {}): GoalPlan {
   const startDate = localToday(graph, now);
-  const plan = generateGoalPlan(goalText(goal), planContextFromGraph(graph, { startDate, goal }));
+  const plan = generateGoalPlan(goalText(goal), planContextFromGraph(graph, { startDate, goal, ...extra }));
   const problems = validatePlan(plan);
   if (problems.length) throw new Error(`goal_plan_invalid: ${problems[0]}`);
   return plan;
@@ -261,7 +263,9 @@ async function rebuildPlans(
     if (!isPlanEligible(entry.record) || !affected(entry)) continue;
     const goal = graph.goals.find((candidate) => candidate.id === entry.record.goalId);
     if (!goal) continue;
-    const plan = generateGoalPlan(goalText(goal), planContextFromGraph(graph, { startDate: entry.record.startDate, goal, ...extra }));
+    // A Plan-your-year habit is the member's own promise: a rebuild carries it forward.
+    const yearHabit = carriedYearHabit(entry.plan);
+    const plan = generateGoalPlan(goalText(goal), planContextFromGraph(graph, { startDate: entry.record.startDate, goal, ...extra, ...(yearHabit ? { yearHabit } : {}) }));
     await saveGoalPlan(env, userId, goal.id, plan, source);
     rebuilt += 1;
   }

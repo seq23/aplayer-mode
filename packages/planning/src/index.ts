@@ -204,6 +204,7 @@ export * from './loop-extras.js';
 export * from './areas.js';
 export * from './practices.js';
 export * from './bed-routine.js';
+export * from './year-plan.js';
 export * from './intake/types.js';
 export * from './intake/bank.js';
 export * from './intake/engine.js';
