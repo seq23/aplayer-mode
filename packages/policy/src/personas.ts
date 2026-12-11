@@ -41,6 +41,8 @@ export const COACH_AI_DISCLOSURE_LINE =
  * start carries COACH_AI_DISCLOSURE_LINE (same kind of disclosure). The clinical name for this
  * style of coaching never appears (apps/mobile/test/app-review.test.mjs).
  */
+/** The US crisis line the mindset disclosure names; the app's Call and Text buttons dial it. */
+export const CRISIS_LINE_NUMBER = '988';
 export const MINDSET_COACH_MODES: ReadonlyArray<string> = ['recovery'];
 export const MINDSET_COACH_DISCLOSURE =
   'I am your behavioral mindset coach, and I am an AI coach, not a therapist or clinician. This is not therapy: I do not diagnose or treat anything. If you are in crisis, call or text 988 (US).';

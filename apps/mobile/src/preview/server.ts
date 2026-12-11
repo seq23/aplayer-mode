@@ -17,10 +17,11 @@ import {
   BUILTIN_MODES, CONSUMER_HEALTH_POLICY_VERSION, buildDailyPlan, calendarDateInTimezone, coachingCheckIn, composeAgenda, continuityView,
   dayInsight, dayStateFromGraph, detectDrift, firstWeekProgramme, generateGoalPlan, isPlanEligible, midDayReplanDecision, planContextFromGraph,
   scoreAgendaDay, suggestPillarReview, weeklyDebrief, weeklyReviewDue, withCompletionStatus,
-  type DailyAgenda, type GoalPlan, type IntakeInstallPayload, type PlanEntry,
+  buildOnePagePlan, validateYearPlan,
+  type DailyAgenda, type GoalPlan, type IntakeInstallPayload, type PlanEntry, type YearPlanInput,
 } from '@apm/planning';
 import {
-  CINDY_PERSONA_ID, COACH_AI_DISCLOSURE_LINE, COACH_LIVE_NOTICE_VERSION, COACH_MEDIA_LIMITS, ACTIVE_COACH_PERSONAS, COACH_REVENUECAT_CONFIG, coachPlanCatalog,
+  CINDY_PERSONA_ID, COACH_AI_DISCLOSURE_LINE, coachSessionDisclosure, COACH_LIVE_NOTICE_VERSION, COACH_MEDIA_LIMITS, ACTIVE_COACH_PERSONAS, COACH_REVENUECAT_CONFIG, coachPlanCatalog,
   PLAN_PRICES, REVENUECAT_CONFIG, autonomyLabels, capabilitiesForPlan, forbiddenStandingActions, formatUsdCents,
   isActiveCoachId, maxAutonomyForPlan, productPlanPolicies, standingActionClasses, type CoachPersonaId, type PaidPlan, type ProductPlan,
 } from '@apm/policy';
@@ -54,6 +55,8 @@ interface State {
   autopilotPaused: boolean;
   rules: AutopilotRule[];
   seq: number;
+  /** Plan your year: the last saved plan (production: private.year_plans, 0118). */
+  yearPlan?: { id: string; startDate: string; plan: YearPlanInput; goalIds: string[]; createdAt: string };
 }
 
 const stamp = () => new Date().toISOString();
@@ -414,7 +417,8 @@ function changeMode(request: ModeRequest) {
 }
 
 function coachTurn(body: { message?: string; choice?: never; sessionId?: string }) {
-  if (!s.coach || (body.sessionId && body.sessionId !== s.coach.id)) s.coach = { id: id(), session: { phase: 'exploring', questionsAsked: 0, deeperRounds: 0 }, messages: [] };
+  const firstTurn = !s.coach || Boolean(body.sessionId && body.sessionId !== s.coach.id);
+  if (!s.coach || firstTurn) s.coach = { id: id(), session: { phase: 'exploring', questionsAsked: 0, deeperRounds: 0 }, messages: [] };
   const state = userState();
   const turn = decideTurn(s.coach.session, { ...(body.message ? { message: body.message } : {}), ...(body.choice ? { choice: body.choice } : {}) }, {
     mode: s.mode.mode, modeState: s.mode, graph: state.graph, plan: state.plan, now: new Date(), priorUserMessages: s.coach.messages,
@@ -426,6 +430,8 @@ function coachTurn(body: { message?: string; choice?: never; sessionId?: string 
   if (turn.modeRequest) { try { changeMode(turn.modeRequest); rebuilt = userState(); } catch { /* the transition rules refused; the reply stands */ } }
   if (turn.closeSession) s.coach = undefined;
   return {
+    // The first reply of a chat carries the disclosure, as production does (services/api coaching.ts).
+    ...(firstTurn ? { disclosure: coachSessionDisclosure(s.mode.mode) } : {}),
     sessionId, mode: state.mode?.mode ?? 'standard', phase: turn.session.phase, step: turn.step, engine: 'scripted', reply: turn.reply, turnId: id(), prompt: turn.prompt,
     ...(turn.nextMove ? { nextMove: turn.nextMove } : {}), ...(turn.morningSequence ? { morningSequence: turn.morningSequence } : {}), ...(turn.review ? { review: turn.review } : {}),
     ...(turn.safety ? { safety: turn.safety } : {}), ...(turn.boundaryNote ? { boundaryNote: turn.boundaryNote } : {}), trackChallenges: turn.trackChallenges,
@@ -545,6 +551,18 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
     return { ...graph({ goals: [...s.graph.goals, goal] }), goalId: goal.id, arbitration: null, recommendedForegroundGoalId: null };
   }
   if (is('POST', 'goals/*/foreground')) return os({ foregroundGoalId: seg[1] });
+  // Plan your year: the real rules (validateYearPlan, buildOnePagePlan); each goal is added like POST /v1/goals.
+  if (is('GET', 'year-plan')) return { yearPlan: s.yearPlan ? { ...s.yearPlan, onePage: buildOnePagePlan(s.yearPlan.plan, s.yearPlan.startDate) } : null };
+  if (is('POST', 'year-plan')) {
+    const { requestId: _r, confirmPivot: _c, ...plan } = body as unknown as YearPlanInput & { requestId: string; confirmPivot?: boolean };
+    void _r; void _c;
+    const problems = validateYearPlan(plan);
+    if (problems.length) throw new ApiError(400, { error: 'year_plan_invalid', problems });
+    const startDate = today();
+    const goals: Goal[] = plan.goals.map((g, i) => ({ id: id(), userId: USER, title: g.title, status: 'active', health: 'unknown', priority: s.graph.goals.length + i + 1, provenance: stated(), outcome: g.milestones[3], pillar: g.area }));
+    s.yearPlan = { id: id(), startDate, plan, goalIds: goals.map((g) => g.id), createdAt: stamp() };
+    return { ...graph({ goals: [...s.graph.goals, ...goals] }), yearPlan: { ...s.yearPlan, onePage: buildOnePagePlan(plan, startDate) } };
+  }
   if (is('POST', 'goal-plans/*/gate-review')) return userState();
   if (is('POST', 'goal-plans/*/decision')) return graph({ goalPlans: s.graph.goalPlans.map((plan) => (plan.id === seg[1] ? { ...plan, status: 'decided' as const, decision: body.decision as 'maintain', decisionReason: String(body.reason ?? ''), decidedAt: stamp() } : plan)) });
 

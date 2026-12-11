@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { View } from 'react-native';
 import type { OperatingModeKey } from '@apm/domain';
 import { COACHING_TONE_LABELS } from '@apm/planning';
-import { CINDY_PERSONA_ID, COACH_AI_DISCLOSURE_LINE, type CoachPersonaId } from '@apm/policy';
+import { CINDY_PERSONA_ID, COACH_AI_DISCLOSURE_LINE, CRISIS_LINE_NUMBER, type CoachPersonaId, type CoachSessionDisclosure, type LiveCallPurpose } from '@apm/policy';
 import {
   AnswerCard,
   Body,
@@ -68,6 +68,22 @@ type ChatTurn = {
   voiceNoteUrl?: string | null;
 };
 
+/** The line that opens a chat; in the mindset role it is the not-a-therapist line with the 988 buttons beside it. */
+function CoachDisclosureLine({ disclosure }: { disclosure: CoachSessionDisclosure }) {
+  return (
+    <View style={uiStyles.stackSm}>
+      <Muted>{disclosure.text}</Muted>
+      {disclosure.mindset ? (
+        <Row wrap gap="xs">
+          <Button label={`Call ${CRISIS_LINE_NUMBER}`} icon="phone" variant="secondary" onPress={() => void openExternal({ kind: 'call', number: CRISIS_LINE_NUMBER })} />
+          <Button label={`Text ${CRISIS_LINE_NUMBER}`} icon="message-square" variant="secondary" onPress={() => void openExternal({ kind: 'text', number: CRISIS_LINE_NUMBER })} />
+        </Row>
+      ) : null}
+      <Divider />
+    </View>
+  );
+}
+
 function formatWhen(value?: string): string {
   if (!value) return '';
   const date = new Date(value);
@@ -92,6 +108,11 @@ export default function ApmScreen() {
   const [voiceAutoplay, setVoiceAutoplay] = useState(true);
   const [liveVoiceSeconds, setLiveVoiceSeconds] = useState<number>(0);
   const [showLiveVoice, setShowLiveVoice] = useState(false);
+  /** plan_year when the call was opened from Plan your year: the coach opens as that session. */
+  const [livePurpose, setLivePurpose] = useState<LiveCallPurpose>('coaching');
+  /** The server's line for this chat (first reply): AI coach, or not-a-therapist + 988 in the mindset role. */
+  const [disclosure, setDisclosure] = useState<CoachSessionDisclosure>();
+  const params = useLocalSearchParams<{ call?: string }>();
   const [previewClip, setPreviewClip] = useState<{ title: string; coachName: string; videoUrl: string | null; posterUrl: string | null; transcript: string; clipRef: string }>();
 
   // Deep Work: APM names the one task (today's priority); the person only confirms or edits it.
@@ -140,7 +161,12 @@ export default function ApmScreen() {
     }
   }, [coachAccess, roster]);
 
-  const resetCoach = useCallback(() => { setSessionId(undefined); setTurns([]); setLast(undefined); }, []);
+  const resetCoach = useCallback(() => { setSessionId(undefined); setTurns([]); setLast(undefined); setDisclosure(undefined); }, []);
+
+  // Plan your year → "Talk it through with your coach on a call" lands here with ?call=plan_year.
+  useEffect(() => {
+    if (params.call === 'plan_year') { setLivePurpose('plan_year'); setShowLiveVoice(true); }
+  }, [params.call]);
 
   const changeMode = async (request: ModeChangeRequest, key: string) => {
     if (!isDurable || busyMode) return;
@@ -219,6 +245,7 @@ export default function ApmScreen() {
       );
       setSessionId(result.sessionId);
       setLast(result);
+      if (result.disclosure) setDisclosure(result.disclosure);
       setTurns((current) => [
         ...current,
         {
@@ -290,7 +317,8 @@ export default function ApmScreen() {
 
       {hasVoiceCoach && liveCallsOn && showLiveVoice && currentPersona && accessToken ? (
         <LiveCallSession
-          key={currentPersona.id}
+          key={`${currentPersona.id}:${livePurpose}`}
+          purpose={livePurpose}
           tier={tier}
           persona={currentPersona}
           accessToken={accessToken}
@@ -298,7 +326,7 @@ export default function ApmScreen() {
           videoOn={liveVideoOn}
           onBalanceChange={setLiveVoiceSeconds}
           onUpgradeToBundle={tier === 'cindy_only' ? () => router.push('/settings/plan') : undefined}
-          onClose={() => setShowLiveVoice(false)}
+          onClose={() => { setShowLiveVoice(false); setLivePurpose('coaching'); }}
         />
       ) : null}
 
@@ -330,7 +358,7 @@ export default function ApmScreen() {
               label={showLiveVoice ? 'Hide live calls' : liveVoiceSeconds > 0 ? `Live call (${Math.floor(liveVoiceSeconds / 60)} min)` : 'Live minutes used'}
               icon="phone"
               variant="secondary"
-              onPress={() => setShowLiveVoice((v) => !v)}
+              onPress={() => { setLivePurpose('coaching'); setShowLiveVoice((v) => !v); }}
             /> : null}
             {activeModeClipUrl ? (
               <Button label="Watch mode briefing" icon="play-circle" variant="ghost" onPress={openModeClip} />
@@ -339,8 +367,16 @@ export default function ApmScreen() {
         ) : null}
       </Card>
 
+      <Card>
+        <Label tone="accent">Executive coach</Label>
+        <CardTitle>Plan your year</CardTitle>
+        <Body muted>An honest look back, up to three goals for the next 12 months, and one page you can keep. Any month you like; about 25 minutes.</Body>
+        <Button label="Plan your year" icon="map" variant="secondary" onPress={() => router.push('/plan-year')} />
+      </Card>
+
       {turns.length ? (
         <Card>
+          {disclosure ? <CoachDisclosureLine disclosure={disclosure} /> : null}
           {turns.map((turn, index) => (
             <View key={`${turn.role}-${index}`} style={uiStyles.stackSm}>
               <Label tone={turn.role === 'apm' ? 'accent' : 'inkMuted'}>

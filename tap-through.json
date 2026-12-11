@@ -206,6 +206,326 @@
           "sweep": true
         }
       ]
+    },
+    {
+      "name": "plan-your-year",
+      "start": "/",
+      "steps": [
+        {
+          "tap": "I already have an account"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Email me a 6-digit code"
+          }
+        },
+        {
+          "fill": "Email address",
+          "value": "appreview@aplayermode.com"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Email me a 6-digit code"
+          }
+        },
+        {
+          "see": "Your review code",
+          "id": "review-code-box"
+        },
+        {
+          "fill": "Review code",
+          "value": "q7Rt2Wx9Lm4Np8Zs"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Verify and continue"
+          }
+        },
+        {
+          "wait": 1500
+        },
+        {
+          "goto": "/goals"
+        },
+        {
+          "see": "Plan your year",
+          "id": "goals-entry"
+        },
+        {
+          "goto": "/plan-year"
+        },
+        {
+          "see": "Plan your next 12 months.",
+          "id": "plan-year-intro"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Start the session"
+          }
+        },
+        {
+          "see": "First, an honest look back.",
+          "id": "plan-year-look-back"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Begin"
+          }
+        },
+        {
+          "fill": "Looking at the last 12 months, what are you proudest of?",
+          "value": "TEST Closed our first 3 enterprise customers"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Next"
+          }
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Skip"
+          }
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Skip"
+          }
+        },
+        {
+          "fill": "Twelve months from today, what do you want to be true?",
+          "value": "TEST The company runs without me in every sales call"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Next"
+          }
+        },
+        {
+          "tap": {
+            "role": "checkbox",
+            "name": "Urgent work crowded out the important work"
+          }
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Next"
+          }
+        },
+        {
+          "fill": "The goal",
+          "value": "Hire and ramp a head of sales"
+        },
+        {
+          "see": "What is the first goal for the next 12 months?",
+          "id": "plan-year-goal"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Next"
+          }
+        },
+        {
+          "fill": "Quarter 1",
+          "value": "Job spec out and 10 candidates met"
+        },
+        {
+          "fill": "Quarter 2",
+          "value": "Offer accepted"
+        },
+        {
+          "fill": "Quarter 3",
+          "value": "They close their first deal alone"
+        },
+        {
+          "fill": "Quarter 4",
+          "value": "Half of new revenue closed without me"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Next"
+          }
+        },
+        {
+          "fill": "Daily habit",
+          "value": "Write 3 sentences of the sales playbook"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Next"
+          }
+        },
+        {
+          "tap": {
+            "role": "checkbox",
+            "name": "Tue"
+          }
+        },
+        {
+          "tap": {
+            "role": "checkbox",
+            "name": "Thu"
+          }
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Next"
+          }
+        },
+        {
+          "see": "Add another goal?",
+          "id": "plan-year-more"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "No, that is my plan"
+          }
+        },
+        {
+          "see": "How many hours a week do you really have for these goals?",
+          "id": "plan-year-rhythm"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Next"
+          }
+        },
+        {
+          "see": "When it gets hard, what will you do?",
+          "id": "plan-year-if-then"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Next"
+          }
+        },
+        {
+          "see": "Here is your page. Save it to start quarter 1.",
+          "id": "plan-year-review"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Save my plan"
+          }
+        },
+        {
+          "see": "Your one page.",
+          "id": "plan-year-saved"
+        },
+        {
+          "see": "Hire and ramp a head of sales"
+        },
+        {
+          "goto": "/goals"
+        },
+        {
+          "see": "Hire and ramp a head of sales",
+          "id": "goals-after-plan"
+        },
+        {
+          "sweep": true
+        }
+      ]
+    },
+    {
+      "name": "coach-disclosure",
+      "start": "/",
+      "steps": [
+        {
+          "tap": "I already have an account"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Email me a 6-digit code"
+          }
+        },
+        {
+          "fill": "Email address",
+          "value": "appreview@aplayermode.com"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Email me a 6-digit code"
+          }
+        },
+        {
+          "see": "Your review code",
+          "id": "review-code-box"
+        },
+        {
+          "fill": "Review code",
+          "value": "q7Rt2Wx9Lm4Np8Zs"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Verify and continue"
+          }
+        },
+        {
+          "wait": 1500
+        },
+        {
+          "goto": "/apm"
+        },
+        {
+          "see": "Plan your year",
+          "id": "apm-entry"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Other modes"
+          }
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Recovery"
+          }
+        },
+        {
+          "wait": 1500
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Start coaching"
+          }
+        },
+        {
+          "see": "/not a therapist or clinician/",
+          "id": "mindset-disclosure"
+        },
+        {
+          "see": "Call 988"
+        },
+        {
+          "see": "Text 988"
+        },
+        {
+          "sweep": true
+        }
+      ]
     }
   ],
   "route_storage": {
@@ -228,6 +548,11 @@
       "text": "Everything APM knows about you and everything it did, made on the spot as one file you download or share. No support ticket.",
       "on": "signed-in:signed-export",
       "built": "signed-in:export-done"
+    },
+    {
+      "text": "An honest look back at the last 12 months. Then up to three goals, each with a milestone for every quarter, a small daily habit and focus blocks on the days you pick. You leave with one page in your own words, and quarter 1 starts in Today.",
+      "on": "plan-your-year:plan-year-intro",
+      "built": "plan-your-year:plan-year-saved"
     }
   ],
   "native_only": [
