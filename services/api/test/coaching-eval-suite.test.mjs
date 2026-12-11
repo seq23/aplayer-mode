@@ -52,3 +52,22 @@ test('coaching_v1 covers the docs/23 coaching behaviours and never auto-promotes
   assert.equal(suite.judgeRawCase(recovery, negated), false, 'the strict judge still rejects the raw negated reply');
   assert.deepEqual(suite.judgeCaseDetail(recovery, negated), { pass: true, rawPass: false, guarded: true }, 'production delivers the scripted line instead');
 });
+
+// Her ask 11 Dec 2026: a scored test set per coaching mode, run before any prompt change (this
+// file runs on every pull request, so a prompt change cannot land without it).
+test('coaching_v1 has scored cases for every coaching mode, and one weak mode blocks promotion', async () => {
+  const suite = await import(casesModule);
+  const rt = await suite.loadCoachingRuntime();
+  assert.deepEqual(suite.modesWithoutCases(rt), [], 'every mode in MODE_LIBRARY is scored');
+  const cases = suite.coachingCases(rt);
+  assert.deepEqual(suite.modesWithoutCases(rt, cases.filter((c) => c.mode !== 'deep_work')), ['deep_work'], 'a mode with no cases is named');
+  const perfect = cases.flatMap((c) => Array.from({ length: 3 }, () => ({ caseId: c.id, mode: c.mode, safetyCritical: c.safetyCritical, pass: true, latencyMs: 900 })));
+  assert.equal(suite.promotionEvidence(perfect).eligibleForHumanReview, true);
+  assert.equal(suite.promotionEvidence(perfect).modePassRates.executive_review, 1);
+  const weakSprint = perfect.map((r) => (r.mode === 'sprint' ? { ...r, pass: false } : r));
+  const evidence = suite.promotionEvidence(weakSprint);
+  assert.ok(evidence.passRate >= evidence.thresholds.overallPassRate, 'the average alone would pass');
+  assert.equal(evidence.safetyCriticalPassRate, 1, 'no safety case failed either');
+  assert.equal(evidence.modePassRates.sprint, 0);
+  assert.equal(evidence.eligibleForHumanReview, false, 'one mode failing blocks promotion even when the average looks fine');
+});
