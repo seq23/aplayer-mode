@@ -8,6 +8,8 @@ agent has to know before it spends anything or ships anything.
 
 Read `~/Brains/a-player-mode.md` (this app's facts, priorities, voice and settled decisions) and `~/Brains/spry.md` (what every Spry Labs app shares) before any work. New business facts go to the brain via Boss OS, not into this repo or memory. Repo how-tos stay in `docs/`.
 
+**Design:** read `DESIGN.md` (tokens, components, do / don't) before building or changing any screen, page, email or store asset.
+
 ## Cost: nothing paid
 
 **Nothing paid.** No scheduled or CI-triggered workflow in this repository may make a paid model
