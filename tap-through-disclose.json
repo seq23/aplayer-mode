@@ -1,0 +1,250 @@
+{
+  "app": "A Player Mode",
+  "brand": "a-player-mode",
+  "about": "Every coaching role opens on its not-a-therapist line with Call 988 and Text 988 as real links, on the first screen of each mode before a word is sent (11 Dec 2026 disclosure audit), signed in as the review account. Sample data only; nothing real is touched.",
+  "journeys": [
+    {
+      "name": "coach-disclosure-every-role",
+      "start": "/",
+      "steps": [
+        {
+          "tap": "I already have an account"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Email me a 6-digit code"
+          }
+        },
+        {
+          "fill": "Email address",
+          "value": "appreview@aplayermode.com"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Email me a 6-digit code"
+          }
+        },
+        {
+          "see": "Your review code",
+          "id": "review-code-box"
+        },
+        {
+          "fill": "Review code",
+          "value": "q7Rt2Wx9Lm4Np8Zs"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Verify and continue"
+          }
+        },
+        {
+          "wait": 1500
+        },
+        {
+          "goto": "/apm"
+        },
+        {
+          "see": "/I am your AI coach, not a therapist or clinician/"
+        },
+        {
+          "see": {
+            "role": "link",
+            "name": "Call 988"
+          },
+          "id": "standard-988"
+        },
+        {
+          "see": {
+            "role": "link",
+            "name": "Text 988"
+          }
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Other modes"
+          }
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "High-Pressure Coaching"
+          },
+          "then": {
+            "role": "button",
+            "name": "Exit High-Pressure Coaching"
+          }
+        },
+        {
+          "see": "/I am your AI coach, not a therapist or clinician/"
+        },
+        {
+          "see": {
+            "role": "link",
+            "name": "Call 988"
+          },
+          "id": "high-pressure-988"
+        },
+        {
+          "see": {
+            "role": "link",
+            "name": "Text 988"
+          }
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Executive Review"
+          },
+          "then": {
+            "role": "button",
+            "name": "Exit Executive Review"
+          }
+        },
+        {
+          "see": "/I am your AI coach, not a therapist or clinician/"
+        },
+        {
+          "see": {
+            "role": "link",
+            "name": "Call 988"
+          },
+          "id": "executive-review-988"
+        },
+        {
+          "see": {
+            "role": "link",
+            "name": "Text 988"
+          }
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Sprint"
+          }
+        },
+        {
+          "tap": {
+            "role": "radio",
+            "name": "3 days"
+          },
+          "then": {
+            "role": "button",
+            "name": "Declare sprint complete"
+          }
+        },
+        {
+          "see": "/I am your AI coach, not a therapist or clinician/"
+        },
+        {
+          "see": {
+            "role": "link",
+            "name": "Call 988"
+          },
+          "id": "sprint-988"
+        },
+        {
+          "see": {
+            "role": "link",
+            "name": "Text 988"
+          }
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Deep Work"
+          }
+        },
+        {
+          "tap": {
+            "role": "radio",
+            "name": "25 minutes"
+          },
+          "then": {
+            "role": "button",
+            "name": "End the block early"
+          }
+        },
+        {
+          "see": "/I am your AI coach, not a therapist or clinician/"
+        },
+        {
+          "see": {
+            "role": "link",
+            "name": "Call 988"
+          },
+          "id": "deep-work-988"
+        },
+        {
+          "see": {
+            "role": "link",
+            "name": "Text 988"
+          }
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Recovery"
+          },
+          "then": {
+            "role": "button",
+            "name": "Declare my return (resumes tomorrow)"
+          }
+        },
+        {
+          "see": "/behavioral mindset coach, and I am an AI coach, not a therapist or clinician/"
+        },
+        {
+          "see": {
+            "role": "link",
+            "name": "Call 988"
+          },
+          "id": "recovery-988"
+        },
+        {
+          "see": {
+            "role": "link",
+            "name": "Text 988"
+          }
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Start coaching"
+          }
+        },
+        {
+          "see": "/behavioral mindset coach, and I am an AI coach, not a therapist or clinician/",
+          "id": "recovery-chat-988"
+        },
+        {
+          "see": {
+            "role": "link",
+            "name": "Call 988"
+          }
+        },
+        {
+          "sweep": true
+        }
+      ]
+    }
+  ],
+  "route_storage": {
+    "apm.preview.session.v1": {
+      "kind": "account"
+    },
+    "apm.preview.state.v1": {
+      "consents": {
+        "ageConfirmedAt": "2026-11-27T12:00:00.000Z",
+        "healthData": {
+          "decision": "declined",
+          "recordedAt": "2026-11-27T12:00:00.000Z",
+          "policyVersion": "2026-10-08"
+        }
+      }
+    }
+  }
+}

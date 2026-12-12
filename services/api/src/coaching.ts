@@ -51,8 +51,8 @@ export interface CoachReply extends Omit<CoachTurn, 'session' | 'modelSlot' | 'c
   /** Active AI coaching persona when invoked on Autopilot (Cindy) or Virtual AI Coach. */
   personaId?: CoachPersonaId;
   /**
-   * On the first reply of every new chat: the AI-coach line, or in the mindset role (Recovery)
-   * the not-a-therapist line with the 988 handoff (her ruling 11 Dec 2026).
+   * On the first reply of every new chat, in every role: AI coach, not a therapist or clinician,
+   * and 988; in the mindset role (Recovery) the mindset line (her ruling 11 Dec 2026).
    */
   disclosure?: CoachSessionDisclosure;
 }

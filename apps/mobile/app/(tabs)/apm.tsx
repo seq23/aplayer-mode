@@ -3,7 +3,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { View } from 'react-native';
 import type { OperatingModeKey } from '@apm/domain';
 import { COACHING_TONE_LABELS } from '@apm/planning';
-import { CINDY_PERSONA_ID, COACH_AI_DISCLOSURE_LINE, CRISIS_LINE_NUMBER, type CoachPersonaId, type CoachSessionDisclosure, type LiveCallPurpose } from '@apm/policy';
+import { CINDY_PERSONA_ID, COACH_AI_DISCLOSURE_LINE, coachSessionDisclosure, type CoachPersonaId, type CoachSessionDisclosure, type LiveCallPurpose } from '@apm/policy';
 import {
   AnswerCard,
   Body,
@@ -40,10 +40,11 @@ import {
   type ModeChangeRequest,
 } from '../../src/api/apmApi';
 import { plainError } from '../../src/api/errors';
-import { externalUrl, openExternal } from '../../src/links/external';
+import { externalUrl, openExternal, type ExternalTarget } from '../../src/links/external';
 import { ReportThis } from '../../src/components/ReportThis';
 import { CoachRosterGrid } from '../../src/components/coach/CoachRosterGrid';
 import { CoachClipPlayer } from '../../src/components/coach/CoachClipPlayer';
+import { CrisisLineButtons } from '../../src/components/coach/CrisisLineButtons';
 import { VoiceInControl, VoiceNoteBar } from '../../src/components/coach/VoiceNotePlayer';
 import { LiveCallSession } from '../../src/components/coach/LiveCallSession';
 import { visibleRosterForTier } from '../../src/components/coach/roster';
@@ -68,20 +69,20 @@ type ChatTurn = {
   voiceNoteUrl?: string | null;
 };
 
-/** The line that opens a chat; in the mindset role it is the not-a-therapist line with the 988 buttons beside it. */
-function CoachDisclosureLine({ disclosure }: { disclosure: CoachSessionDisclosure }) {
+/** The line that opens a chat in every role: AI coach, not a therapist or clinician, with Call 988 and Text 988 one tap away. */
+function CoachDisclosureLine({ disclosure, divider = true }: { disclosure: CoachSessionDisclosure; divider?: boolean }) {
   return (
     <View style={uiStyles.stackSm}>
       <Muted>{disclosure.text}</Muted>
-      {disclosure.mindset ? (
-        <Row wrap gap="xs">
-          <Button label={`Call ${CRISIS_LINE_NUMBER}`} webHref={externalUrl({ kind: 'call', number: CRISIS_LINE_NUMBER })} icon="phone" variant="secondary" onPress={() => void openExternal({ kind: 'call', number: CRISIS_LINE_NUMBER })} />
-          <Button label={`Text ${CRISIS_LINE_NUMBER}`} webHref={externalUrl({ kind: 'text', number: CRISIS_LINE_NUMBER })} icon="message-square" variant="secondary" onPress={() => void openExternal({ kind: 'text', number: CRISIS_LINE_NUMBER })} />
-        </Row>
-      ) : null}
-      <Divider />
+      <CrisisLineButtons />
+      {divider ? <Divider /> : null}
     </View>
   );
+}
+
+/** A safety resource's action as a link the phone and the web build can both open. */
+function safetyTarget(action: { kind: 'call' | 'text' | 'url'; value: string }): ExternalTarget {
+  return action.kind === 'url' ? { kind: 'web', url: action.value } : { kind: action.kind, number: action.value };
 }
 
 function formatWhen(value?: string): string {
@@ -110,7 +111,7 @@ export default function ApmScreen() {
   const [showLiveVoice, setShowLiveVoice] = useState(false);
   /** plan_year when the call was opened from Plan your year: the coach opens as that session. */
   const [livePurpose, setLivePurpose] = useState<LiveCallPurpose>('coaching');
-  /** The server's line for this chat (first reply): AI coach, or not-a-therapist + 988 in the mindset role. */
+  /** The server's line for this chat (first reply); before it arrives, the same line for the active mode. */
   const [disclosure, setDisclosure] = useState<CoachSessionDisclosure>();
   const params = useLocalSearchParams<{ call?: string }>();
   const [previewClip, setPreviewClip] = useState<{ title: string; coachName: string; videoUrl: string | null; posterUrl: string | null; transcript: string; clipRef: string }>();
@@ -348,6 +349,7 @@ export default function ApmScreen() {
         {modeState?.todayEffect ? <Body muted>Today: {modeState.todayEffect.summary}</Body> : null}
         {!turns.length ? (
           <>
+            <CoachDisclosureLine disclosure={coachSessionDisclosure(activeMode)} divider={false} />
             <Body muted>{activeMode === 'executive_review' ? 'Executive Review sorts what is already in your head. No new ideas, no questions.' : activeMode === 'deep_work' ? 'You are in a focus block. Coaching is here if you need it; otherwise stay on the task.' : 'A few short questions, then you are back to your morning plan with one clear next step.'}</Body>
             <Button label={coachingBusy ? 'Starting…' : activeMode === 'executive_review' ? 'Run Executive Review' : 'Start coaching'} large icon="message-circle" busy={coachingBusy} onPress={() => send({})} />
           </>
@@ -369,7 +371,7 @@ export default function ApmScreen() {
 
       {turns.length ? (
         <Card>
-          {disclosure ? <CoachDisclosureLine disclosure={disclosure} /> : null}
+          <CoachDisclosureLine disclosure={disclosure ?? coachSessionDisclosure(activeMode)} />
           {turns.map((turn, index) => (
             <View key={`${turn.role}-${index}`} style={uiStyles.stackSm}>
               <Label tone={turn.role === 'apm' ? 'accent' : 'inkMuted'}>
@@ -403,7 +405,7 @@ export default function ApmScreen() {
                 <View key={resource.label} style={uiStyles.stackSm}>
                   <CardTitle>{resource.label}</CardTitle>
                   <Body>{resource.detail}</Body>
-                  {resource.action ? <Button label={resource.action.kind === 'url' ? 'Open' : resource.action.kind === 'text' ? `Text ${resource.action.value}` : `Call ${resource.action.value}`} variant="destructive" onPress={() => { const action = resource.action!; void openExternal(action.kind === 'url' ? { kind: 'web', url: action.value } : { kind: action.kind, number: action.value }); }} /> : null}
+                  {resource.action ? <Button label={resource.action.kind === 'url' ? 'Open' : resource.action.kind === 'text' ? `Text ${resource.action.value}` : `Call ${resource.action.value}`} variant="destructive" webHref={externalUrl(safetyTarget(resource.action))} onPress={() => void openExternal(safetyTarget(resource.action!))} /> : null}
                 </View>
               ))}
             </Card>

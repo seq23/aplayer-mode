@@ -8,7 +8,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { COACH_AI_DISCLOSURE_LINE, COACH_LIVE_NOTICE, type CoachAccessTier, type LiveCallPurpose } from '@apm/policy';
 import type { CoachPersonaRosterItem } from '../../api/apmApi';
-import { openExternal } from '../../links/external';
 import { PREVIEW, PREVIEW_COPY } from '../../preview/flag';
 import { startVideoOrVoice, videoFallbackLine, type CallView, type CoachCallMode } from '../../media/avatarSession';
 import { callRuntimePlatform, openAppSettings } from '../../media/callRuntime';
@@ -19,6 +18,7 @@ import { isCompletedCindyCall } from '../../ratingPrompt';
 import { radius, spacing, useTheme, useThemedStyles, type Theme } from '../../theme';
 import { Body, Button, CallControl, Card, CardTitle, ErrorState, Fill, Label, Muted, Pill, Row, Small, Stack } from '../ui';
 import { CoachVideoView } from './CoachVideoView';
+import { CrisisLineButtons } from './CrisisLineButtons';
 import { CoachAvatar, CoachCharacterNotice } from './CoachAvatar';
 
 export interface LiveCallSessionProps {
@@ -154,10 +154,7 @@ export function LiveCallSession({ tier, persona, accessToken, liveSecondsRemaini
           <Label tone="danger">Live call stopped · Support right now</Label>
           <CardTitle>988 Suicide & Crisis Lifeline</CardTitle>
           <Body>Call or text 988 (US & Canada) for free, confidential support 24/7, or contact your local emergency services or a clinician.</Body>
-          <Row wrap gap="xs">
-            <Button label="Call 988" variant="destructive" onPress={() => void openExternal({ kind: 'call', number: '988' })} />
-            <Button label="Text 988" variant="secondary" onPress={() => void openExternal({ kind: 'text', number: '988' })} />
-          </Row>
+          <CrisisLineButtons urgent />
         </Card>
       ) : null}
 

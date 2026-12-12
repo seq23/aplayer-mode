@@ -11,9 +11,9 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['apps/mobile/**', 'packages/**', 'services/api/src/coach/**', 'package.json', '.github/workflows/app-preview.yml', 'tap-through.json', 'tap-through-live-call.json', 'tap-through-review.json', 'tap-through-plan-year.json']
+    paths: ['apps/mobile/**', 'packages/**', 'services/api/src/coach/**', 'package.json', '.github/workflows/app-preview.yml', 'tap-through.json', 'tap-through-live-call.json', 'tap-through-review.json', 'tap-through-plan-year.json', 'tap-through-disclose.json']
   pull_request:
-    paths: ['apps/mobile/**', 'packages/**', 'services/api/src/coach/**', 'package.json', '.github/workflows/app-preview.yml', 'tap-through.json', 'tap-through-live-call.json', 'tap-through-review.json', 'tap-through-plan-year.json']
+    paths: ['apps/mobile/**', 'packages/**', 'services/api/src/coach/**', 'package.json', '.github/workflows/app-preview.yml', 'tap-through.json', 'tap-through-live-call.json', 'tap-through-review.json', 'tap-through-plan-year.json', 'tap-through-disclose.json']
 permissions:
   contents: read
   pull-requests: write
@@ -110,3 +110,12 @@ jobs:
       target: ${{ needs.preview.outputs.url }}
       flow_file: tap-through-plan-year.json
       label: plan-year
+  # Every coaching role's not-a-therapist line with Call 988 and Text 988 as real links, before a word
+  # is sent (11 Dec 2026 disclosure audit); its own file because each flow holds at most 40 steps.
+  tap-through-disclose:
+    needs: preview
+    uses: seq23/boss-os/.github/workflows/tap-through.yml@main
+    with:
+      target: ${{ needs.preview.outputs.url }}
+      flow_file: tap-through-disclose.json
+      label: coach-disclosure

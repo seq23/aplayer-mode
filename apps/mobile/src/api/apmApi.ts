@@ -138,7 +138,7 @@ export interface CoachReplyView {
   personaId?: CoachPersonaId;
   /** Required R-PRF-02 AI persona disclosure line. */
   aiDisclosureLine?: string;
-  /** First reply of every new chat: the AI-coach line, or the not-a-therapist line with 988 in the mindset role. */
+  /** First reply of every new chat: AI coach, not a therapist or clinician, and 988 (the mindset line in Recovery). */
   disclosure?: CoachSessionDisclosure;
   /** Relative Worker path to stream Layer 2 voice-note MP3 when voiceNote: true. */
   voiceNoteUrl?: string | null;
