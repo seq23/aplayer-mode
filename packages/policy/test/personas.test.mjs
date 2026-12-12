@@ -3,6 +3,10 @@ import assert from 'node:assert/strict';
 import {
   CINDY_PERSONA_ID,
   COACH_AI_DISCLOSURE_LINE,
+  COACH_CHAT_DISCLOSURE,
+  CRISIS_LINE_NUMBER,
+  MINDSET_COACH_DISCLOSURE,
+  coachSessionDisclosure,
   COACH_MEDIA_LIMITS,
   COACH_PERSONAS,
   COACH_PERSONA_IDS,
@@ -75,4 +79,22 @@ test('hard media caps & unit-economics guardrails match docs/39', () => {
   assert.deepEqual(COACH_MEDIA_LIMITS.perUserMonthlyMicroUsd, { full_coach: 30_000_000, cindy_only: 8_500_000 });
   assert.equal(COACH_MEDIA_LIMITS.globalDailyMicroUsdDefault, 250_000_000);
   assert.equal(COACH_MEDIA_LIMITS.dynamicClipRetentionDays, 30);
+});
+
+// 11 Dec 2026 disclosure audit: every chat role, not only the mindset coach, opens by saying it is
+// an AI and not a therapist or clinician, and names 988. Safety text, so the lines are pinned.
+test('chat start: every coaching role says AI, not a therapist or clinician, and names 988', () => {
+  const modes = ['standard', 'high_pressure', 'executive_review', 'sprint', 'recovery', 'deep_work', 'some_future_mode'];
+  for (const mode of modes) {
+    const { text } = coachSessionDisclosure(mode);
+    assert.match(text, /\bAI coach\b/, `${mode}: says it is an AI coach`);
+    assert.match(text, /not a therapist or clinician/, `${mode}: says it is not a therapist or clinician`);
+    assert.match(text, /not therapy/, `${mode}: says this is not therapy`);
+    assert.ok(text.includes(`call or text ${CRISIS_LINE_NUMBER}`), `${mode}: names call or text 988`);
+    assert.doesNotMatch(text, /cognitive/i, `${mode}: the clinical name never appears`);
+  }
+  assert.equal(coachSessionDisclosure('recovery').text, MINDSET_COACH_DISCLOSURE, 'Recovery is the mindset role');
+  assert.equal(coachSessionDisclosure('standard').text, COACH_CHAT_DISCLOSURE);
+  assert.equal(COACH_CHAT_DISCLOSURE, 'I am your AI coach, not a therapist or clinician, and this is not therapy. If you are in crisis, call or text 988 (US).');
+  assert.equal(CRISIS_LINE_NUMBER, '988');
 });

@@ -5,7 +5,8 @@
 //     goals twice); a second loss, a 5xx or an empty answer is never shown as saved;
 //   * Strategic Patience (409 patience_gate) becomes the declared-choice step, and only that
 //     button sends confirmPivot;
-//   * the mindset role's not-a-therapist line comes with Call 988 and Text 988 on the APM tab;
+//   * every coaching role's not-a-therapist line comes with Call 988 and Text 988 on the APM tab,
+//     before a word is sent (11 Dec disclosure audit);
 //   * no year number and no "New Year" in the session's copy: it runs any month.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -125,19 +126,34 @@ test('the server\'s problem lines reach the member; codes never do', () => {
   assert.deepEqual(e.problems, ['Goal 1 needs a title.']);
 });
 
-test('APM tab: the chat opens on the server\'s line; the mindset line has Call 988 and Text 988', async () => {
+test('APM tab: every role opens on its not-a-therapist line with Call 988 and Text 988, before a word is sent', async () => {
   const apm = await readFile(join(appDir, 'app/(tabs)/apm.tsx'), 'utf8');
-  assert.match(apm, /if \(result\.disclosure\) setDisclosure\(result\.disclosure\)/, 'the first reply\'s disclosure is kept');
-  assert.match(apm, /\{disclosure \? <CoachDisclosureLine disclosure=\{disclosure\} \/> : null\}\s*\{turns\.map\(/, 'it shows above the first turn');
-  assert.match(apm, /disclosure\.mindset \? \(/);
-  assert.match(apm, /openExternal\(\{ kind: 'call', number: CRISIS_LINE_NUMBER \}\)/);
-  assert.match(apm, /openExternal\(\{ kind: 'text', number: CRISIS_LINE_NUMBER \}\)/);
-  assert.match(apm, /webHref=\{externalUrl\(\{ kind: 'call', number: CRISIS_LINE_NUMBER \}\)\}/, 'on the web build Call 988 is a real tel: link');
-  assert.match(apm, /webHref=\{externalUrl\(\{ kind: 'text', number: CRISIS_LINE_NUMBER \}\)\}/, 'on the web build Text 988 is a real sms: link');
+  const line = apm.slice(apm.indexOf('function CoachDisclosureLine'), apm.indexOf('function safetyTarget'));
+  assert.match(line, /<Muted>\{disclosure\.text\}<\/Muted>\s*<CrisisLineButtons \/>/, 'the 988 buttons sit under the line in every role, never behind a flag');
+  // First screen: inside the "no chat yet" block, above Start coaching, for the mode on screen.
+  const firstScreen = apm.slice(apm.indexOf('{!turns.length ? ('), apm.indexOf("label={coachingBusy ? 'Starting…'"));
+  assert.match(firstScreen, /<CoachDisclosureLine disclosure=\{coachSessionDisclosure\(activeMode\)\}/, 'shown before Start coaching');
+  // In the chat: the server's line, and until it arrives the same line for the mode, above the first turn.
+  assert.match(apm, /if \(result\.disclosure\) setDisclosure\(result\.disclosure\)/);
+  assert.match(apm, /<CoachDisclosureLine disclosure=\{disclosure \?\? coachSessionDisclosure\(activeMode\)\} \/>\s*\{turns\.map\(/, 'always above the first turn');
+  assert.doesNotMatch(apm, /\.mindset\b/, 'no role is left without the buttons');
+  // Safety-stop buttons are real links on the web build too.
+  assert.match(apm, /variant="destructive" webHref=\{externalUrl\(safetyTarget\(resource\.action\)\)\}/);
+
+  const buttons = await readFile(join(appDir, 'src/components/coach/CrisisLineButtons.tsx'), 'utf8');
+  assert.match(buttons, /webHref=\{externalUrl\(\{ kind: 'call', number: CRISIS_LINE_NUMBER \}\)\}/, 'on the web build Call 988 is a real tel: link');
+  assert.match(buttons, /webHref=\{externalUrl\(\{ kind: 'text', number: CRISIS_LINE_NUMBER \}\)\}/, 'on the web build Text 988 is a real sms: link');
+  assert.match(buttons, /openExternal\(\{ kind: 'call', number: CRISIS_LINE_NUMBER \}\)/);
+  assert.match(buttons, /openExternal\(\{ kind: 'text', number: CRISIS_LINE_NUMBER \}\)/);
+  const call = await readFile(join(appDir, 'src/components/coach/LiveCallSession.tsx'), 'utf8');
+  assert.match(call, /<CrisisLineButtons urgent \/>/, 'the live-call safety stop uses the same buttons');
+  assert.doesNotMatch(call, /openExternal\(\{ kind: '(call|text)', number: '988' \}\)/, 'no onPress-only 988 button left');
+
   const personas = await readFile(join(repoDir, 'packages/policy/src/personas.ts'), 'utf8');
   assert.match(personas, /export const CRISIS_LINE_NUMBER = '988';/);
   // Safety text, pinned word for word (her ruling 11 Dec 2026).
   assert.ok(personas.includes("'I am your behavioral mindset coach, and I am an AI coach, not a therapist or clinician. This is not therapy: I do not diagnose or treat anything. If you are in crisis, call or text 988 (US).'"));
+  assert.ok(personas.includes("'I am your AI coach, not a therapist or clinician, and this is not therapy. If you are in crisis, call or text 988 (US).'"));
 });
 
 test('entry points: Plan your year opens from the APM and Goals tabs, and the call opens as plan_year', async () => {
@@ -174,4 +190,28 @@ test('the preview workflow walks Plan your year to the saved page and the mindse
   for (const id of ['plan-year-intro', 'plan-year-saved', 'mindset-disclosure']) assert.ok(ids.includes(id), `the flow reaches ${id}`);
   const saved = steps.findIndex((s) => s.id === 'plan-year-saved');
   assert.ok(steps.slice(0, saved).some((s) => s.tap?.name === 'Save my plan'), 'the saved page is reached by tapping Save, not opened directly');
+});
+
+test('the preview workflow walks every coaching role to its line and 988 links (tap-through-disclose.json)', async () => {
+  const flow = JSON.parse(await readFile(join(repoDir, 'tap-through-disclose.json'), 'utf8'));
+  const workflow = await readFile(join(repoDir, '.github/workflows/app-preview.yml'), 'utf8');
+  assert.match(workflow, /flow_file: tap-through-disclose\.json/, 'the preview workflow runs this flow');
+  assert.equal((workflow.match(/'tap-through-disclose\.json'/g) ?? []).length, 2, 'a change to the flow file starts the preview on push and on pull request');
+  const steps = flow.journeys.flatMap((j) => j.steps);
+  assert.ok(steps.length <= 40, `${steps.length} steps; one flow holds 40`);
+  const apm = await readFile(join(appDir, 'app/(tabs)/apm.tsx'), 'utf8');
+  const modeLabelBlock = apm.match(/const MODE_LABEL[^;]+;/)[0];
+  const modeLabels = [...modeLabelBlock.matchAll(/(\w+): '([^']+)'/g)].filter(([, key]) => ['high_pressure', 'executive_review', 'sprint', 'recovery', 'deep_work'].includes(key)).map(([, , label]) => label);
+  assert.equal(modeLabels.length, 5, 'every mode but Standard (the start) is switched to');
+  for (const label of modeLabels) {
+    const at = steps.findIndex((s) => s.tap?.name === label);
+    assert.ok(at > 0, `the flow switches to ${label}`);
+    const after = steps.slice(at, at + 6);
+    assert.ok(after.some((s) => s.see?.role === 'link' && s.see?.name === 'Call 988'), `${label}: Call 988 is a real link`);
+    assert.ok(after.some((s) => s.see?.role === 'link' && s.see?.name === 'Text 988'), `${label}: Text 988 is a real link`);
+    assert.ok(after.some((s) => typeof s.see === 'string' && /not a therapist or clinician/.test(s.see)), `${label}: the not-a-therapist line`);
+  }
+  // Standard is checked before any Start coaching tap: the first screen, before a word is sent.
+  const firstStart = steps.findIndex((s) => s.tap?.name === 'Start coaching');
+  assert.ok(steps.findIndex((s) => s.id === 'standard-988') < firstStart);
 });

@@ -37,27 +37,27 @@ export const COACH_AI_DISCLOSURE_LINE =
 /**
  * Her ruling 11 Dec 2026: "behavioral mindset coach stays and she needs to clearly state she isnt a
  * therapist but ppl want it". The Mindset Coach role is the coaching that resets you after an off
- * day: Recovery mode. Its line opens every new chat and every call in that mode; every other chat
- * start carries COACH_AI_DISCLOSURE_LINE (same kind of disclosure). The clinical name for this
- * style of coaching never appears (apps/mobile/test/app-review.test.mjs).
+ * day: Recovery mode. Its line opens every new chat and every call in that mode. Every other chat
+ * role opens on COACH_CHAT_DISCLOSURE (11 Dec disclosure audit: the roster line alone was weak):
+ * AI, not a therapist or clinician, and 988. The app shows Call 988 and Text 988 beside the line in
+ * EVERY role, on the first screen, before a word is sent. The clinical name for this style of
+ * coaching never appears (apps/mobile/test/app-review.test.mjs).
  */
-/** The US crisis line the mindset disclosure names; the app's Call and Text buttons dial it. */
+/** The US crisis line every chat-start line names; the app's Call and Text buttons dial it. */
 export const CRISIS_LINE_NUMBER = '988';
 export const MINDSET_COACH_MODES: ReadonlyArray<string> = ['recovery'];
 export const MINDSET_COACH_DISCLOSURE =
   'I am your behavioral mindset coach, and I am an AI coach, not a therapist or clinician. This is not therapy: I do not diagnose or treat anything. If you are in crisis, call or text 988 (US).';
+export const COACH_CHAT_DISCLOSURE =
+  'I am your AI coach, not a therapist or clinician, and this is not therapy. If you are in crisis, call or text 988 (US).';
 
 export interface CoachSessionDisclosure {
   text: string;
-  /** True in the mindset role: the app shows the 988 crisis buttons beside the line. */
-  mindset: boolean;
 }
 
-/** The line that opens a new coaching chat in this mode. */
+/** The line that opens a coaching chat in this mode (every mode names AI, not a therapist, and 988). */
 export function coachSessionDisclosure(mode: string): CoachSessionDisclosure {
-  return MINDSET_COACH_MODES.includes(mode)
-    ? { text: MINDSET_COACH_DISCLOSURE, mindset: true }
-    : { text: COACH_AI_DISCLOSURE_LINE, mindset: false };
+  return { text: MINDSET_COACH_MODES.includes(mode) ? MINDSET_COACH_DISCLOSURE : COACH_CHAT_DISCLOSURE };
 }
 
 export type LiveCallPurpose = 'coaching' | 'plan_year';
