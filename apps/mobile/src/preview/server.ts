@@ -16,7 +16,8 @@ import {
 import {
   BUILTIN_MODES, CONSUMER_HEALTH_POLICY_VERSION, buildDailyPlan, calendarDateInTimezone, coachingCheckIn, composeAgenda, continuityView,
   dayInsight, dayStateFromGraph, detectDrift, firstWeekProgramme, generateGoalPlan, isPlanEligible, midDayReplanDecision, planContextFromGraph,
-  scoreAgendaDay, suggestPillarReview, weeklyDebrief, weeklyReviewDue, withCompletionStatus,
+  scoreAgendaDay, suggestPillarReview, weeklyDebrief, weeklyReviewDue, weekStartFor, withCompletionStatus,
+  type DebriefMilestoneProgressRecord, type TeamDeliveryFeedbackRecord,
   buildOnePagePlan, validateYearPlan,
   type DailyAgenda, type GoalPlan, type IntakeInstallPayload, type PlanEntry, type YearPlanInput,
 } from '@apm/planning';
@@ -60,6 +61,11 @@ interface State {
   yearPlan?: { id: string; startDate: string; plan: YearPlanInput; goalIds: string[]; createdAt: string };
   /** Idempotency ledger for saved next actions in preview mode (production: next_actions.request_id, 0119). */
   nextActionRequests?: Record<string, string>;
+  /** Weekly debrief Part 2B + 2D preview state (production: migration 0120). */
+  debriefMilestoneProgress?: DebriefMilestoneProgressRecord[];
+  debriefTeamFeedback?: TeamDeliveryFeedbackRecord[];
+  debriefPromiseRequests?: Record<string, string>;
+  debriefReviewRequests?: Record<string, string>;
 }
 
 const stamp = () => new Date().toISOString();
@@ -172,6 +178,23 @@ function sampleSurroundings(graph: LifeGraphSnapshot): LifeGraphSnapshot {
       { id: focusId, userId: USER, connectionId: connection.id, provider: 'google', externalEventId: 'sample-focus', title: 'Focus time', startsAt: tomorrowAt(9, 30), endsAt: tomorrowAt(11), allDay: false, availability: 'busy', recurrence: {}, organizer: { self: true }, attendees: [], deleted: false },
     ],
     people: [person],
+    commitments: [
+      {
+        id: id(), userId: USER, title: 'Send the signed permission slip', owner: 'user', status: 'understood',
+        dueAt: new Date(Date.now() - 86_400_000).toISOString(), recipientLabel: 'School office',
+        confirmedAt: stamp(), protectedBoundary: true, version: 1, provenance: stated(),
+      },
+      {
+        id: id(), userId: USER, title: 'Share the race pacing checklist', owner: 'user', status: 'understood',
+        dueAt: at(17, 0), recipientLabel: 'Running partner', ...(goalId ? { goalId } : {}),
+        confirmedAt: stamp(), version: 1, provenance: stated(),
+      },
+      {
+        id: id(), userId: USER, title: 'Confirm Thursday carpool swap', owner: 'user', status: 'understood',
+        dueAt: at(18, 0), version: 1,
+        provenance: { kind: 'inferred', sourceType: 'outlook', sourceRef: 'sample-msg-1', confidence: 0.84, createdAt: stamp() },
+      },
+    ],
     lifeRelationships: [{ id: id(), userId: USER, personId: person.id, birthday: '1990-03-14', cadenceDays: 14, notes: 'Sample contact', provenance: stated(), createdAt: stamp(), updatedAt: stamp() }],
     lifeAdminItems: [
       { id: id(), userId: USER, kind: 'appointment', title: 'Dentist check-up (sample)', status: 'scheduled', importance: 3, startsAt: at(16, 30), endsAt: at(17), recurrence: {}, details: {}, provenance: stated(), createdAt: stamp(), updatedAt: stamp() },
@@ -406,9 +429,28 @@ function autopilot() {
 
 function debrief(state: TodayState) {
   const foreground = state.today?.agenda.foregroundPriority;
+  const weekStart = weekStartFor(today());
+  const existingReview = s.graph.weeklyReviews.find((r) => r.weekStart === weekStart);
   return weeklyDebrief({
-    today: today(), dayRecords: s.graph.dayRecords, completions: s.graph.planCompletions, diary: s.graph.diaryEntries,
-    ...(foreground ? { foreground: { planId: foreground.planId, label: foreground.label } } : {}), trackFlags: state.today?.agenda.trackFlags ?? [],
+    today: today(),
+    ...(s.graph.identity.timezone ? { timezone: s.graph.identity.timezone } : {}),
+    dayRecords: s.graph.dayRecords,
+    completions: s.graph.planCompletions,
+    diary: s.graph.diaryEntries,
+    ...(foreground ? { foreground: { planId: foreground.planId, label: foreground.label } } : {}),
+    trackFlags: state.today?.agenda.trackFlags ?? [],
+    commitments: s.graph.commitments,
+    people: s.graph.people,
+    goals: s.graph.goals,
+    milestones: s.graph.milestones,
+    evidence: s.graph.evidence,
+    goalPlans: s.graph.goalPlans,
+    ...(s.graph.personalOS ? { personalOS: s.graph.personalOS } : {}),
+    yearPlan: s.yearPlan ?? null,
+    confirmedMilestoneProgress: s.debriefMilestoneProgress ?? [],
+    actions: s.graph.actions,
+    teamFeedback: s.debriefTeamFeedback ?? [],
+    ...(existingReview ? { existingReview } : {}),
   });
 }
 
@@ -586,11 +628,156 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
     graph({ diaryEntries: [...s.graph.diaryEntries, { id: id(), userId: USER, kind: body.kind as 'diary', body: String(body.body ?? ''), localDay: today(), createdAt: stamp() }] });
     return { ...userState(), reply: 'Logged. It will show up in your weekly debrief.' };
   }
-  if (is('GET', 'reviews/weekly')) { const state = userState(); return { debrief: debrief(state), due: state.today?.weeklyReview }; }
+  if (is('GET', 'reviews/weekly')) {
+    const state = userState();
+    return { debrief: debrief(state), due: state.today?.weeklyReview, disclosure: coachSessionDisclosure('standard') };
+  }
   if (is('POST', 'reviews/weekly')) {
     const summary = debrief(userState());
-    const state = graph({ weeklyReviews: [...s.graph.weeklyReviews, { id: id(), userId: USER, weekStart: summary.weekStart, summary: {}, completedAt: stamp(), ...(typeof body.adjustment === 'string' ? { adjustment: body.adjustment } : {}) }] });
-    return { ...state, debrief: summary };
+    const requestId = typeof body.requestId === 'string' ? body.requestId : undefined;
+    const expectedVersion = typeof body.expectedVersion === 'number' ? body.expectedVersion : undefined;
+    const existing = s.graph.weeklyReviews.find((r) => r.weekStart === summary.weekStart);
+    if (requestId && s.debriefReviewRequests?.[requestId]) {
+      return { ...userState(), debrief: summary, replayed: true };
+    }
+    if (expectedVersion !== undefined && (existing?.version ?? 0) !== expectedVersion) {
+      throw new ApiError(409, { error: 'stale_edit', message: 'This debrief changed on another device. Reload to see the latest version.' });
+    }
+    const nextVersion = (existing?.version ?? 0) + 1;
+    const nextReview = {
+      id: existing?.id ?? id(),
+      userId: USER,
+      weekStart: summary.weekStart,
+      summary: {
+        quarterCheck: {
+          status: summary.quarterCheck.status,
+          yearPlanId: summary.quarterCheck.yearPlanId ?? null,
+          quarterIndex: summary.quarterCheck.quarterIndex ?? null,
+        },
+        promisesChecked: summary.promisesCheck.counts,
+        teamNote: {
+          state: summary.teamNote.state,
+          totalDeliveries: summary.teamNote.totalDeliveries,
+          estimatedCount: summary.teamNote.estimatedCount,
+          totalMinutesSaved: summary.teamNote.totalMinutesSaved,
+        },
+      },
+      completedAt: stamp(),
+      updatedAt: stamp(),
+      version: nextVersion,
+      ...(typeof body.adjustment === 'string' && body.adjustment.trim() ? { adjustment: body.adjustment.trim() } : {}),
+    };
+    if (requestId) s.debriefReviewRequests = { ...(s.debriefReviewRequests ?? {}), [requestId]: nextReview.id };
+    const others = s.graph.weeklyReviews.filter((r) => r.weekStart !== summary.weekStart);
+    const state = graph({ weeklyReviews: [...others, nextReview] });
+    return { ...state, debrief: debrief(state), replayed: false };
+  }
+  if (is('POST', 'reviews/weekly/promises')) {
+    const requestId = String(body.requestId ?? '');
+    const title = String(body.title ?? '').trim();
+    const recipientLabel = String(body.recipientLabel ?? '').trim();
+    if (!requestId || !title || !recipientLabel) throw new ApiError(400, { error: 'invalid_request' });
+    const existingId = s.debriefPromiseRequests?.[requestId];
+    if (existingId) {
+      const existing = s.graph.commitments.find((c) => c.id === existingId);
+      if (existing) {
+        const state = userState();
+        return { ...state, commitment: existing, replayed: true, debrief: debrief(state) };
+      }
+    }
+    const dueDate = typeof body.dueDate === 'string' && body.dueDate.trim() ? body.dueDate.trim() : undefined;
+    const commitment = {
+      id: id(), userId: USER, title, owner: 'user' as const, status: 'understood' as const,
+      recipientLabel, confirmedAt: stamp(), protectedBoundary: Boolean(body.protectedBoundary), version: 1,
+      ...(dueDate ? { dueAt: dueDate.length === 10 ? `${dueDate}T12:00:00.000Z` : dueDate } : {}),
+      ...(typeof body.goalId === 'string' ? { goalId: body.goalId } : {}),
+      provenance: stated(),
+    };
+    s.debriefPromiseRequests = { ...(s.debriefPromiseRequests ?? {}), [requestId]: commitment.id };
+    const state = graph({ commitments: [...s.graph.commitments, commitment] });
+    return { ...state, commitment, replayed: false, debrief: debrief(state) };
+  }
+  if (is('POST', 'reviews/weekly/promises/*/confirm')) {
+    const cid = seg[3];
+    const existing = s.graph.commitments.find((c) => c.id === cid);
+    if (!existing) throw new ApiError(404, { error: 'not_found' });
+    const owner: 'user' | 'other' = body.owner === 'other' ? 'other' : 'user';
+    const updated = {
+      ...existing,
+      owner,
+      ...(owner === 'user' && typeof body.recipientLabel === 'string' ? { recipientLabel: body.recipientLabel.trim() } : {}),
+      ...(owner === 'user' && typeof body.goalId === 'string' ? { goalId: body.goalId } : {}),
+      confirmedAt: stamp(),
+      version: (existing.version ?? 1) + 1,
+      provenance: { ...existing.provenance, userCorrectedAt: stamp() },
+    };
+    const state = graph({ commitments: s.graph.commitments.map((c) => (c.id === cid ? updated : c)) });
+    return { ...state, commitment: updated, debrief: debrief(state) };
+  }
+  if (is('PATCH', 'reviews/weekly/promises/*')) {
+    const cid = seg[3];
+    const existing = s.graph.commitments.find((c) => c.id === cid);
+    if (!existing) throw new ApiError(404, { error: 'not_found' });
+    const outcome = String(body.outcome ?? '');
+    if (['closed', 'verified', 'executed'].includes(existing.status)) {
+      if (outcome === 'done') {
+        const state = userState();
+        return { ...state, commitment: existing, replayed: true, debrief: debrief(state) };
+      }
+      throw new ApiError(409, { error: 'commitment_already_done' });
+    }
+    const revisedDueDate = typeof body.revisedDueDate === 'string' && body.revisedDueDate.trim() ? body.revisedDueDate.trim() : undefined;
+    const repairNote = typeof body.repairNote === 'string' && body.repairNote.trim() ? body.repairNote.trim() : undefined;
+    const updated = {
+      ...existing,
+      status: outcome === 'done' ? 'closed' as const : outcome === 'renegotiate' ? 'deferred' as const : 'understood' as const,
+      ...(outcome === 'done' ? { completedAt: stamp() } : {}),
+      ...(outcome === 'renegotiate' ? {
+        ...(revisedDueDate ? { dueAt: revisedDueDate.length === 10 ? `${revisedDueDate}T12:00:00.000Z` : revisedDueDate } : {}),
+        ...(repairNote ? { repairNote } : {}),
+        renegotiatedAt: stamp(),
+      } : {}),
+      confirmedAt: existing.confirmedAt ?? stamp(),
+      version: (existing.version ?? 1) + 1,
+      provenance: { ...existing.provenance, userCorrectedAt: stamp() },
+    };
+    const state = graph({ commitments: s.graph.commitments.map((c) => (c.id === cid ? updated : c)) });
+    return { ...state, commitment: updated, replayed: false, debrief: debrief(state) };
+  }
+  if (is('POST', 'reviews/weekly/quarter-progress')) {
+    const entry: DebriefMilestoneProgressRecord = {
+      id: id(),
+      yearPlanId: String(body.yearPlanId ?? ''),
+      quarterIndex: (Number(body.quarterIndex) || 1) as 1 | 2 | 3 | 4,
+      goalId: String(body.goalId ?? ''),
+      localDay: today(),
+      summary: String(body.summary ?? '').trim(),
+      sourceLabel: String(body.sourceLabel ?? '').trim(),
+      milestoneCompleted: Boolean(body.milestoneCompleted),
+      createdAt: stamp(),
+    };
+    s.debriefMilestoneProgress = [...(s.debriefMilestoneProgress ?? []), entry];
+    save();
+    const state = userState();
+    return { ...state, progress: entry, replayed: false, debrief: debrief(state) };
+  }
+  if (is('PUT', 'reviews/weekly/team/*')) {
+    const actionId = seg[3] ?? '';
+    if (!actionId) throw new ApiError(400, { error: 'invalid_request' });
+    const list = s.debriefTeamFeedback ?? [];
+    const prev = list.find((f) => f.actionId === actionId);
+    const hasMinutes = 'estimatedMinutesSaved' in body;
+    const next: TeamDeliveryFeedbackRecord = {
+      actionId,
+      markedUseful: typeof body.markedUseful === 'boolean' ? body.markedUseful : Boolean(prev?.markedUseful),
+      markedUsefulAt: typeof body.markedUseful === 'boolean' ? (body.markedUseful ? stamp() : undefined) : prev?.markedUsefulAt,
+      estimatedMinutesSaved: hasMinutes ? (body.estimatedMinutesSaved as number | null) : (prev?.estimatedMinutesSaved ?? null),
+      version: (prev?.version ?? 0) + 1,
+    };
+    s.debriefTeamFeedback = [...list.filter((f) => f.actionId !== actionId), next];
+    save();
+    const state = userState();
+    return { ...state, feedback: next, debrief: debrief(state) };
   }
   if (is('POST', 'body/clearance')) return os({ clinicianClearedAt: stamp() });
 

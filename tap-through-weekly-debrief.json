@@ -1,0 +1,128 @@
+{
+  "app": "A Player Mode",
+  "brand": "a-player-mode",
+  "about": "Weekly debrief Parts 2B + 2D: AI disclosure before input, promises check before the single adjustment (overdue first, Done/Still open/Renegotiate, manual promise with alias), quarter check (or Plan your year link), single adjustment save, and weekly team note below with private minutes saved estimate and Activity link. Sample data only; nothing real is touched.",
+  "journeys": [
+    {
+      "name": "weekly-debrief-promises-and-team",
+      "start": "/",
+      "steps": [
+        {
+          "tap": "I already have an account"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Email me a 6-digit code"
+          }
+        },
+        {
+          "fill": "Email address",
+          "value": "appreview@aplayermode.com"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Email me a 6-digit code"
+          }
+        },
+        {
+          "see": "Your review code",
+          "id": "review-code-box"
+        },
+        {
+          "fill": "Review code",
+          "value": "q7Rt2Wx9Lm4Np8Zs"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Verify and continue"
+          }
+        },
+        {
+          "wait": 1500
+        },
+        {
+          "goto": "/review"
+        },
+        {
+          "see": "What did you promise, and to whom?",
+          "id": "promises-check"
+        },
+        {
+          "see": "/I am your AI coach, not a therapist or clinician/",
+          "id": "debrief-ai-disclosure"
+        },
+        {
+          "see": "School office",
+          "id": "protected-promise"
+        },
+        {
+          "see": "Quarter check",
+          "id": "quarter-check"
+        },
+        {
+          "see": "One adjustment for next week",
+          "id": "single-adjustment"
+        },
+        {
+          "see": "What your team did for you",
+          "id": "weekly-team-note"
+        },
+        {
+          "see": "Time saved hasn’t been estimated",
+          "id": "team-unestimated"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Estimate minutes saved"
+          }
+        },
+        {
+          "fill": "Minutes saved net of review (0–600, blank to clear)",
+          "value": "12"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Save estimate"
+          }
+        },
+        {
+          "see": "/Minutes saved · 12, your estimate on 1 of/",
+          "id": "team-estimated"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Record the debrief"
+          }
+        },
+        {
+          "see": "Debrief recorded",
+          "id": "debrief-recorded"
+        },
+        {
+          "sweep": true
+        }
+      ]
+    }
+  ],
+  "route_storage": {
+    "apm.preview.session.v1": {
+      "kind": "account"
+    },
+    "apm.preview.state.v1": {
+      "consents": {
+        "ageConfirmedAt": "2026-11-27T12:00:00.000Z",
+        "healthData": {
+          "decision": "declined",
+          "recordedAt": "2026-11-27T12:00:00.000Z",
+          "policyVersion": "2026-10-08"
+        }
+      }
+    }
+  }
+}

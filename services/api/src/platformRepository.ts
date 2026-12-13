@@ -30,7 +30,7 @@ import { mapCompletion, mapDayRecord, mapGoalPlan, type CompletionRow, type DayR
 
 const qs = (value: string) => encodeURIComponent(value);
 interface DiaryRow { id: string; kind: DiaryEntry['kind']; body: string; local_day: string; created_at: string }
-interface WeeklyReviewRow { id: string; week_start: string; summary: Record<string, unknown> | null; adjustment: string | null; completed_at: string }
+interface WeeklyReviewRow { id: string; week_start: string; summary: Record<string, unknown> | null; adjustment: string | null; version?: number | null; completed_at: string; updated_at?: string | null }
 interface OsChangeRow { id: string; field: OsChangeRequest['field']; proposed: unknown; previous: unknown; reason: string | null; status: OsChangeRequest['status']; created_at: string; applied_at: string | null; effective_from: string | null }
 
 interface ProjectRow {
@@ -43,6 +43,9 @@ interface MilestoneRow {
 interface CommitmentRow {
   id: string; project_id: string | null; goal_id: string | null; person_id: string | null; title: string;
   owner: Commitment['owner']; status: Commitment['status']; due_at: string | null;
+  recipient_label?: string | null; repair_note?: string | null; renegotiated_at?: string | null;
+  confirmed_at?: string | null; completed_at?: string | null; protected_boundary?: boolean | null;
+  version?: number | null;
   provenance_kind: Commitment['provenance']['kind']; source_type: Commitment['provenance']['sourceType']; source_ref: string | null;
   confidence: number; user_corrected_at: string | null; created_at: string;
 }
@@ -191,7 +194,18 @@ export async function getPlatformState(env: ApiEnv, accessToken: string, userId:
   return {
     projects: projects.map((row) => ({ id: row.id, userId, goalId: row.goal_id ?? undefined, title: row.title, objective: row.objective ?? undefined, status: row.status, foreground: row.foreground, reviewGateDays: row.review_gate_days ?? undefined, reviewGateAt: row.review_gate_at ?? undefined })),
     milestones: milestones.map((row) => ({ id: row.id, userId, goalId: row.goal_id, projectId: row.project_id ?? undefined, title: row.title, status: row.status, dueAt: row.due_at ?? undefined })),
-    commitments: commitments.map((row) => ({ id: row.id, userId, projectId: row.project_id ?? undefined, goalId: row.goal_id ?? undefined, personId: row.person_id ?? undefined, title: row.title, owner: row.owner, status: row.status, dueAt: row.due_at ?? undefined, provenance: { ...provenance(row), userCorrectedAt: row.user_corrected_at ?? undefined } })),
+    commitments: commitments.map((row) => ({
+      id: row.id, userId, projectId: row.project_id ?? undefined, goalId: row.goal_id ?? undefined, personId: row.person_id ?? undefined,
+      title: row.title, owner: row.owner, status: row.status, dueAt: row.due_at ?? undefined,
+      ...(row.recipient_label ? { recipientLabel: row.recipient_label } : {}),
+      ...(row.repair_note ? { repairNote: row.repair_note } : {}),
+      ...(row.renegotiated_at ? { renegotiatedAt: row.renegotiated_at } : {}),
+      ...(row.confirmed_at ? { confirmedAt: row.confirmed_at } : {}),
+      ...(row.completed_at ? { completedAt: row.completed_at } : {}),
+      ...(row.protected_boundary ? { protectedBoundary: true } : {}),
+      ...(typeof row.version === 'number' ? { version: row.version } : {}),
+      provenance: { ...provenance(row), userCorrectedAt: row.user_corrected_at ?? undefined },
+    })),
     routines: routines.map((row) => ({ id: row.id, userId, title: row.title, pillar: row.pillar ?? undefined, targetFrequencyPerWeek: row.target_frequency_per_week ?? undefined, preferredWindow: row.preferred_window, active: row.active, minimumVersion: row.minimum_version ?? undefined, provenance: provenance(row) })),
     people: people.map((row) => ({ id: row.id, userId, name: row.name, relationship: row.relationship ?? undefined, email: row.email ?? undefined, phone: row.phone ?? undefined, provenance: provenance(row) })),
     lifeRelationships: lifeRelationships.map((row) => ({
@@ -215,7 +229,13 @@ export async function getPlatformState(env: ApiEnv, accessToken: string, userId:
     goalPlans: goalPlans.map(mapGoalPlan) as unknown as StoredGoalPlan[],
     planCompletions: completions.map(mapCompletion),
     diaryEntries: diary.map((row) => ({ id: row.id, userId, kind: row.kind, body: row.body, localDay: row.local_day, createdAt: row.created_at })),
-    weeklyReviews: reviews.map((row) => ({ id: row.id, userId, weekStart: row.week_start, summary: row.summary ?? {}, ...(row.adjustment ? { adjustment: row.adjustment } : {}), completedAt: row.completed_at })),
+    weeklyReviews: reviews.map((row) => ({
+      id: row.id, userId, weekStart: row.week_start, summary: row.summary ?? {},
+      ...(row.adjustment ? { adjustment: row.adjustment } : {}),
+      ...(typeof row.version === 'number' ? { version: row.version } : {}),
+      completedAt: row.completed_at,
+      ...(row.updated_at ? { updatedAt: row.updated_at } : {}),
+    })),
     osChanges: changes.map((row) => ({ id: row.id, userId, field: row.field, proposed: row.proposed, ...(row.previous != null ? { previous: row.previous } : {}), ...(row.reason ? { reason: row.reason } : {}), status: row.status, createdAt: row.created_at, ...(row.applied_at ? { appliedAt: row.applied_at } : {}), ...(row.effective_from ? { effectiveFrom: row.effective_from } : {}) })),
     entitlement: entitlements[0] ? entitlementFromRow(userId, entitlements[0]) : undefined,
   };

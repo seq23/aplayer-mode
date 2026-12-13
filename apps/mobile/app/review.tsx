@@ -1,7 +1,27 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { router } from 'expo-router';
-import { CINDY_PERSONA_ID, COACH_AI_DISCLOSURE_LINE, coachPersonaById, isActiveCoachId } from '@apm/policy';
-import { Body, Button, Card, CardTitle, ErrorState, KeyValue, Label, LoadingState, Muted, Screen, SectionTitle, TextField } from '../src/components/ui';
+import * as Crypto from 'expo-crypto';
+import {
+  CINDY_PERSONA_ID,
+  COACH_AI_DISCLOSURE_LINE,
+  coachPersonaById,
+  coachSessionDisclosure,
+  isActiveCoachId,
+} from '@apm/policy';
+import {
+  Body,
+  Button,
+  Card,
+  CardTitle,
+  ErrorState,
+  KeyValue,
+  Label,
+  LoadingState,
+  Muted,
+  Screen,
+  SectionTitle,
+  TextField,
+} from '../src/components/ui';
 import {
   completeWeeklyReview,
   fetchCoachClipStatus,
@@ -9,32 +29,43 @@ import {
   reportContent,
   requestCoachClip,
   resolveApiMediaUrl,
+  type DebriefSafetyStopResponse,
   type DynamicClipStatusResponse,
   type WeeklyDebriefView,
 } from '../src/api/apmApi';
 import { CoachAvatar, CoachCharacterNotice } from '../src/components/coach/CoachAvatar';
 import { CoachClipPlayer } from '../src/components/coach/CoachClipPlayer';
+import { CrisisLineButtons } from '../src/components/coach/CrisisLineButtons';
+import {
+  PromisesCheckSection,
+  QuarterCheckSection,
+  WeeklyTeamNoteSection,
+} from '../src/components/review/WeeklyDebriefSections';
 import { coachAccessTier } from '../src/billing/access';
 import { useLifeGraph } from '../src/state/lifeGraph';
 import { useSession } from '../src/state/session';
 import { plainError } from '../src/api/errors';
 import { shortDate } from '../src/content/words';
+import { openExternal } from '../src/links/external';
 
 const MAX_CLIP_POLLS = 15;
 const CLIP_POLL_MS = 2500;
 
-/** BHPC Prompt #7: Execution Score, Foreground Focus, Friction Analysis, One Adjustment. */
+/** BHPC Prompt #7 + Parts 2B & 2D: Execution Score, Promises & Quarter check, One Adjustment, Team Note. */
 export default function WeeklyReviewScreen() {
   const { accessToken } = useSession();
-  const { graph, coachAccess, perform } = useLifeGraph();
+  const { graph, coachAccess, applyTodayState } = useLifeGraph();
   const [debrief, setDebrief] = useState<WeeklyDebriefView>();
   const [adjustment, setAdjustment] = useState('');
   const [done, setDone] = useState(false);
   const [error, setError] = useState<string>();
+  const [staleConflict, setStaleConflict] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [safetyStop, setSafetyStop] = useState<DebriefSafetyStopResponse['safety']>();
   const [clipState, setClipState] = useState<'idle' | 'rendering' | 'ready' | 'fallback'>('idle');
   const [clip, setClip] = useState<DynamicClipStatusResponse>();
+  const saveRequestIdRef = useRef<string>(Crypto.randomUUID());
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mountedRef = useRef(true);
 
@@ -44,6 +75,8 @@ export default function WeeklyReviewScreen() {
   const clipsRemaining = coachAccess?.dynamicClipsRemaining ?? (canWatchDebrief ? 1 : 0);
   // A parked coach (not in ACTIVE_COACH_IDS) is never shown: anything else falls back to Cindy.
   const activePersona = coachPersonaById(isActiveCoachId(coachAccess?.activePersonaId) ? coachAccess!.activePersonaId! : CINDY_PERSONA_ID)!;
+  const disclosure = coachSessionDisclosure('standard');
+  const activeGoals = graph.goals.filter((g) => g.status === 'active');
 
   useEffect(() => {
     mountedRef.current = true;
@@ -55,8 +88,15 @@ export default function WeeklyReviewScreen() {
 
   const load = useCallback(() => {
     if (!accessToken) return;
-    setLoadFailed(false); setError(undefined);
-    void fetchWeeklyDebrief(accessToken).then((result) => { setDebrief(result.debrief); setAdjustment((current) => current || result.debrief.suggestedAdjustment?.text || ''); }).catch((cause: unknown) => { setLoadFailed(true); setError(plainError(cause, 'The debrief did not load.')); });
+    setLoadFailed(false); setError(undefined); setStaleConflict(false);
+    void fetchWeeklyDebrief(accessToken).then((result) => {
+      setDebrief(result.debrief);
+      setAdjustment((current) => current || result.debrief.savedAdjustment || result.debrief.suggestedAdjustment?.text || '');
+      saveRequestIdRef.current = Crypto.randomUUID();
+    }).catch((cause: unknown) => {
+      setLoadFailed(true);
+      setError(plainError(cause, 'The debrief did not load.'));
+    });
   }, [accessToken]);
   useEffect(() => { load(); }, [load]);
 
@@ -67,6 +107,7 @@ export default function WeeklyReviewScreen() {
       return;
     }
     setClipState('rendering');
+    // Existing video recap payload only: never send promise, team, or quarter details to media vendors.
     const summaryText = [
       `This week ${debrief.executionScore.counted} of 7 days counted (${debrief.executionScore.percent}%).`,
       debrief.foregroundFocus.label ? `Main goal: ${debrief.foregroundFocus.label}, completed on ${debrief.foregroundFocus.daysWithForegroundDone} of 7 days.` : undefined,
@@ -113,17 +154,67 @@ export default function WeeklyReviewScreen() {
   };
 
   // One record per tap: a second tap while saving, or after it is recorded, does nothing (docs/35 E11).
+  // Carries requestId + expectedVersion so retries never duplicate and stale devices never overwrite.
   const finish = async () => {
     if (busy || done) return;
-    setBusy(true); setError(undefined);
-    try { await perform((token) => completeWeeklyReview(adjustment.trim() || undefined, token)); setDone(true); }
-    catch (cause) { setError(plainError(cause, 'Not saved. Try again.')); }
-    finally { setBusy(false); }
+    if (!debrief || !accessToken) return;
+    setBusy(true); setError(undefined); setStaleConflict(false);
+    try {
+      const res = await completeWeeklyReview(
+        {
+          adjustment: adjustment.trim() || undefined,
+          requestId: saveRequestIdRef.current,
+          expectedVersion: debrief.reviewVersion ?? 0,
+        },
+        accessToken,
+      );
+      if ('safetyStop' in res && res.safetyStop) {
+        setSafetyStop(res.safety);
+        return;
+      }
+      applyTodayState(res);
+      setDebrief(res.debrief);
+      setDone(true);
+    } catch (cause) {
+      const msg = plainError(cause, 'Not saved. Try again.');
+      setError(msg);
+      if (/another device|Reload/i.test(msg)) setStaleConflict(true);
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
     <Screen title="Your week, in five minutes." subtitle={debrief?.executiveReview.open ?? "Here's what you already know that still makes you better:"}>
-      {error ? <ErrorState message={error} /> : null}
+      {error ? (
+        <ErrorState
+          message={error}
+          onRetry={staleConflict ? load : undefined}
+          retryLabel="Reload debrief"
+        />
+      ) : null}
+
+      {safetyStop ? (
+        <Card tone="danger">
+          <Label tone="danger">Support first</Label>
+          <Body>{safetyStop.message}</Body>
+          <CrisisLineButtons urgent={safetyStop.level === 'crisis'} />
+          {safetyStop.resources.map((res) => (
+            <Card key={res.label} tone="muted">
+              <Body strong>{res.label}</Body>
+              <Body muted>{res.detail}</Body>
+              {res.action?.kind === 'url' ? (
+                <Button
+                  label="Open helpline directory"
+                  variant="secondary"
+                  onPress={() => void openExternal({ kind: 'web', url: res.action!.value })}
+                />
+              ) : null}
+            </Card>
+          ))}
+        </Card>
+      ) : null}
+
       {debrief ? (
         <>
           {canWatchDebrief ? (
@@ -165,6 +256,13 @@ export default function WeeklyReviewScreen() {
               </Card>
             )
           ) : null}
+
+          <Card tone="muted">
+            <Label>AI coaching notice</Label>
+            <Body muted>{disclosure.text}</Body>
+            <CrisisLineButtons />
+          </Card>
+
           <Card tone="accent">
             <Label>{`How the week went · ${shortDate(debrief.weekStart)} to ${shortDate(debrief.weekEnd)}`}</Label>
             <CardTitle>{`${debrief.executionScore.counted} of 7 days counted (${debrief.executionScore.percent}%)`}</CardTitle>
@@ -189,15 +287,49 @@ export default function WeeklyReviewScreen() {
             {debrief.diary.filter((entry) => entry.kind === 'breakthrough').map((entry) => <Body key={`${entry.localDay}-${entry.body}`}>{`★ ${entry.body}`}</Body>)}
             <Button label="Open the Diary" variant="secondary" onPress={() => router.push('/diary')} />
           </Card>
+
+          {debrief.promisesCheck && accessToken ? (
+            <PromisesCheckSection
+              check={debrief.promisesCheck}
+              activeGoals={activeGoals}
+              accessToken={accessToken}
+              onDebriefUpdated={(next) => { setDebrief(next); setDone(false); saveRequestIdRef.current = Crypto.randomUUID(); }}
+              onSafetyStop={setSafetyStop}
+              onReload={load}
+            />
+          ) : null}
+
+          {debrief.quarterCheck && accessToken ? (
+            <QuarterCheckSection
+              quarter={debrief.quarterCheck}
+              accessToken={accessToken}
+              onDebriefUpdated={(next) => { setDebrief(next); setDone(false); saveRequestIdRef.current = Crypto.randomUUID(); }}
+              onSafetyStop={setSafetyStop}
+              onReload={load}
+              onOpenPlanYear={() => router.push('/plan-year')}
+            />
+          ) : null}
+
           <SectionTitle>One adjustment for next week</SectionTitle>
           <Card>
             {debrief.suggestedAdjustment ? <Label>APM suggests</Label> : null}
             {debrief.suggestedAdjustment ? <Body muted>{`Why: ${debrief.suggestedAdjustment.reason}`}</Body> : null}
-            <TextField label="Your adjustment" value={adjustment} onChangeText={setAdjustment} multiline placeholder="e.g. Move the long walk to Saturday mornings" />
+            <TextField label="Your adjustment" value={adjustment} onChangeText={(v) => { setAdjustment(v); if (done) { setDone(false); saveRequestIdRef.current = Crypto.randomUUID(); } }} multiline placeholder="e.g. Move the long walk to Saturday mornings" />
             <Body muted>{debrief.adjustmentPrompt}</Body>
             <Button label={done ? 'Debrief recorded' : busy ? 'Recording…' : 'Record the debrief'} disabled={done || busy} onPress={() => void finish()} />
             {done ? <Button label="Change my plan" variant="secondary" onPress={() => router.push('/settings/os')} /> : null}
           </Card>
+
+          {debrief.teamNote && accessToken ? (
+            <WeeklyTeamNoteSection
+              teamNote={debrief.teamNote}
+              accessToken={accessToken}
+              onDebriefUpdated={setDebrief}
+              onReload={load}
+              onOpenActivity={() => router.push('/settings/privacy/activity')}
+            />
+          ) : null}
+
           <Card tone="muted"><Body>{debrief.executiveReview.close}</Body></Card>
         </>
       ) : loadFailed ? <Card><Button label="Try again" onPress={load} /></Card> : <LoadingState label="Loading your week…" />}

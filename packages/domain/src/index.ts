@@ -385,6 +385,13 @@ export interface Commitment {
   owner: 'user' | 'other';
   status: CommitmentStatus;
   dueAt?: ISODateTime;
+  recipientLabel?: string;
+  repairNote?: string;
+  renegotiatedAt?: ISODateTime;
+  confirmedAt?: ISODateTime;
+  completedAt?: ISODateTime;
+  protectedBoundary?: boolean;
+  version?: number;
   provenance: Provenance;
 }
 
@@ -760,7 +767,9 @@ export interface WeeklyReview {
   weekStart: string;
   summary: Record<string, unknown>;
   adjustment?: string;
+  version?: number;
   completedAt: ISODateTime;
+  updatedAt?: ISODateTime;
 }
 
 export type OsChangeField =

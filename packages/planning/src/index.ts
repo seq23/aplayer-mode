@@ -201,6 +201,7 @@ export * from './goal-plan.js';
 export * from './daily-loop.js';
 export * from './track-rules.js';
 export * from './loop-extras.js';
+export * from './weekly-debrief.js';
 export * from './areas.js';
 export * from './practices.js';
 export * from './bed-routine.js';
