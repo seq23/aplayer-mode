@@ -58,6 +58,8 @@ const LOOP_ERRORS: Record<string, { error: string; status: 400 | 403 | 404 | 409
   loop_request_reused: { error: 'request_reused', status: 409, message: 'This save id was already used for a different item.' },
   loop_action_not_found: { error: 'not_found', status: 404, message: 'Team delivery not found.' },
   loop_action_not_eligible: { error: 'action_not_eligible', status: 409, message: 'Only verified or prepared team deliveries can be updated here.' },
+  loop_sales_role_not_enabled: { error: 'sales_role_not_enabled', status: 403, message: 'Turn on your selling role first to use Where your next sale comes from.' },
+  loop_opportunity_not_found: { error: 'not_found', status: 404, message: 'Opportunity not found.' },
 };
 
 export function loopErrorResponse(error: unknown): { error: string; status: 400 | 403 | 404 | 409 | 503; message: string } | undefined {

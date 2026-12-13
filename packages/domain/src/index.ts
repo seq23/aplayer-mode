@@ -1008,8 +1008,50 @@ export interface HouseholdItem {
   dueAt?: ISODateTime;
 }
 
+export type SalesRelationshipKind = 'existing_customer' | 'prospect';
+export type SalesOpportunityStatus = 'open' | 'closed';
+export type SalesBuyerSignalType =
+  | 'buyer_agreed_next_step'
+  | 'buyer_requested_proposal_or_renewal'
+  | 'explicit_buyer_interest'
+  | 'seller_reminder'
+  | 'unread_email'
+  | 'social_engagement'
+  | 'none';
+export type SalesEvidenceSourceKind =
+  | 'member_entered'
+  | 'radar_confirmed'
+  | 'commitment_confirmed';
+
+export interface SalesOpportunity {
+  id: UUID;
+  userId: UUID;
+  alias: string;
+  relationshipKind: SalesRelationshipKind;
+  offer: string;
+  status: SalesOpportunityStatus;
+  signalType: SalesBuyerSignalType;
+  latestBuyerAction: string;
+  /** Member-local calendar date (YYYY-MM-DD) when the buyer signal occurred. */
+  evidenceDate: string;
+  nextStep?: string;
+  /** Member-local calendar date (YYYY-MM-DD) for the agreed or planned next step. */
+  nextStepDate?: string;
+  goalId?: UUID;
+  sourceKind: SalesEvidenceSourceKind;
+  linkedRadarItemId?: string;
+  linkedCommitmentId?: UUID;
+  linkedSourceConnectionId?: UUID;
+  sourceLabel: string;
+  version: number;
+  createdAt: ISODateTime;
+  updatedAt: ISODateTime;
+}
+
 export interface LifeGraphSnapshot {
   coachingInterview?: CoachingInterviewContext;
+  /** Explicit opt-in for Part 3 ("Where your next sale comes from"). Off by default. */
+  salesRoleEnabled?: boolean;
   identity: UserIdentity;
   roles: Role[];
   pillarSettings: PillarSetting[];

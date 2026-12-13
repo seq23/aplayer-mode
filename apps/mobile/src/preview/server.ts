@@ -12,13 +12,14 @@ import { applyInterviewOpening, interviewContextForTurn } from '../../../../serv
 import {
   AREA_PILLAR, TRACK_DISPLAY_NAMES,
   type CoachingInterviewContext, type AreaKey, type AutonomyLevel, type AutopilotActionClassState, type AutopilotRule, type DayRecord, type Goal, type LifeGraphSnapshot,
-  type Provenance, type StoredGoalPlan, type SubscriptionEntitlement,
+  type Provenance, type SalesOpportunity, type StoredGoalPlan, type SubscriptionEntitlement,
 } from '@apm/domain';
 import {
   BUILTIN_MODES, CONSUMER_HEALTH_POLICY_VERSION, buildDailyPlan, calendarDateInTimezone, coachingCheckIn, composeAgenda, continuityView,
   dayInsight, dayStateFromGraph, detectDrift, firstWeekProgramme, generateGoalPlan, isPlanEligible, midDayReplanDecision, planContextFromGraph,
   scoreAgendaDay, suggestPillarReview, weeklyDebrief, weeklyReviewDue, weekStartFor, withCompletionStatus,
   type DebriefMilestoneProgressRecord, type TeamDeliveryFeedbackRecord,
+  answerNextSaleNumberQuestion, buildNextSaleView, validateSalesOpportunityInput,
   buildOnePagePlan, validateYearPlan,
   type DailyAgenda, type GoalPlan, type IntakeInstallPayload, type PlanEntry, type YearPlanInput,
 } from '@apm/planning';
@@ -31,6 +32,7 @@ import { applyModeToPlan, modeView, transitionMode, type ModeRequest, type ModeS
 import { PREVIEW_CALL_TOKEN } from './flag';
 import { decideTurn, type CoachSessionState } from '../../../../services/api/src/coach/machine';
 import { runThinkingTool, validateNextActionSave, type ThinkingToolInput } from '../../../../services/api/src/coach/thinkingTools';
+import { assessSafety, CRISIS_MESSAGE, crisisResources, MEDICAL_MESSAGE, medicalResources } from '../../../../services/api/src/coach/safety';
 import type { ApiIntakeDraft, ConsentState, NotificationPreferences, TodayState } from '../api/apmApi';
 import { ApiError } from '../api/errors';
 import { readSync, removeSync, writeSync } from '../intake/storage';
@@ -67,6 +69,11 @@ interface State {
   debriefTeamFeedback?: TeamDeliveryFeedbackRecord[];
   debriefPromiseRequests?: Record<string, string>;
   debriefReviewRequests?: Record<string, string>;
+  /** Part 3: Where your next sale comes from (off by default; production: migration 0122). */
+  salesRoleEnabled?: boolean;
+  salesSettingsVersion?: number;
+  salesOpportunities?: SalesOpportunity[];
+  salesOpportunityRequests?: Record<string, string>;
 }
 
 const stamp = () => new Date().toISOString();
@@ -330,7 +337,11 @@ function freshAgenda(graph: LifeGraphSnapshot, date: string, state: DailyAgenda[
 function userState(): TodayState {
   ensurePlans();
   const now = new Date();
-  const graph: LifeGraphSnapshot = { ...s.graph, personalOS: s.graph.personalOS ? { ...s.graph.personalOS, activeMode: s.mode.mode } : undefined };
+  const graph: LifeGraphSnapshot = {
+    ...s.graph,
+    salesRoleEnabled: Boolean(s.salesRoleEnabled),
+    personalOS: s.graph.personalOS ? { ...s.graph.personalOS, activeMode: s.mode.mode } : undefined,
+  };
   const projected = applyModeToPlan(buildDailyPlan(graph, { ...(s.mode.mode === 'recovery' ? { mode: 'recovery' as const } : {}), now }), graph, s.mode);
   const date = today();
   const day = graph.dayRecords.find((record) => record.day === date);
@@ -908,6 +919,149 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
       throw new ApiError(status, { error: result.error, message: result.message });
     }
     return { ...result, disclosure: coachSessionDisclosure('executive_review') };
+  }
+  const buildPreviewNextSale = () => {
+    const state = userState();
+    const asOfDate = today();
+    const view = buildNextSaleView({
+      enabled: Boolean(s.salesRoleEnabled),
+      asOfDate,
+      timezone: state.graph.identity.timezone,
+      opportunities: s.salesOpportunities ?? [],
+      connections: state.graph.connections,
+      radarItems: state.graph.radarItems,
+      commitments: state.graph.commitments,
+      goals: state.graph.goals,
+      recordsComplete: true,
+    });
+    return { state, asOfDate, view };
+  };
+  if (is('GET', 'apm/coach/next-sale')) {
+    const { view } = buildPreviewNextSale();
+    return { ...view, settingsVersion: s.salesSettingsVersion ?? 0, disclosure: coachSessionDisclosure('standard') };
+  }
+  if (is('PUT', 'apm/coach/next-sale/settings')) {
+    if (typeof body.enabled !== 'boolean') throw new ApiError(400, { error: 'invalid_request' });
+    s.salesRoleEnabled = body.enabled;
+    s.salesSettingsVersion = (s.salesSettingsVersion ?? 0) + 1;
+    s.graph = { ...s.graph, salesRoleEnabled: body.enabled };
+    const { view } = buildPreviewNextSale();
+    return { ...view, settingsVersion: s.salesSettingsVersion, disclosure: coachSessionDisclosure('standard') };
+  }
+  if (is('POST', 'apm/coach/next-sale/opportunities')) {
+    const { state, asOfDate } = buildPreviewNextSale();
+    const safetyText = [body.alias, body.offer, body.latestBuyerAction, body.nextStep].filter((v) => typeof v === 'string').join(' ');
+    const safety = assessSafety(safetyText);
+    if (safety.level === 'crisis' || safety.level === 'medical') {
+      return {
+        safetyStop: true,
+        safety: {
+          level: safety.level,
+          message: safety.level === 'crisis' ? CRISIS_MESSAGE : MEDICAL_MESSAGE,
+          resources: safety.level === 'crisis' ? crisisResources(state.graph.identity.timezone) : medicalResources(state.graph.identity.timezone),
+        },
+        disclosure: coachSessionDisclosure('standard'),
+      };
+    }
+    if (!s.salesRoleEnabled) throw new ApiError(403, { error: 'sales_role_not_enabled' });
+    const requestId = typeof body.requestId === 'string' ? body.requestId : '';
+    if (!requestId) throw new ApiError(400, { error: 'invalid_request' });
+    const checked = validateSalesOpportunityInput(body, asOfDate);
+    if (!checked.ok) throw new ApiError(400, { error: 'invalid_request', message: checked.message });
+    if (checked.value.goalId && !state.graph.goals.some((g) => g.id === checked.value.goalId)) {
+      throw new ApiError(404, { error: 'reference_not_found', message: 'That goal is not on your account.' });
+    }
+    if (checked.value.linkedCommitmentId && !state.graph.commitments.some((cm) => cm.id === checked.value.linkedCommitmentId)) {
+      throw new ApiError(404, { error: 'reference_not_found', message: 'That promise is not on your account.' });
+    }
+    if (checked.value.linkedRadarItemId && !state.graph.radarItems.some((r) => r.id === checked.value.linkedRadarItemId)) {
+      throw new ApiError(404, { error: 'reference_not_found', message: 'That Radar item is not on your account.' });
+    }
+    s.salesOpportunityRequests ??= {};
+    s.salesOpportunities ??= [];
+    const existingId = s.salesOpportunityRequests[requestId];
+    if (existingId) {
+      const existing = s.salesOpportunities.find((o) => o.id === existingId);
+      if (existing) {
+        if (existing.alias !== checked.value.alias || existing.offer !== checked.value.offer || existing.evidenceDate !== checked.value.evidenceDate) {
+          throw new ApiError(409, { error: 'request_reused' });
+        }
+        return { safetyStop: false, opportunity: existing, replayed: true, view: { ...buildPreviewNextSale().view, settingsVersion: s.salesSettingsVersion ?? 0 }, disclosure: coachSessionDisclosure('standard') };
+      }
+    }
+    const now = stamp();
+    const opp: SalesOpportunity = {
+      id: id(),
+      userId: USER,
+      ...checked.value,
+      version: 1,
+      createdAt: now,
+      updatedAt: now,
+    };
+    s.salesOpportunities = [...s.salesOpportunities, opp];
+    s.salesOpportunityRequests[requestId] = opp.id;
+    return { safetyStop: false, opportunity: opp, replayed: false, view: { ...buildPreviewNextSale().view, settingsVersion: s.salesSettingsVersion ?? 0 }, disclosure: coachSessionDisclosure('standard') };
+  }
+  if (is('PATCH', 'apm/coach/next-sale/opportunities/*')) {
+    const oppId = seg[4];
+    const { state, asOfDate } = buildPreviewNextSale();
+    const safetyText = [body.alias, body.offer, body.latestBuyerAction, body.nextStep].filter((v) => typeof v === 'string').join(' ');
+    const safety = assessSafety(safetyText);
+    if (safety.level === 'crisis' || safety.level === 'medical') {
+      return {
+        safetyStop: true,
+        safety: {
+          level: safety.level,
+          message: safety.level === 'crisis' ? CRISIS_MESSAGE : MEDICAL_MESSAGE,
+          resources: safety.level === 'crisis' ? crisisResources(state.graph.identity.timezone) : medicalResources(state.graph.identity.timezone),
+        },
+        disclosure: coachSessionDisclosure('standard'),
+      };
+    }
+    if (!s.salesRoleEnabled) throw new ApiError(403, { error: 'sales_role_not_enabled' });
+    const list = s.salesOpportunities ?? [];
+    const existing = list.find((o) => o.id === oppId);
+    if (!existing) throw new ApiError(404, { error: 'not_found' });
+    if (typeof body.expectedVersion === 'number' && existing.version !== body.expectedVersion) {
+      throw new ApiError(409, { error: 'stale_edit' });
+    }
+    const checked = validateSalesOpportunityInput(body, asOfDate);
+    if (!checked.ok) throw new ApiError(400, { error: 'invalid_request', message: checked.message });
+    const updated: SalesOpportunity = {
+      ...existing,
+      ...checked.value,
+      version: existing.version + 1,
+      updatedAt: stamp(),
+    };
+    s.salesOpportunities = list.map((o) => (o.id === oppId ? updated : o));
+    return { safetyStop: false, opportunity: updated, view: { ...buildPreviewNextSale().view, settingsVersion: s.salesSettingsVersion ?? 0 }, disclosure: coachSessionDisclosure('standard') };
+  }
+  if (is('DELETE', 'apm/coach/next-sale/opportunities/*')) {
+    const oppId = seg[4];
+    const list = s.salesOpportunities ?? [];
+    if (!list.some((o) => o.id === oppId)) throw new ApiError(404, { error: 'not_found' });
+    s.salesOpportunities = list.filter((o) => o.id !== oppId);
+    return { deleted: true, view: { ...buildPreviewNextSale().view, settingsVersion: s.salesSettingsVersion ?? 0 }, disclosure: coachSessionDisclosure('standard') };
+  }
+  if (is('POST', 'apm/coach/next-sale/question')) {
+    const { state, view } = buildPreviewNextSale();
+    const question = typeof body.question === 'string' ? body.question.trim() : '';
+    if (!question) throw new ApiError(400, { error: 'invalid_request' });
+    const safety = assessSafety(question);
+    if (safety.level === 'crisis' || safety.level === 'medical') {
+      return {
+        safetyStop: true,
+        safety: {
+          level: safety.level,
+          message: safety.level === 'crisis' ? CRISIS_MESSAGE : MEDICAL_MESSAGE,
+          resources: safety.level === 'crisis' ? crisisResources(state.graph.identity.timezone) : medicalResources(state.graph.identity.timezone),
+        },
+        disclosure: coachSessionDisclosure('standard'),
+      };
+    }
+    if (!s.salesRoleEnabled) throw new ApiError(403, { error: 'sales_role_not_enabled' });
+    const answer = answerNextSaleNumberQuestion(question, view, state.graph.connections);
+    return { safetyStop: false, answer, disclosure: coachSessionDisclosure('standard') };
   }
   if (is('POST', 'apm/coach')) return coachTurn(body as never);
   if (is('POST', 'apm/coach/report')) return { reportId: id() };

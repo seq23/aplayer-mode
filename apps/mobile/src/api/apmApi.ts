@@ -18,6 +18,11 @@ import type {
   Permission,
   AreaKey,
   ActiveTrackKey,
+  SalesBuyerSignalType,
+  SalesEvidenceSourceKind,
+  SalesOpportunity,
+  SalesOpportunityStatus,
+  SalesRelationshipKind,
 } from '@apm/domain';
 import type {
   DailyAgenda,
@@ -26,6 +31,8 @@ import type {
   DebriefTeamNote,
   IntakeInstallPayload,
   InterviewField,
+  NextSaleNumberAnswer,
+  NextSaleView,
   OnePagePlan,
   YearPlanInput,
 } from '@apm/planning';
@@ -866,6 +873,118 @@ export async function runExecutiveReviewTool(
   return request<ThinkingToolResponse>('/v1/apm/coach/executive-review/tool', accessToken, {
     method: 'POST',
     body: JSON.stringify(input),
+  });
+}
+
+// ---------------------------------------------------------------- Part 3: Where your next sale comes from
+export interface NextSaleSafetyStopView {
+  level: 'medical' | 'crisis';
+  message: string;
+  resources: Array<{ label: string; detail: string; action?: { kind: 'call' | 'text' | 'url'; value: string } }>;
+}
+
+export interface NextSaleResponse extends NextSaleView {
+  settingsVersion: number;
+  disclosure: CoachSessionDisclosure;
+}
+
+export interface SalesOpportunityMutationInput {
+  requestId?: string;
+  expectedVersion?: number;
+  alias: string;
+  relationshipKind: SalesRelationshipKind;
+  offer: string;
+  status: SalesOpportunityStatus;
+  signalType: SalesBuyerSignalType;
+  latestBuyerAction: string;
+  evidenceDate: string;
+  nextStep?: string;
+  nextStepDate?: string;
+  goalId?: string;
+  sourceKind?: SalesEvidenceSourceKind;
+  linkedRadarItemId?: string;
+  linkedCommitmentId?: string;
+  linkedSourceConnectionId?: string;
+  sourceLabel?: string;
+}
+
+export type SalesOpportunityMutationResponse =
+  | {
+    safetyStop: true;
+    safety: NextSaleSafetyStopView;
+    disclosure: CoachSessionDisclosure;
+  }
+  | {
+    safetyStop: false;
+    opportunity: SalesOpportunity;
+    replayed?: boolean;
+    view: NextSaleView & { settingsVersion: number };
+    disclosure: CoachSessionDisclosure;
+  };
+
+export type NextSaleQuestionResponse =
+  | {
+    safetyStop: true;
+    safety: NextSaleSafetyStopView;
+    disclosure: CoachSessionDisclosure;
+  }
+  | {
+    safetyStop: false;
+    answer: NextSaleNumberAnswer;
+    disclosure: CoachSessionDisclosure;
+  };
+
+export async function fetchNextSale(accessToken: string): Promise<NextSaleResponse> {
+  return request<NextSaleResponse>('/v1/apm/coach/next-sale', accessToken);
+}
+
+export async function setNextSaleRoleEnabled(
+  enabled: boolean,
+  accessToken: string,
+): Promise<NextSaleResponse> {
+  return request<NextSaleResponse>('/v1/apm/coach/next-sale/settings', accessToken, {
+    method: 'PUT',
+    body: JSON.stringify({ enabled }),
+  });
+}
+
+export async function createNextSaleOpportunity(
+  input: SalesOpportunityMutationInput & { requestId: string },
+  accessToken: string,
+): Promise<SalesOpportunityMutationResponse> {
+  return request<SalesOpportunityMutationResponse>('/v1/apm/coach/next-sale/opportunities', accessToken, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function updateNextSaleOpportunity(
+  id: string,
+  input: SalesOpportunityMutationInput,
+  accessToken: string,
+): Promise<SalesOpportunityMutationResponse> {
+  return request<SalesOpportunityMutationResponse>(`/v1/apm/coach/next-sale/opportunities/${encodeURIComponent(id)}`, accessToken, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function deleteNextSaleOpportunity(
+  id: string,
+  accessToken: string,
+): Promise<{ deleted: true; view: NextSaleView & { settingsVersion: number }; disclosure: CoachSessionDisclosure }> {
+  return request(`/v1/apm/coach/next-sale/opportunities/${encodeURIComponent(id)}`, accessToken, {
+    method: 'DELETE',
+  });
+}
+
+export async function askNextSaleQuestion(
+  question: string,
+  accessToken: string,
+): Promise<NextSaleQuestionResponse> {
+  return request<NextSaleQuestionResponse>('/v1/apm/coach/next-sale/question', accessToken, {
+    method: 'POST',
+    body: JSON.stringify({ question }),
   });
 }
 export async function fetchCoachPersonas(accessToken: string): Promise<CoachPersonasResponse> {

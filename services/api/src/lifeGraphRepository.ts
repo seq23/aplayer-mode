@@ -72,6 +72,7 @@ export interface MethodologyIntakePayload extends OnboardingPayload {
 
 interface ProfileRow {
   coaching_interviews?: { context: CoachingInterviewContext } | null;
+  sales_focus_settings?: { enabled: boolean } | null;
   user_id: string;
   display_name: string;
   timezone: string | null;
@@ -211,7 +212,7 @@ export async function getLifeGraph(
     modeRows,
     platform,
   ] = await Promise.all([
-    supabaseRest<ProfileRow[]>(env, accessToken, `/rest/v1/user_profiles?${filter}&select=user_id,display_name,timezone,current_season,becoming,coaching_interviews(context)&limit=1`),
+    supabaseRest<ProfileRow[]>(env, accessToken, `/rest/v1/user_profiles?${filter}&select=user_id,display_name,timezone,current_season,becoming,coaching_interviews(context),sales_focus_settings(enabled)&limit=1`),
     supabaseRest<RoleRow[]>(env, accessToken, `/rest/v1/roles?${filter}&select=*&order=created_at.asc`),
     supabaseRest<GoalRow[]>(env, accessToken, `/rest/v1/goals?${filter}&select=*&order=priority.asc,created_at.desc`),
     supabaseRest<NextActionRow[]>(env, accessToken, `/rest/v1/next_actions?${filter}&select=*&order=created_at.desc`),
@@ -371,6 +372,7 @@ export async function getLifeGraph(
   return {
     identity,
     ...(profiles[0]?.coaching_interviews?.context ? { coachingInterview: profiles[0].coaching_interviews.context } : {}),
+    salesRoleEnabled: Boolean(profiles[0]?.sales_focus_settings?.enabled),
     roles,
     pillarSettings,
     tracks,

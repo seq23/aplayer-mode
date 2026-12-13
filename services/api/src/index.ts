@@ -3,7 +3,7 @@ import { executeSuiteCalendarMove, movableEventIds } from './suiteCalendar';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { z } from 'zod';
-import { buildDailyPlan, reprintAgenda, weeklyDebrief, weekStartFor, localDayOf, carryForwardProblem, continuityView, dayInsight, midDayReplanDecision, scoreAgendaDay, selectForeground, buildOnePagePlan, quarterWindows, validateYearPlan, yearHabitPractice, INTERVIEW_FIELDS, INTERVIEW_FIELD_LIMIT, interviewValueProblem } from '@apm/planning';
+import { buildDailyPlan, reprintAgenda, weeklyDebrief, weekStartFor, localDayOf, carryForwardProblem, continuityView, dayInsight, midDayReplanDecision, scoreAgendaDay, selectForeground, buildOnePagePlan, quarterWindows, validateYearPlan, yearHabitPractice, INTERVIEW_FIELDS, INTERVIEW_FIELD_LIMIT, interviewValueProblem, answerNextSaleNumberQuestion, buildNextSaleView, SALES_BUYER_SIGNAL_TYPES, SALES_EVIDENCE_SOURCE_KINDS, SALES_OPPORTUNITY_STATUSES, SALES_RELATIONSHIP_KINDS, validateSalesOpportunityInput } from '@apm/planning';
 import { buildRadarItems } from '@apm/radar';
 import { AREA_KEYS, toAreaKey, type ActionRecord, type AutonomyLevel, type OperatingModeKey, type SubscriptionEntitlement } from '@apm/domain';
 import { autonomyLabels, BILLING_PRODUCTS, capabilitiesForPlan, COACH_AI_DISCLOSURE_LINE, COACH_BILLING_PRODUCTS, COACH_BUNDLE_PRICE, COACH_LIVE_NOTICE_VERSION, coachPlanCatalog, COACH_MEDIA_LIMITS, COACH_PERSONA_IDS, COACH_REVENUECAT_CONFIG, coachSessionDisclosure, formatUsdCents, PLAN_PRICES, REVENUECAT_CONFIG, VIRTUAL_COACH_ADDON_PRICE, type CoachPersonaId, type PaidPlan, forbiddenStandingActions, localMoment, maxAutonomyForPlan, planHasCapability, planPriceLabels, productPlanPolicies, standingActionClasses, STANDING_RULE_MAX_DAYS, validateStandingConstraints, type ActionDomain, type ProductPlan } from '@apm/policy';
@@ -70,6 +70,13 @@ import {
   setDebriefTeamFeedback,
   updateDebriefPromise,
 } from './weeklyDebriefRepository';
+import {
+  createSalesOpportunity,
+  deleteSalesOpportunity,
+  readNextSaleState,
+  setNextSaleEnabled,
+  updateSalesOpportunity,
+} from './nextSaleRepository';
 import { applyModeToPlan, modeView, reconcileModeState, transitionMode, type ModeEvent, type ModeRequest, type ModeState } from './coach/modes';
 import { personaRosterPayload, resolvePersonaForUser } from './coach/personas';
 import { ACTIVE_TRACK_KEYS } from './coach/tracks';
@@ -2108,6 +2115,270 @@ app.post('/v1/apm/coach/executive-review/tool', async (c) => {
   return c.json({
     ...result,
     disclosure: coachSessionDisclosure('executive_review'),
+  });
+});
+
+// ---------------------------------------------------------------- Part 3: Where your next sale comes from
+const salesOpportunityBodySchema = z.object({
+  requestId: z.string().uuid().optional(),
+  expectedVersion: z.number().int().min(1).optional(),
+  alias: z.string().trim().min(1).max(120),
+  relationshipKind: z.enum(SALES_RELATIONSHIP_KINDS),
+  offer: z.string().trim().min(1).max(160),
+  status: z.enum(SALES_OPPORTUNITY_STATUSES).default('open'),
+  signalType: z.enum(SALES_BUYER_SIGNAL_TYPES),
+  latestBuyerAction: z.string().trim().min(2).max(300),
+  evidenceDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  nextStep: z.string().trim().max(300).optional(),
+  nextStepDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  goalId: z.string().uuid().optional(),
+  sourceKind: z.enum(SALES_EVIDENCE_SOURCE_KINDS).default('member_entered'),
+  linkedRadarItemId: z.string().trim().min(1).max(200).optional(),
+  linkedCommitmentId: z.string().uuid().optional(),
+  linkedSourceConnectionId: z.string().uuid().optional(),
+  sourceLabel: z.string().trim().min(1).max(140).optional(),
+}).strict();
+
+async function buildNextSalePayload(env: ApiEnv, accessToken: string, userId: string) {
+  const state = await buildUserState(env, accessToken, userId);
+  const timezone = state.graph.identity.timezone;
+  const asOfDate = localToday(state.graph, new Date());
+  let stored;
+  try {
+    stored = await readNextSaleState(env, userId);
+  } catch {
+    stored = {
+      enabled: Boolean(state.graph.salesRoleEnabled),
+      settingsVersion: 0,
+      opportunities: [],
+      recordsComplete: false,
+    };
+  }
+  const view = buildNextSaleView({
+    enabled: stored.enabled,
+    asOfDate,
+    timezone,
+    opportunities: stored.opportunities,
+    connections: state.graph.connections,
+    radarItems: state.graph.radarItems,
+    commitments: state.graph.commitments,
+    goals: state.graph.goals,
+    recordsComplete: stored.recordsComplete,
+  });
+  return { state, stored, view, asOfDate };
+}
+
+function resolveOwnedEvidenceRefs(
+  graph: Awaited<ReturnType<typeof buildUserState>>['graph'],
+  input: { goalId?: string; linkedRadarItemId?: string; linkedCommitmentId?: string; linkedSourceConnectionId?: string },
+): { ok: true } | { ok: false; message: string } {
+  if (input.goalId && !graph.goals.some((g) => g.id === input.goalId)) {
+    return { ok: false, message: 'That goal is not on your account.' };
+  }
+  if (input.linkedCommitmentId && !graph.commitments.some((cm) => cm.id === input.linkedCommitmentId)) {
+    return { ok: false, message: 'That promise is not on your account.' };
+  }
+  if (input.linkedRadarItemId && !graph.radarItems.some((r) => r.id === input.linkedRadarItemId)) {
+    return { ok: false, message: 'That Radar item is not on your account.' };
+  }
+  if (input.linkedSourceConnectionId && !graph.connections.some((cn) => cn.id === input.linkedSourceConnectionId)) {
+    return { ok: false, message: 'That connected account is not on your account.' };
+  }
+  return { ok: true };
+}
+
+app.get('/v1/apm/coach/next-sale', async (c) => {
+  const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
+  const { stored, view } = await buildNextSalePayload(c.env, user.accessToken, user.id);
+  return c.json({
+    ...view,
+    settingsVersion: stored.settingsVersion,
+    disclosure: coachSessionDisclosure('standard'),
+  });
+});
+
+app.put('/v1/apm/coach/next-sale/settings', async (c) => {
+  const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
+  const parsed = z.object({ enabled: z.boolean() }).strict().safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: 'invalid_request' }, 400);
+  try {
+    await setNextSaleEnabled(c.env, user.id, parsed.data.enabled);
+  } catch (error) {
+    return loopFailure(c, asLoopError(error));
+  }
+  await recordAnalyticsEvent(c.env, user.accessToken, user.id, 'next_sale_settings_updated', {
+    enabled: parsed.data.enabled,
+  });
+  const { stored, view } = await buildNextSalePayload(c.env, user.accessToken, user.id);
+  return c.json({
+    ...view,
+    settingsVersion: stored.settingsVersion,
+    disclosure: coachSessionDisclosure('standard'),
+  });
+});
+
+app.post('/v1/apm/coach/next-sale/opportunities', async (c) => {
+  const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
+  const parsed = salesOpportunityBodySchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success || !parsed.data.requestId) return c.json({ error: 'invalid_request' }, 400);
+
+  const state = await buildUserState(c.env, user.accessToken, user.id);
+  const timezone = state.graph.identity.timezone;
+  const asOfDate = localToday(state.graph, new Date());
+
+  const safetyText = [parsed.data.alias, parsed.data.offer, parsed.data.latestBuyerAction, parsed.data.nextStep ?? ''].join(' ');
+  const safety = assessSafety(safetyText);
+  if (safety.level === 'crisis' || safety.level === 'medical') {
+    await recordAudit(
+      c.env,
+      user.id,
+      { actor: 'system', type: 'coaching.safety_stop' },
+      { level: safety.level, signals: safety.signals },
+      'next_sale_opportunity',
+      parsed.data.requestId,
+    ).catch(() => undefined);
+    return c.json({
+      safetyStop: true,
+      safety: {
+        level: safety.level,
+        message: safety.level === 'crisis' ? CRISIS_MESSAGE : MEDICAL_MESSAGE,
+        resources: safety.level === 'crisis' ? crisisResources(timezone) : medicalResources(timezone),
+      },
+      disclosure: coachSessionDisclosure('standard'),
+    });
+  }
+
+  const validated = validateSalesOpportunityInput(parsed.data, asOfDate);
+  if (!validated.ok) return c.json({ error: 'invalid_request', message: validated.message }, 400);
+
+  const refCheck = resolveOwnedEvidenceRefs(state.graph, validated.value);
+  if (!refCheck.ok) return c.json({ error: 'reference_not_found', message: refCheck.message }, 404);
+
+  let saved;
+  try {
+    saved = await createSalesOpportunity(c.env, user.id, parsed.data.requestId, validated.value);
+  } catch (error) {
+    return loopFailure(c, asLoopError(error));
+  }
+  const { stored, view } = await buildNextSalePayload(c.env, user.accessToken, user.id);
+  return c.json({
+    safetyStop: false,
+    opportunity: saved.opportunity,
+    replayed: saved.replayed,
+    view: { ...view, settingsVersion: stored.settingsVersion },
+    disclosure: coachSessionDisclosure('standard'),
+  }, saved.replayed ? 200 : 201);
+});
+
+app.patch('/v1/apm/coach/next-sale/opportunities/:id', async (c) => {
+  const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
+  const opportunityId = c.req.param('id');
+  if (!z.string().uuid().safeParse(opportunityId).success) return c.json({ error: 'invalid_request' }, 400);
+  const parsed = salesOpportunityBodySchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: 'invalid_request' }, 400);
+
+  const state = await buildUserState(c.env, user.accessToken, user.id);
+  const timezone = state.graph.identity.timezone;
+  const asOfDate = localToday(state.graph, new Date());
+
+  const safetyText = [parsed.data.alias, parsed.data.offer, parsed.data.latestBuyerAction, parsed.data.nextStep ?? ''].join(' ');
+  const safety = assessSafety(safetyText);
+  if (safety.level === 'crisis' || safety.level === 'medical') {
+    await recordAudit(
+      c.env,
+      user.id,
+      { actor: 'system', type: 'coaching.safety_stop' },
+      { level: safety.level, signals: safety.signals },
+      'next_sale_opportunity',
+      opportunityId,
+    ).catch(() => undefined);
+    return c.json({
+      safetyStop: true,
+      safety: {
+        level: safety.level,
+        message: safety.level === 'crisis' ? CRISIS_MESSAGE : MEDICAL_MESSAGE,
+        resources: safety.level === 'crisis' ? crisisResources(timezone) : medicalResources(timezone),
+      },
+      disclosure: coachSessionDisclosure('standard'),
+    });
+  }
+
+  const validated = validateSalesOpportunityInput(parsed.data, asOfDate);
+  if (!validated.ok) return c.json({ error: 'invalid_request', message: validated.message }, 400);
+
+  const refCheck = resolveOwnedEvidenceRefs(state.graph, validated.value);
+  if (!refCheck.ok) return c.json({ error: 'reference_not_found', message: refCheck.message }, 404);
+
+  let updated;
+  try {
+    updated = await updateSalesOpportunity(c.env, user.id, opportunityId, parsed.data.expectedVersion, validated.value);
+  } catch (error) {
+    return loopFailure(c, asLoopError(error));
+  }
+  const { stored, view } = await buildNextSalePayload(c.env, user.accessToken, user.id);
+  return c.json({
+    safetyStop: false,
+    opportunity: updated.opportunity,
+    view: { ...view, settingsVersion: stored.settingsVersion },
+    disclosure: coachSessionDisclosure('standard'),
+  });
+});
+
+app.delete('/v1/apm/coach/next-sale/opportunities/:id', async (c) => {
+  const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
+  const opportunityId = c.req.param('id');
+  if (!z.string().uuid().safeParse(opportunityId).success) return c.json({ error: 'invalid_request' }, 400);
+  try {
+    await deleteSalesOpportunity(c.env, user.id, opportunityId);
+  } catch (error) {
+    return loopFailure(c, asLoopError(error));
+  }
+  const { stored, view } = await buildNextSalePayload(c.env, user.accessToken, user.id);
+  return c.json({
+    deleted: true,
+    view: { ...view, settingsVersion: stored.settingsVersion },
+    disclosure: coachSessionDisclosure('standard'),
+  });
+});
+
+app.post('/v1/apm/coach/next-sale/question', async (c) => {
+  const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
+  const parsed = z.object({ question: z.string().trim().min(1).max(300) }).strict().safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: 'invalid_request' }, 400);
+
+  const { state, stored, view } = await buildNextSalePayload(c.env, user.accessToken, user.id);
+  const timezone = state.graph.identity.timezone;
+
+  const safety = assessSafety(parsed.data.question);
+  if (safety.level === 'crisis' || safety.level === 'medical') {
+    await recordAudit(
+      c.env,
+      user.id,
+      { actor: 'system', type: 'coaching.safety_stop' },
+      { level: safety.level, signals: safety.signals },
+      'next_sale_question',
+      user.id,
+    ).catch(() => undefined);
+    return c.json({
+      safetyStop: true,
+      safety: {
+        level: safety.level,
+        message: safety.level === 'crisis' ? CRISIS_MESSAGE : MEDICAL_MESSAGE,
+        resources: safety.level === 'crisis' ? crisisResources(timezone) : medicalResources(timezone),
+      },
+      disclosure: coachSessionDisclosure('standard'),
+    });
+  }
+
+  if (!stored.enabled) {
+    return c.json({ error: 'sales_role_not_enabled', message: 'Turn on your selling role first to use Where your next sale comes from.' }, 403);
+  }
+
+  const answer = answerNextSaleNumberQuestion(parsed.data.question, view, state.graph.connections);
+  return c.json({
+    safetyStop: false,
+    answer,
+    disclosure: coachSessionDisclosure('standard'),
   });
 });
 
