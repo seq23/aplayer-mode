@@ -30,6 +30,29 @@ test('the listing check fails on an over-long subtitle and an income promise (ne
   assert.ok(bad.includes('income or health promise'));
 });
 
+// The app's public web pages (apps/mobile/public/**/*.html: support, terms, privacy, delete
+// account) carry the same rule. The aplayermode.com landing is checked in sprylabs-hpc-site
+// (tests/aplayermode/income_claims.test.mjs).
+const PROMISE = /\$\s?\d+k\b|make \$|lose \d+ ?(lb|kg|pounds)|guarantee(d)? (results|weight|income)/i;
+async function publicPages(dir = new URL('../public/', import.meta.url), out = []) {
+  const { readdir } = await import('node:fs/promises');
+  for (const e of await readdir(dir, { withFileTypes: true })) {
+    const u = new URL(e.name + (e.isDirectory() ? '/' : ''), dir);
+    if (e.isDirectory()) await publicPages(u, out); else if (e.name.endsWith('.html')) out.push(u);
+  }
+  return out;
+}
+const pageText = (html) => html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<[^>]+>/gi, ' ');
+
+test('no public web page of the app makes an income or health promise', async () => {
+  const pages = await publicPages();
+  assert.ok(pages.length >= 3, `read only ${pages.length} public pages`);
+  const hits = [];
+  for (const u of pages) if (PROMISE.test(pageText(await readFile(u, 'utf8')))) hits.push(u.pathname.split('/public/')[1]);
+  assert.deepEqual(hits, []);
+  assert.ok(PROMISE.test(pageText('<p>Make $10K/month</p>')), 'negative proof: the page check catches an income promise');
+});
+
 // Google Play (store/google-play.json): title 30, short 80, full 4,000; no income or health promise;
 // and the account-deletion URL Google requires (Play Help 13327111) is a real page shipped with the
 // web app, saying how to ask without the app, what is deleted, what is kept and how long it takes.
