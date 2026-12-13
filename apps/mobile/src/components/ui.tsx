@@ -660,7 +660,8 @@ export function TextField({ value, onChangeText, placeholder, multiline = false,
 const fieldStyles = ({ colors }: Theme) => ({
   input: { minHeight: tap.button, backgroundColor: colors.surface, borderColor: colors.lineStrong, borderWidth: 1, borderRadius: radius.md, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, color: colors.ink, fontSize: 17 },
   multiline: { minHeight: 120, textAlignVertical: 'top' as const },
-  code: { fontSize: 26, letterSpacing: 8, textAlign: 'center' as const },
+  // Its own line height: body's 24 is shorter than these 26-point digits and cut their tops off on iPhone (13 Dec 2026).
+  code: { fontSize: 26, lineHeight: 34, letterSpacing: 8, textAlign: 'center' as const },
   focused: { borderColor: colors.accent, borderWidth: 2 },
   timeRow: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: spacing.sm },
 });
