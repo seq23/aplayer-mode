@@ -21,7 +21,7 @@ import type {
 import { AREA_PILLAR, TRACK_DISPLAY_NAMES, toAreaKey } from '@apm/domain';
 import type { ApiEnv } from './env';
 import { TRACK_LIBRARY } from './coach/tracks';
-import { supabaseRest } from './db';
+import { serviceRpc, supabaseRest } from './db';
 import { planHasCapability } from '@apm/policy';
 import { getPlatformState } from './platformRepository';
 
@@ -505,6 +505,44 @@ export async function setOperatingMode(
     body: JSON.stringify({ p_mode: mode }),
   });
   return getLifeGraph(env, accessToken, userId);
+}
+
+export async function saveNextAction(
+  env: ApiEnv,
+  userId: string,
+  input: {
+    requestId: string;
+    title: string;
+    goalId?: string;
+    projectId?: string;
+    estimatedMinutes?: number;
+  },
+): Promise<{ action: NextAction; replayed: boolean }> {
+  const result = await serviceRpc<{ action: NextActionRow; replayed: boolean }>(
+    env,
+    'apm_service_save_next_action',
+    {
+      p_user_id: userId,
+      p_request_id: input.requestId,
+      p_title: input.title,
+      p_goal_id: input.goalId ?? null,
+      p_project_id: input.projectId ?? null,
+      p_estimated_minutes: input.estimatedMinutes ?? null,
+    },
+  );
+  return {
+    replayed: Boolean(result.replayed),
+    action: {
+      id: result.action.id,
+      userId,
+      projectId: result.action.project_id ?? undefined,
+      goalId: result.action.goal_id ?? undefined,
+      commitmentId: result.action.commitment_id ?? undefined,
+      title: result.action.title,
+      status: result.action.status,
+      estimatedMinutes: result.action.estimated_minutes ?? undefined,
+    },
+  };
 }
 
 export async function completeNextAction(

@@ -27,6 +27,7 @@ const LOOP_ERRORS: Record<string, { error: string; status: 400 | 403 | 404 | 409
   loop_invalid_plan: { error: 'invalid_plan', status: 400, message: 'The plan failed validation.' },
   loop_invalid_agenda: { error: 'invalid_agenda', status: 400, message: 'The agenda failed validation.' },
   loop_goal_not_found: { error: 'not_found', status: 404, message: 'Goal not found.' },
+  loop_project_not_found: { error: 'not_found', status: 404, message: 'Project not found.' },
   loop_plan_not_found: { error: 'not_found', status: 404, message: 'Plan not found.' },
   loop_personal_os_missing: { error: 'personal_os_missing', status: 409, message: 'Complete the Personal OS intake first.' },
   loop_week_one_lock: { error: 'week_one_lock', status: 409, message: 'Week 1 is installation: no new projects and no customizing until day 8. One foreground only.' },

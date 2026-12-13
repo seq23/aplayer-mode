@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { buildDailyPlan, reprintAgenda, weeklyDebrief, carryForwardProblem, continuityView, dayInsight, midDayReplanDecision, scoreAgendaDay, selectForeground, buildOnePagePlan, quarterWindows, validateYearPlan, yearHabitPractice } from '@apm/planning';
 import { buildRadarItems } from '@apm/radar';
 import { AREA_KEYS, toAreaKey, type ActionRecord, type AutonomyLevel, type OperatingModeKey, type SubscriptionEntitlement } from '@apm/domain';
-import { autonomyLabels, BILLING_PRODUCTS, capabilitiesForPlan, COACH_AI_DISCLOSURE_LINE, COACH_BILLING_PRODUCTS, COACH_BUNDLE_PRICE, COACH_LIVE_NOTICE_VERSION, coachPlanCatalog, COACH_MEDIA_LIMITS, COACH_PERSONA_IDS, COACH_REVENUECAT_CONFIG, formatUsdCents, PLAN_PRICES, REVENUECAT_CONFIG, VIRTUAL_COACH_ADDON_PRICE, type CoachPersonaId, type PaidPlan, forbiddenStandingActions, localMoment, maxAutonomyForPlan, planHasCapability, planPriceLabels, productPlanPolicies, standingActionClasses, STANDING_RULE_MAX_DAYS, validateStandingConstraints, type ActionDomain, type ProductPlan } from '@apm/policy';
+import { autonomyLabels, BILLING_PRODUCTS, capabilitiesForPlan, COACH_AI_DISCLOSURE_LINE, COACH_BILLING_PRODUCTS, COACH_BUNDLE_PRICE, COACH_LIVE_NOTICE_VERSION, coachPlanCatalog, COACH_MEDIA_LIMITS, COACH_PERSONA_IDS, COACH_REVENUECAT_CONFIG, coachSessionDisclosure, formatUsdCents, PLAN_PRICES, REVENUECAT_CONFIG, VIRTUAL_COACH_ADDON_PRICE, type CoachPersonaId, type PaidPlan, forbiddenStandingActions, localMoment, maxAutonomyForPlan, planHasCapability, planPriceLabels, productPlanPolicies, standingActionClasses, STANDING_RULE_MAX_DAYS, validateStandingConstraints, type ActionDomain, type ProductPlan } from '@apm/policy';
 import { authenticateRequest, devBypassMisconfigured, verifyAccessToken } from './auth';
 import { claimIntakeInstall, deleteAuthUser, finishIntakeInstall, getIntakeDraft, hasServiceCredential, mergeAnonymousDraft, saveIntakeDraft } from './intakeRepository';
 import { synthesizeIntake } from './intakeSynthesis';
@@ -19,6 +19,7 @@ import {
   completeNextAction,
   getLifeGraph,
   saveMethodologyIntake,
+  saveNextAction,
   saveOnboarding,
   saveDisplayName,
 } from './lifeGraphRepository';
@@ -58,6 +59,7 @@ import { reviewLogin } from './reviewLogin';
 import { CoachMediaRefused, coachMediaRefusalResponse, limiterAllows, PaidCallRefused, paidRefusal, paidRouteAllowed } from './paidCalls';
 import { LAUNCH_UPDATES_ORIGINS, launchUpdatesSignup } from './launchUpdates';
 import { COACH_CHOICES } from './coach/machine';
+import { runThinkingTool, THINKING_TOOL_KEYS, validateNextActionSave } from './coach/thinkingTools';
 import { applyModeToPlan, modeView, reconcileModeState, transitionMode, type ModeEvent, type ModeRequest, type ModeState } from './coach/modes';
 import { personaRosterPayload, resolvePersonaForUser } from './coach/personas';
 import { ACTIVE_TRACK_KEYS } from './coach/tracks';
@@ -1506,6 +1508,60 @@ app.post('/v1/goal-plans/:id/decision', async (c) => {
   return c.json(await buildUserState(c.env, user.accessToken, user.id));
 });
 
+app.post('/v1/next-actions', async (c) => {
+  const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
+  const parsed = z.object({
+    requestId: z.string().uuid(),
+    title: z.string().trim().min(3).max(300),
+    goalId: z.string().uuid().optional(),
+    projectId: z.string().uuid().optional(),
+    estimatedMinutes: z.number().int().min(1).max(480).optional(),
+  }).strict().safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: 'invalid_request' }, 400);
+  const current = await buildUserState(c.env, user.accessToken, user.id);
+  const checked = validateNextActionSave({
+    title: parsed.data.title,
+    timezone: current.graph.identity.timezone,
+  });
+  if (!checked.ok) {
+    if (checked.safety) {
+      await recordAudit(
+        c.env,
+        user.id,
+        { actor: 'system', type: 'coaching.safety_stop' },
+        { level: checked.safety.level, signals: checked.safety.signals },
+        'next_action_save',
+        parsed.data.requestId,
+      ).catch(() => undefined);
+    }
+    return c.json({ error: checked.error, message: checked.message, ...(checked.safety ? { safety: checked.safety } : {}) }, checked.status);
+  }
+  let saved;
+  try {
+    saved = await saveNextAction(c.env, user.id, {
+      requestId: parsed.data.requestId,
+      title: checked.title,
+      goalId: parsed.data.goalId,
+      projectId: parsed.data.projectId,
+      estimatedMinutes: parsed.data.estimatedMinutes,
+    });
+  } catch (error) {
+    return loopFailure(c, asLoopError(error));
+  }
+  if (
+    saved.replayed
+    && (
+      saved.action.title !== checked.title
+      || (parsed.data.goalId !== undefined && saved.action.goalId !== parsed.data.goalId)
+      || (parsed.data.projectId !== undefined && saved.action.projectId !== parsed.data.projectId)
+    )
+  ) {
+    return c.json({ error: 'request_reused', message: 'This save id was already used for a different action. Start a fresh save.' }, 409);
+  }
+  const state = await buildUserState(c.env, user.accessToken, user.id);
+  return c.json({ action: saved.action, replayed: saved.replayed, ...state }, saved.replayed ? 200 : 201);
+});
+
 app.post('/v1/next-actions/:id/complete', async (c) => {
   const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
   let result;
@@ -1656,6 +1712,68 @@ app.post('/v1/apm/coach', async (c) => {
     ...(effectivePersonaId ? { aiDisclosureLine: COACH_AI_DISCLOSURE_LINE } : {}),
     modeState: today?.mode ?? state.mode,
     ...(today ? { today } : {}),
+  });
+});
+
+app.post('/v1/apm/coach/executive-review/tool', async (c) => {
+  const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
+  const parsed = z.object({
+    tool: z.enum(THINKING_TOOL_KEYS),
+    goalId: z.string().uuid().optional(),
+    projectId: z.string().uuid().optional(),
+    evidenceId: z.string().uuid().optional(),
+    decision: z.string().trim().max(400).optional(),
+    alternative: z.string().trim().max(300).optional(),
+    availableTime: z.string().trim().max(240).optional(),
+    stakeholder: z.string().trim().max(240).optional(),
+    dependency: z.string().trim().max(300).optional(),
+    plannedFor: z.string().trim().max(120).optional(),
+    winSummary: z.string().trim().max(400).optional(),
+    winEvidence: z.string().trim().max(400).optional(),
+    precedingSteps: z.union([z.string().trim().max(800), z.array(z.string().trim().max(240)).max(5)]).optional(),
+    hypothesis: z.string().trim().max(400).optional(),
+    repeatableStep: z.string().trim().max(300).optional(),
+    outcome: z.string().trim().max(400).optional(),
+    knownFact: z.string().trim().max(400).optional(),
+    assumption: z.string().trim().max(400).optional(),
+    smallestTest: z.string().trim().max(400).optional(),
+    evidenceCriteria: z.string().trim().max(400).optional(),
+  }).strict().safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: 'invalid_request' }, 400);
+
+  const state = await buildUserState(c.env, user.accessToken, user.id);
+  const yearPlan = await latestYearPlan(c.env, user.id).catch(() => null);
+  const result = runThinkingTool(parsed.data, {
+    graph: state.graph,
+    plan: state.plan,
+    modeState: state.mode,
+    yearPlan,
+  });
+  if (!result.ok) {
+    const status = result.error === 'executive_review_required'
+      ? 409
+      : result.error === 'reference_not_found'
+        ? 404
+        : 400;
+    return c.json({ error: result.error, message: result.message }, status);
+  }
+  if (result.safetyStop) {
+    await recordAudit(
+      c.env,
+      user.id,
+      { actor: 'system', type: 'coaching.safety_stop' },
+      { level: result.safety.level, signals: result.safety.signals },
+      'executive_review_tool',
+      parsed.data.tool,
+    ).catch((error: unknown) => console.error('APM thinking-tool safety-stop audit failed', { message: error instanceof Error ? error.message : String(error) }));
+  }
+  await recordAnalyticsEvent(c.env, user.accessToken, user.id, 'executive_review_tool_preview', {
+    tool: parsed.data.tool,
+    safetyStop: result.safetyStop,
+  });
+  return c.json({
+    ...result,
+    disclosure: coachSessionDisclosure('executive_review'),
   });
 });
 

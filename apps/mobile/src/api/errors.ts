@@ -50,6 +50,11 @@ const CODE_COPY: Record<string, string> = {
   coach_media_monthly_cap: 'You reached this month’s voice and video allowance. Text coaching keeps working.',
   coach_media_disabled: 'Voice and video coaching is paused right now. Text coaching keeps working.',
   safety_stop_blocks_media: 'Coaching media paused so you can focus on support right now.',
+  executive_review_required: 'Thinking tools are available inside Executive Review. Switch to Executive Review first.',
+  reference_not_found: 'That goal, project, or win is no longer on this account. Pick another and try again.',
+  invalid_reference: 'That project belongs to a different goal. Pick a matching goal or project.',
+  action_not_executable: 'Write one physical step you can actually do, like "Send the one-page sample".',
+  request_reused: 'That save was already used for another step. Close and try again.',
 };
 
 export const OFFLINE_COPY = 'You seem to be offline. Check your connection and try again.';
