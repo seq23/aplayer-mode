@@ -3,7 +3,7 @@ import { executeSuiteCalendarMove, movableEventIds } from './suiteCalendar';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { z } from 'zod';
-import { buildDailyPlan, reprintAgenda, weeklyDebrief, carryForwardProblem, continuityView, dayInsight, midDayReplanDecision, scoreAgendaDay, selectForeground, buildOnePagePlan, quarterWindows, validateYearPlan, yearHabitPractice } from '@apm/planning';
+import { buildDailyPlan, reprintAgenda, weeklyDebrief, weekStartFor, localDayOf, carryForwardProblem, continuityView, dayInsight, midDayReplanDecision, scoreAgendaDay, selectForeground, buildOnePagePlan, quarterWindows, validateYearPlan, yearHabitPractice } from '@apm/planning';
 import { buildRadarItems } from '@apm/radar';
 import { AREA_KEYS, toAreaKey, type ActionRecord, type AutonomyLevel, type OperatingModeKey, type SubscriptionEntitlement } from '@apm/domain';
 import { autonomyLabels, BILLING_PRODUCTS, capabilitiesForPlan, COACH_AI_DISCLOSURE_LINE, COACH_BILLING_PRODUCTS, COACH_BUNDLE_PRICE, COACH_LIVE_NOTICE_VERSION, coachPlanCatalog, COACH_MEDIA_LIMITS, COACH_PERSONA_IDS, COACH_REVENUECAT_CONFIG, coachSessionDisclosure, formatUsdCents, PLAN_PRICES, REVENUECAT_CONFIG, VIRTUAL_COACH_ADDON_PRICE, type CoachPersonaId, type PaidPlan, forbiddenStandingActions, localMoment, maxAutonomyForPlan, planHasCapability, planPriceLabels, productPlanPolicies, standingActionClasses, STANDING_RULE_MAX_DAYS, validateStandingConstraints, type ActionDomain, type ProductPlan } from '@apm/policy';
@@ -60,6 +60,16 @@ import { CoachMediaRefused, coachMediaRefusalResponse, limiterAllows, PaidCallRe
 import { LAUNCH_UPDATES_ORIGINS, launchUpdatesSignup } from './launchUpdates';
 import { COACH_CHOICES } from './coach/machine';
 import { runThinkingTool, THINKING_TOOL_KEYS, validateNextActionSave } from './coach/thinkingTools';
+import { assessSafety, CRISIS_MESSAGE, crisisResources, MEDICAL_MESSAGE, medicalResources } from './coach/safety';
+import {
+  confirmDebriefMilestoneProgress,
+  confirmDebriefPromise,
+  createDebriefPromise,
+  readWeeklyDebriefExtras,
+  saveDebriefReview,
+  setDebriefTeamFeedback,
+  updateDebriefPromise,
+} from './weeklyDebriefRepository';
 import { applyModeToPlan, modeView, reconcileModeState, transitionMode, type ModeEvent, type ModeRequest, type ModeState } from './coach/modes';
 import { personaRosterPayload, resolvePersonaForUser } from './coach/personas';
 import { ACTIVE_TRACK_KEYS } from './coach/tracks';
@@ -1272,38 +1282,341 @@ app.post('/v1/today/reprint', async (c) => {
   return c.json({ replaced: result.replaced, stillInvalid: result.stillInvalid, ...(await buildUserState(c.env, user.accessToken, user.id)) });
 });
 
-function debriefFor(state: Awaited<ReturnType<typeof buildUserState>>) {
+function dueAtIsoForInput(value: string | undefined, timezone?: string): string | undefined {
+  if (!value) return undefined;
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    const noon = new Date(`${trimmed}T12:00:00.000Z`);
+    const dayAtNoon = localDayOf(noon, timezone);
+    if (dayAtNoon === trimmed) return noon.toISOString();
+    if (dayAtNoon && dayAtNoon > trimmed) return new Date(noon.getTime() - 12 * 3_600_000).toISOString();
+    return new Date(noon.getTime() + 12 * 3_600_000).toISOString();
+  }
+  const parsed = new Date(trimmed);
+  return Number.isNaN(parsed.getTime()) ? undefined : parsed.toISOString();
+}
+
+async function checkDebriefSafety(
+  env: ApiEnv,
+  userId: string,
+  timezone: string | undefined,
+  texts: Array<string | undefined>,
+  ref: string,
+) {
+  const combined = texts.map((t) => t?.trim() ?? '').filter(Boolean).join('\n');
+  if (!combined) return null;
+  const assessment = assessSafety(combined);
+  if (assessment.level !== 'crisis' && assessment.level !== 'medical') return null;
+  await recordAudit(
+    env,
+    userId,
+    { actor: 'system', type: 'coaching.safety_stop' },
+    { level: assessment.level, signals: assessment.signals },
+    'weekly_debrief',
+    ref,
+  ).catch((error: unknown) => console.error('APM debrief safety-stop audit failed', { message: error instanceof Error ? error.message : String(error) }));
+  return {
+    safetyStop: true as const,
+    safety: {
+      level: assessment.level,
+      signals: assessment.signals,
+      message: assessment.level === 'crisis' ? CRISIS_MESSAGE : MEDICAL_MESSAGE,
+      resources: assessment.level === 'crisis' ? crisisResources(timezone) : medicalResources(timezone),
+    },
+    disclosure: coachSessionDisclosure('standard'),
+  };
+}
+
+async function debriefFor(env: ApiEnv, userId: string, state: Awaited<ReturnType<typeof buildUserState>>) {
   const foreground = state.today.agenda.foregroundPriority;
+  const extras = await readWeeklyDebriefExtras(env, userId, state.today.date);
+  const weekStart = weekStartFor(state.today.date);
+  const existingReview = state.graph.weeklyReviews.find((review) => review.weekStart === weekStart);
   return weeklyDebrief({
     today: state.today.date,
+    ...(state.graph.identity.timezone ? { timezone: state.graph.identity.timezone } : {}),
     dayRecords: state.graph.dayRecords,
     completions: state.graph.planCompletions,
     ...(foreground ? { foreground: { planId: foreground.planId, label: foreground.label } } : {}),
     diary: state.graph.diaryEntries,
     trackFlags: state.today.agenda.trackFlags ?? [],
+    commitments: state.graph.commitments,
+    people: state.graph.people,
+    goals: state.graph.goals,
+    milestones: state.graph.milestones,
+    evidence: state.graph.evidence,
+    goalPlans: state.graph.goalPlans,
+    ...(state.graph.personalOS ? { personalOS: state.graph.personalOS } : {}),
+    yearPlan: extras.yearPlan,
+    confirmedMilestoneProgress: extras.milestoneProgress,
+    actions: state.graph.actions,
+    teamFeedback: extras.teamFeedback,
+    revertedActionIds: extras.revertedActionIds,
+    ...(existingReview ? { existingReview } : {}),
   });
 }
 
 app.get('/v1/reviews/weekly', async (c) => {
   const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
   const state = await buildUserState(c.env, user.accessToken, user.id);
-  return c.json({ debrief: debriefFor(state), due: state.today.weeklyReview });
+  let debrief;
+  try { debrief = await debriefFor(c.env, user.id, state); }
+  catch (error) { return loopFailure(c, error); }
+  return c.json({ debrief, due: state.today.weeklyReview, disclosure: coachSessionDisclosure('standard') });
 });
 
 app.post('/v1/reviews/weekly', async (c) => {
   const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
-  const parsed = z.object({ adjustment: z.string().trim().min(3).max(500).optional() }).safeParse(await c.req.json().catch(() => ({})));
+  const parsed = z.object({
+    adjustment: z.string().trim().min(3).max(500).optional(),
+    requestId: z.string().uuid().optional(),
+    expectedVersion: z.number().int().min(0).optional(),
+  }).strict().safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: 'invalid_request' }, 400);
   const state = await buildUserState(c.env, user.accessToken, user.id);
-  const debrief = debriefFor(state);
+  const safetyHit = await checkDebriefSafety(c.env, user.id, state.graph.identity.timezone, [parsed.data.adjustment], 'save');
+  if (safetyHit) return c.json(safetyHit, 200);
+  let debrief;
+  try { debrief = await debriefFor(c.env, user.id, state); }
+  catch (error) { return loopFailure(c, error); }
+  const summary = {
+    executionScore: debrief.executionScore,
+    foregroundFocus: debrief.foregroundFocus,
+    friction: debrief.friction,
+    trackSignals: debrief.trackSignals.map((signal) => signal.code),
+    quarterCheck: {
+      status: debrief.quarterCheck.status,
+      yearPlanId: debrief.quarterCheck.yearPlanId ?? null,
+      yearPlanStartDate: debrief.quarterCheck.yearPlanStartDate ?? null,
+      quarterIndex: debrief.quarterCheck.quarterIndex ?? null,
+      quarterLabel: debrief.quarterCheck.quarterLabel ?? null,
+      quarterStartDate: debrief.quarterCheck.quarterStartDate ?? null,
+      quarterEndDate: debrief.quarterCheck.quarterEndDate ?? null,
+      goalsChecked: debrief.quarterCheck.goals.map((g) => ({
+        goalId: g.goalId,
+        milestone: g.milestone,
+        hasProgressInWindow: g.hasProgressInWindow,
+        milestoneCompleted: g.milestoneCompleted,
+      })),
+    },
+    promisesChecked: debrief.promisesCheck.counts,
+    teamNote: {
+      state: debrief.teamNote.state,
+      totalDeliveries: debrief.teamNote.totalDeliveries,
+      estimatedCount: debrief.teamNote.estimatedCount,
+      totalMinutesSaved: debrief.teamNote.totalMinutesSaved,
+    },
+  };
+  let replayed = false;
   try {
-    await saveWeeklyReview(c.env, user.accessToken, {
-      weekStart: debrief.weekStart,
-      summary: { executionScore: debrief.executionScore, foregroundFocus: debrief.foregroundFocus, friction: debrief.friction, trackSignals: debrief.trackSignals.map((signal) => signal.code) },
-      ...(parsed.data.adjustment ? { adjustment: parsed.data.adjustment } : {}),
+    if (parsed.data.requestId !== undefined || parsed.data.expectedVersion !== undefined) {
+      const saved = await saveDebriefReview(c.env, user.id, {
+        weekStart: debrief.weekStart,
+        summary,
+        ...(parsed.data.adjustment ? { adjustment: parsed.data.adjustment } : {}),
+        ...(parsed.data.requestId ? { requestId: parsed.data.requestId } : {}),
+        ...(parsed.data.expectedVersion !== undefined ? { expectedVersion: parsed.data.expectedVersion } : {}),
+      });
+      replayed = Boolean(saved.replayed);
+    } else {
+      await saveWeeklyReview(c.env, user.accessToken, {
+        weekStart: debrief.weekStart,
+        summary,
+        ...(parsed.data.adjustment ? { adjustment: parsed.data.adjustment } : {}),
+      });
+    }
+  } catch (error) { return loopFailure(c, error); }
+  const nextState = await buildUserState(c.env, user.accessToken, user.id);
+  const nextDebrief = await debriefFor(c.env, user.id, nextState).catch(() => debrief);
+  return c.json({ debrief: nextDebrief, replayed, ...nextState });
+});
+
+const debriefDateSchema = z.string().trim().refine(
+  (v) => /^\d{4}-\d{2}-\d{2}$/.test(v) || !Number.isNaN(Date.parse(v)),
+  'invalid_date',
+);
+
+app.post('/v1/reviews/weekly/promises', async (c) => {
+  const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
+  const parsed = z.object({
+    requestId: z.string().uuid(),
+    title: z.string().trim().min(1).max(300),
+    recipientLabel: z.string().trim().min(1).max(120),
+    dueDate: debriefDateSchema.optional(),
+    goalId: z.string().uuid().optional(),
+    protectedBoundary: z.boolean().optional(),
+  }).strict().safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: 'invalid_request' }, 400);
+  const state = await buildUserState(c.env, user.accessToken, user.id);
+  const safetyHit = await checkDebriefSafety(
+    c.env,
+    user.id,
+    state.graph.identity.timezone,
+    [parsed.data.title, parsed.data.recipientLabel],
+    'promise_create',
+  );
+  if (safetyHit) return c.json(safetyHit, 200);
+  const dueAt = dueAtIsoForInput(parsed.data.dueDate, state.graph.identity.timezone);
+  let created;
+  try {
+    created = await createDebriefPromise(c.env, user.id, {
+      requestId: parsed.data.requestId,
+      title: parsed.data.title,
+      recipientLabel: parsed.data.recipientLabel,
+      ...(dueAt ? { dueAt } : {}),
+      ...(parsed.data.goalId ? { goalId: parsed.data.goalId } : {}),
+      protectedBoundary: parsed.data.protectedBoundary,
     });
   } catch (error) { return loopFailure(c, error); }
-  return c.json({ debrief, ...(await buildUserState(c.env, user.accessToken, user.id)) });
+  const nextState = await buildUserState(c.env, user.accessToken, user.id);
+  const debrief = await debriefFor(c.env, user.id, nextState);
+  return c.json({ commitment: created.commitment, replayed: created.replayed, debrief, ...nextState }, created.replayed ? 200 : 201);
+});
+
+app.post('/v1/reviews/weekly/promises/:id/confirm', async (c) => {
+  const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
+  const commitmentId = c.req.param('id');
+  if (!z.string().uuid().safeParse(commitmentId).success) return c.json({ error: 'invalid_request' }, 400);
+  const parsed = z.object({
+    expectedVersion: z.number().int().min(1).optional(),
+    owner: z.enum(['user', 'other']),
+    recipientLabel: z.string().trim().min(1).max(120).optional(),
+    goalId: z.string().uuid().optional(),
+    protectedBoundary: z.boolean().optional(),
+  }).strict().safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success || (parsed.data.owner === 'user' && !parsed.data.recipientLabel)) {
+    return c.json({ error: 'invalid_request' }, 400);
+  }
+  const state = await buildUserState(c.env, user.accessToken, user.id);
+  const safetyHit = await checkDebriefSafety(
+    c.env,
+    user.id,
+    state.graph.identity.timezone,
+    [parsed.data.recipientLabel],
+    'promise_confirm',
+  );
+  if (safetyHit) return c.json(safetyHit, 200);
+  let result;
+  try {
+    result = await confirmDebriefPromise(c.env, user.id, {
+      commitmentId,
+      expectedVersion: parsed.data.expectedVersion,
+      owner: parsed.data.owner,
+      recipientLabel: parsed.data.recipientLabel,
+      goalId: parsed.data.goalId,
+      protectedBoundary: parsed.data.protectedBoundary,
+    });
+  } catch (error) { return loopFailure(c, error); }
+  const nextState = await buildUserState(c.env, user.accessToken, user.id);
+  const debrief = await debriefFor(c.env, user.id, nextState);
+  return c.json({ commitment: result.commitment, debrief, ...nextState });
+});
+
+app.patch('/v1/reviews/weekly/promises/:id', async (c) => {
+  const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
+  const commitmentId = c.req.param('id');
+  if (!z.string().uuid().safeParse(commitmentId).success) return c.json({ error: 'invalid_request' }, 400);
+  const parsed = z.object({
+    expectedVersion: z.number().int().min(1).optional(),
+    outcome: z.enum(['done', 'still_open', 'renegotiate']),
+    revisedDueDate: debriefDateSchema.optional(),
+    repairNote: z.string().trim().min(1).max(500).optional(),
+    confirmedRepair: z.boolean().optional(),
+    goalId: z.string().uuid().optional(),
+    recipientLabel: z.string().trim().min(1).max(120).optional(),
+  }).strict().safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: 'invalid_request' }, 400);
+  if (parsed.data.outcome === 'renegotiate' && (!parsed.data.confirmedRepair || (!parsed.data.revisedDueDate && !parsed.data.repairNote))) {
+    return c.json({ error: 'confirmation_required', message: 'Confirm a revised date or repair note before saving.' }, 400);
+  }
+  const state = await buildUserState(c.env, user.accessToken, user.id);
+  const safetyHit = await checkDebriefSafety(
+    c.env,
+    user.id,
+    state.graph.identity.timezone,
+    [parsed.data.repairNote, parsed.data.recipientLabel],
+    'promise_update',
+  );
+  if (safetyHit) return c.json(safetyHit, 200);
+  const revisedDueAt = dueAtIsoForInput(parsed.data.revisedDueDate, state.graph.identity.timezone);
+  let result;
+  try {
+    result = await updateDebriefPromise(c.env, user.id, {
+      commitmentId,
+      expectedVersion: parsed.data.expectedVersion,
+      outcome: parsed.data.outcome,
+      ...(revisedDueAt ? { revisedDueAt } : {}),
+      repairNote: parsed.data.repairNote,
+      confirmedRepair: parsed.data.confirmedRepair,
+      goalId: parsed.data.goalId,
+      recipientLabel: parsed.data.recipientLabel,
+    });
+  } catch (error) { return loopFailure(c, error); }
+  const nextState = await buildUserState(c.env, user.accessToken, user.id);
+  const debrief = await debriefFor(c.env, user.id, nextState);
+  return c.json({ commitment: result.commitment, replayed: result.replayed, debrief, ...nextState });
+});
+
+app.post('/v1/reviews/weekly/quarter-progress', async (c) => {
+  const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
+  const parsed = z.object({
+    requestId: z.string().uuid(),
+    yearPlanId: z.string().uuid(),
+    quarterIndex: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]),
+    goalId: z.string().uuid(),
+    summary: z.string().trim().min(1).max(300),
+    sourceLabel: z.string().trim().min(1).max(120),
+    milestoneCompleted: z.boolean().optional(),
+  }).strict().safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: 'invalid_request' }, 400);
+  const state = await buildUserState(c.env, user.accessToken, user.id);
+  const safetyHit = await checkDebriefSafety(
+    c.env,
+    user.id,
+    state.graph.identity.timezone,
+    [parsed.data.summary, parsed.data.sourceLabel],
+    'quarter_progress',
+  );
+  if (safetyHit) return c.json(safetyHit, 200);
+  let result;
+  try {
+    result = await confirmDebriefMilestoneProgress(c.env, user.id, {
+      ...parsed.data,
+      localDay: state.today.date,
+    });
+  } catch (error) { return loopFailure(c, error); }
+  const nextState = await buildUserState(c.env, user.accessToken, user.id);
+  const debrief = await debriefFor(c.env, user.id, nextState);
+  return c.json({ progress: result.progress, replayed: result.replayed, debrief, ...nextState }, result.replayed ? 200 : 201);
+});
+
+app.put('/v1/reviews/weekly/team/:actionId', async (c) => {
+  const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
+  const actionId = c.req.param('actionId');
+  if (!z.string().uuid().safeParse(actionId).success) return c.json({ error: 'invalid_request' }, 400);
+  const raw = await c.req.json().catch(() => null);
+  const parsed = z.object({
+    expectedVersion: z.number().int().min(0).optional(),
+    markedUseful: z.boolean().optional(),
+    estimatedMinutesSaved: z.number().int().min(0).max(600).nullable().optional(),
+  }).strict().safeParse(raw);
+  if (!parsed.success) return c.json({ error: 'invalid_request' }, 400);
+  const setMinutes = Boolean(raw && typeof raw === 'object' && 'estimatedMinutesSaved' in raw);
+  if (parsed.data.markedUseful === undefined && !setMinutes) return c.json({ error: 'invalid_request' }, 400);
+  let feedback;
+  try {
+    feedback = await setDebriefTeamFeedback(c.env, user.id, {
+      actionId,
+      expectedVersion: parsed.data.expectedVersion,
+      markedUseful: parsed.data.markedUseful,
+      setMinutes,
+      estimatedMinutesSaved: parsed.data.estimatedMinutesSaved,
+    });
+  } catch (error) { return loopFailure(c, error); }
+  const nextState = await buildUserState(c.env, user.accessToken, user.id);
+  const debrief = await debriefFor(c.env, user.id, nextState);
+  return c.json({ feedback, debrief, ...nextState });
 });
 
 const osChangeSchema = z.discriminatedUnion('field', [

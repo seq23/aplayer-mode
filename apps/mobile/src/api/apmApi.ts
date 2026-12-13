@@ -18,7 +18,15 @@ import type {
   AreaKey,
   ActiveTrackKey,
 } from '@apm/domain';
-import type { DailyAgenda, IntakeInstallPayload, OnePagePlan, YearPlanInput } from '@apm/planning';
+import type {
+  DailyAgenda,
+  DebriefPromisesCheck,
+  DebriefQuarterCheck,
+  DebriefTeamNote,
+  IntakeInstallPayload,
+  OnePagePlan,
+  YearPlanInput,
+} from '@apm/planning';
 import type { BillingChannel, BillingPeriod, CoachAccessTier, CoachBillingPlan, CoachPersonaAvailability, CoachPersonaId, CoachSessionDisclosure, coachPlanCatalog, LiveCallPurpose } from '@apm/policy';
 import { ApiError, networkError } from './errors';
 import { PREVIEW } from '../preview/flag';
@@ -75,6 +83,26 @@ export interface WeeklyDebriefView {
   adjustmentPrompt: string;
   /** APM's proposed one adjustment, from the week's misses (older servers omit it). */
   suggestedAdjustment?: { text: string; reason: string };
+  /** Part 2B: promises check (older reviews/servers may omit it). */
+  promisesCheck?: DebriefPromisesCheck;
+  /** Part 2B: quarter check against latest active year plan (older reviews/servers may omit it). */
+  quarterCheck?: DebriefQuarterCheck;
+  /** Part 2D: weekly team note with private member estimates (older reviews/servers may omit it). */
+  teamNote?: DebriefTeamNote;
+  /** Optimistic concurrency version of this week's saved review (0 if not saved yet). */
+  reviewVersion?: number;
+  savedAdjustment?: string;
+}
+
+export interface DebriefSafetyStopResponse {
+  safetyStop: true;
+  safety: {
+    level: 'crisis' | 'medical';
+    signals: string[];
+    message: string;
+    resources: Array<{ label: string; detail: string; action?: { kind: 'call' | 'text' | 'url'; value: string } }>;
+  };
+  disclosure?: string;
 }
 export type OsChangeInput =
   | { field: 'morning_sequence' | 'hard_boundaries' | 'non_negotiables' | 'core_values'; value: string[] }
@@ -618,10 +646,55 @@ export async function reprintToday(itemIds: string[], accessToken: string) {
   return request<TodayState & { replaced: Array<{ from: string; to?: string }>; stillInvalid: string[] }>('/v1/today/reprint', accessToken, { method: 'POST', body: JSON.stringify({ itemIds }) });
 }
 export async function fetchWeeklyDebrief(accessToken: string) {
-  return request<{ debrief: WeeklyDebriefView; due: { due: boolean; weekStart: string; reviewDay: string } }>('/v1/reviews/weekly', accessToken);
+  return request<{ debrief: WeeklyDebriefView; due: { due: boolean; weekStart: string; reviewDay: string }; disclosure?: CoachSessionDisclosure }>('/v1/reviews/weekly', accessToken);
 }
-export async function completeWeeklyReview(adjustment: string | undefined, accessToken: string) {
-  return request<TodayState & { debrief: WeeklyDebriefView }>('/v1/reviews/weekly', accessToken, { method: 'POST', body: JSON.stringify(adjustment ? { adjustment } : {}) });
+export async function completeWeeklyReview(
+  input: string | { adjustment?: string; requestId?: string; expectedVersion?: number } | undefined,
+  accessToken: string,
+) {
+  const payload = typeof input === 'string'
+    ? (input ? { adjustment: input } : {})
+    : input
+      ? {
+          ...(input.adjustment ? { adjustment: input.adjustment } : {}),
+          ...(input.requestId ? { requestId: input.requestId } : {}),
+          ...(input.expectedVersion !== undefined ? { expectedVersion: input.expectedVersion } : {}),
+        }
+      : {};
+  return request<(TodayState & { debrief: WeeklyDebriefView; replayed?: boolean; safetyStop?: false }) | DebriefSafetyStopResponse>('/v1/reviews/weekly', accessToken, { method: 'POST', body: JSON.stringify(payload) });
+}
+export async function createDebriefPromise(
+  body: { requestId: string; title: string; recipientLabel: string; dueDate?: string; goalId?: string; protectedBoundary?: boolean },
+  accessToken: string,
+) {
+  return request<(TodayState & { commitment: Record<string, unknown>; replayed: boolean; debrief: WeeklyDebriefView; safetyStop?: false }) | DebriefSafetyStopResponse>('/v1/reviews/weekly/promises', accessToken, { method: 'POST', body: JSON.stringify(body) });
+}
+export async function confirmDebriefPromise(
+  commitmentId: string,
+  body: { expectedVersion?: number; owner: 'user' | 'other'; recipientLabel?: string; goalId?: string; protectedBoundary?: boolean },
+  accessToken: string,
+) {
+  return request<(TodayState & { commitment: Record<string, unknown>; debrief: WeeklyDebriefView; safetyStop?: false }) | DebriefSafetyStopResponse>(`/v1/reviews/weekly/promises/${encodeURIComponent(commitmentId)}/confirm`, accessToken, { method: 'POST', body: JSON.stringify(body) });
+}
+export async function updateDebriefPromise(
+  commitmentId: string,
+  body: { expectedVersion?: number; outcome: 'done' | 'still_open' | 'renegotiate'; revisedDueDate?: string; repairNote?: string; confirmedRepair?: boolean; goalId?: string; recipientLabel?: string },
+  accessToken: string,
+) {
+  return request<(TodayState & { commitment: Record<string, unknown>; replayed?: boolean; debrief: WeeklyDebriefView; safetyStop?: false }) | DebriefSafetyStopResponse>(`/v1/reviews/weekly/promises/${encodeURIComponent(commitmentId)}`, accessToken, { method: 'PATCH', body: JSON.stringify(body) });
+}
+export async function confirmDebriefQuarterProgress(
+  body: { requestId: string; yearPlanId: string; quarterIndex: 1 | 2 | 3 | 4; goalId: string; summary: string; sourceLabel: string; milestoneCompleted?: boolean },
+  accessToken: string,
+) {
+  return request<(TodayState & { progress: Record<string, unknown>; replayed: boolean; debrief: WeeklyDebriefView; safetyStop?: false }) | DebriefSafetyStopResponse>('/v1/reviews/weekly/quarter-progress', accessToken, { method: 'POST', body: JSON.stringify(body) });
+}
+export async function saveDebriefTeamFeedback(
+  actionId: string,
+  body: { expectedVersion?: number; markedUseful?: boolean; estimatedMinutesSaved?: number | null },
+  accessToken: string,
+) {
+  return request<TodayState & { feedback: Record<string, unknown>; debrief: WeeklyDebriefView }>(`/v1/reviews/weekly/team/${encodeURIComponent(actionId)}`, accessToken, { method: 'PUT', body: JSON.stringify(body) });
 }
 export async function draftOsChange(input: OsChangeInput & { reason?: string }, accessToken: string) {
   return request<TodayState & { change: { id: string } }>('/v1/os/changes', accessToken, { method: 'POST', body: JSON.stringify(input) });

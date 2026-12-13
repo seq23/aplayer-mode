@@ -55,6 +55,9 @@ const CODE_COPY: Record<string, string> = {
   invalid_reference: 'That project belongs to a different goal. Pick a matching goal or project.',
   action_not_executable: 'Write one physical step you can actually do, like "Send the one-page sample".',
   request_reused: 'That save was already used for another step. Close and try again.',
+  stale_edit: 'This item changed on another device. Reload to see the latest version.',
+  commitment_already_done: 'That promise is already marked done and cannot be reopened.',
+  action_not_eligible: 'Only verified or prepared team deliveries can be updated here.',
 };
 
 export const OFFLINE_COPY = 'You seem to be offline. Check your connection and try again.';

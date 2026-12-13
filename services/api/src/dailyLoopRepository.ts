@@ -51,6 +51,13 @@ const LOOP_ERRORS: Record<string, { error: string; status: 400 | 403 | 404 | 409
   loop_first_hour_not_started: { error: 'first_hour_not_started', status: 409, message: 'Begin your First Hour first: it starts on your word.' },
   loop_stack_not_open: { error: 'stack_not_open', status: 409, message: 'The Daily Stack opens after the First Hour. Finish or close your First Hour first.' },
   loop_plan_restart_refused: { error: 'plan_restart_refused', status: 409, message: 'A rebuild keeps the plan’s 90 days; it never restarts them.' },
+  loop_commitment_not_found: { error: 'not_found', status: 404, message: 'Promise not found.' },
+  loop_commitment_already_done: { error: 'commitment_already_done', status: 409, message: 'That promise is already marked done and cannot be reopened.' },
+  loop_stale_edit: { error: 'stale_edit', status: 409, message: 'This item changed on another device. Reload to see the latest version.' },
+  loop_confirmation_required: { error: 'confirmation_required', status: 400, message: 'Confirm a revised date or repair note before saving.' },
+  loop_request_reused: { error: 'request_reused', status: 409, message: 'This save id was already used for a different item.' },
+  loop_action_not_found: { error: 'not_found', status: 404, message: 'Team delivery not found.' },
+  loop_action_not_eligible: { error: 'action_not_eligible', status: 409, message: 'Only verified or prepared team deliveries can be updated here.' },
 };
 
 export function loopErrorResponse(error: unknown): { error: string; status: 400 | 403 | 404 | 409 | 503; message: string } | undefined {

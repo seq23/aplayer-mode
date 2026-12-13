@@ -1,9 +1,34 @@
-import type { DayRecord, DiaryEntry, PlanActionCompletion, WeeklyReview } from '@apm/domain';
+import type {
+  ActionRecord,
+  AutopilotExecution,
+  Commitment,
+  DayRecord,
+  DiaryEntry,
+  Evidence,
+  Goal,
+  Milestone,
+  Person,
+  PersonalOS,
+  PlanActionCompletion,
+  StoredGoalPlan,
+  WeeklyReview,
+} from '@apm/domain';
 import { agendaItemProblem, agendaItems, type AgendaItem, type DailyAgenda, type PlanEntry } from './daily-loop.js';
 import { planDayIndex } from './goal-plan.js';
 import { addDays, daysBetween } from './goal-templates.js';
 import { stabilizationDay } from './methodology.js';
 import type { TrackFlag } from './track-rules.js';
+import {
+  buildPromisesCheck,
+  buildQuarterCheck,
+  buildWeeklyTeamNote,
+  type DebriefMilestoneProgressRecord,
+  type DebriefPromisesCheck,
+  type DebriefQuarterCheck,
+  type DebriefTeamNote,
+  type DebriefYearPlanInput,
+  type TeamDeliveryFeedbackRecord,
+} from './weekly-debrief.js';
 
 // ---------------------------------------------------------------------------
 // REPRINT (BHPC Part VI §4, Invalid Agenda clause)
@@ -181,6 +206,16 @@ export interface WeeklyDebrief {
   adjustmentPrompt: string;
   /** The one adjustment APM proposes from this week's misses; the user accepts or edits it, never designs it. */
   suggestedAdjustment: { text: string; reason: string };
+  /** Part 2B: promises check ("What did you promise, and to whom?"). */
+  promisesCheck: DebriefPromisesCheck;
+  /** Part 2B: quarter check against the latest persisted year plan started by weekEnd. */
+  quarterCheck: DebriefQuarterCheck;
+  /** Part 2D: weekly team note ("What your team did for you") with private member estimates. */
+  teamNote: DebriefTeamNote;
+  /** Existing saved review version for this weekStart (0 if not yet saved), used to stop stale overwrites. */
+  reviewVersion: number;
+  /** Existing saved adjustment for this weekStart, if any. */
+  savedAdjustment?: string;
 }
 
 /**
@@ -215,14 +250,30 @@ export function suggestWeeklyAdjustment(input: {
   return { text: 'Keep next week exactly as it is. Change nothing.', reason: 'Every day counted. The system is working; leave it alone.' };
 }
 
-/** Execution Score, Foreground Focus review, Friction Analysis and One Adjustment for next week. */
+/** Execution Score, Foreground Focus review, Friction Analysis, Promises & Quarter check, One Adjustment, and Team Note. */
 export function weeklyDebrief(input: {
   today: string;
+  timezone?: string;
   dayRecords: Pick<DayRecord, 'day' | 'verdict' | 'replans' | 'agenda'>[];
   completions: Pick<PlanActionCompletion, 'day' | 'planId' | 'role'>[];
   foreground?: { planId: string; label: string };
   diary: Pick<DiaryEntry, 'kind' | 'body' | 'localDay'>[];
   trackFlags?: TrackFlag[];
+  commitments?: ReadonlyArray<Commitment>;
+  people?: ReadonlyArray<Pick<Person, 'id' | 'name'>>;
+  goals?: ReadonlyArray<Pick<Goal, 'id' | 'title' | 'status' | 'pillar'>>;
+  milestones?: ReadonlyArray<Pick<Milestone, 'id' | 'goalId' | 'title' | 'status'>>;
+  evidence?: ReadonlyArray<Pick<Evidence, 'id' | 'kind' | 'summary' | 'sourceType' | 'sourceRef' | 'relatedGoalId' | 'relatedActionId' | 'createdAt'>>;
+  goalPlans?: ReadonlyArray<Pick<StoredGoalPlan, 'id' | 'goalId'>>;
+  personalOS?: Pick<PersonalOS, 'hardBoundaries' | 'nonNegotiables' | 'trackSettings'>;
+  yearPlan?: DebriefYearPlanInput | null;
+  yearPlans?: ReadonlyArray<DebriefYearPlanInput>;
+  confirmedMilestoneProgress?: ReadonlyArray<DebriefMilestoneProgressRecord>;
+  actions?: ReadonlyArray<ActionRecord>;
+  autopilotExecutions?: ReadonlyArray<Pick<AutopilotExecution, 'actionId' | 'status' | 'externalRef' | 'idempotencyKey'>>;
+  teamFeedback?: ReadonlyArray<TeamDeliveryFeedbackRecord>;
+  revertedActionIds?: ReadonlyArray<string>;
+  existingReview?: Pick<WeeklyReview, 'weekStart' | 'adjustment' | 'version'>;
 }): WeeklyDebrief {
   const weekStart = weekStartFor(input.today);
   const days = Array.from({ length: 7 }, (_, index) => addDays(weekStart, index));
@@ -251,6 +302,39 @@ export function weeklyDebrief(input: {
     replans,
   });
 
+  const promisesCheck = buildPromisesCheck({
+    weekStart,
+    weekEnd: input.today,
+    ...(input.timezone ? { timezone: input.timezone } : {}),
+    ...(input.commitments ? { commitments: input.commitments } : {}),
+    ...(input.people ? { people: input.people } : {}),
+    ...(input.goals ? { goals: input.goals } : {}),
+    ...(input.personalOS ? { personalOS: input.personalOS } : {}),
+  });
+
+  const quarterCheck = buildQuarterCheck({
+    weekStart,
+    weekEnd: input.today,
+    ...(input.timezone ? { timezone: input.timezone } : {}),
+    ...(input.yearPlans ? { yearPlans: input.yearPlans } : { yearPlan: input.yearPlan ?? null }),
+    ...(input.goals ? { goals: input.goals } : {}),
+    ...(input.milestones ? { milestones: input.milestones } : {}),
+    ...(input.evidence ? { evidence: input.evidence } : {}),
+    planCompletions: input.completions,
+    ...(input.goalPlans ? { goalPlans: input.goalPlans } : {}),
+    ...(input.confirmedMilestoneProgress ? { confirmedProgress: input.confirmedMilestoneProgress } : {}),
+  });
+
+  const teamNote = buildWeeklyTeamNote({
+    weekStart,
+    weekEnd: input.today,
+    ...(input.timezone ? { timezone: input.timezone } : {}),
+    ...(input.actions ? { actions: input.actions } : {}),
+    ...(input.autopilotExecutions ? { autopilotExecutions: input.autopilotExecutions } : {}),
+    ...(input.teamFeedback ? { teamFeedback: input.teamFeedback } : {}),
+    ...(input.revertedActionIds ? { revertedActionIds: input.revertedActionIds } : {}),
+  });
+
   return {
     weekStart,
     weekEnd: input.today,
@@ -263,5 +347,12 @@ export function weeklyDebrief(input: {
     executiveReview: { open: "Here's what you already know that still makes you better:", close: 'None of this is new — you’re just being reminded.' },
     adjustmentPrompt: 'APM suggests one adjustment from this week. Keep it or edit it; it goes to the Drafting Room and nothing changes until you apply it.',
     suggestedAdjustment,
+    promisesCheck,
+    quarterCheck,
+    teamNote,
+    reviewVersion: input.existingReview && input.existingReview.weekStart === weekStart ? (input.existingReview.version ?? 1) : 0,
+    ...(input.existingReview && input.existingReview.weekStart === weekStart && input.existingReview.adjustment
+      ? { savedAdjustment: input.existingReview.adjustment }
+      : {}),
   };
 }
