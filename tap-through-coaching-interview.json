@@ -28,7 +28,7 @@
         },
         {
           "tap": {
-            "role": "button",
+            "role": "checkbox",
             "name": "Founder / entrepreneur"
           }
         },
