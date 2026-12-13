@@ -252,6 +252,11 @@ export interface TrackSettings {
  * Only closed-answer ids, numbers and times: the optional catch-all text never lands here.
  * Stored on personal_os.intake_profile (migration 0060).
  */
+export interface CoachingInterviewContext {
+  business: boolean;
+  fields: Partial<Record<'offer' | 'buyers' | 'outcome' | 'constraint' | 'time' | 'boundary', string>>;
+}
+
 export interface IntakeProfile {
   bankVersion: number;
   games: string[];
@@ -1004,6 +1009,7 @@ export interface HouseholdItem {
 }
 
 export interface LifeGraphSnapshot {
+  coachingInterview?: CoachingInterviewContext;
   identity: UserIdentity;
   roles: Role[];
   pillarSettings: PillarSetting[];

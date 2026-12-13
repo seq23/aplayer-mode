@@ -54,7 +54,7 @@ const env = (over = {}) => ({
 });
 
 /** In-memory stand-in for the 0112 RPCs (their SQL is proven in coach-live-calls-db.test.mjs) plus the vendors. */
-function backend({ notice = true, entitled = true, tavusCreate = 200, tavusCreateMessage = '', tavusRead = 'ended', elRead = 'done', spentMicroUsd = 0, drawSpentMicroUsd = 0, balance = 3600, otherOpen = [] } = {}) {
+function backend({ coachingInterview, notice = true, entitled = true, tavusCreate = 200, tavusCreateMessage = '', tavusRead = 'ended', elRead = 'done', spentMicroUsd = 0, drawSpentMicroUsd = 0, balance = 3600, otherOpen = [] } = {}) {
   const calls = { notice: [], noticeAccept: [], reserve: [], closing: [], tavusCreate: [], tavusEnd: [], tavusGet: [], elSigned: [], elGet: [], open: [], settle: [], attach: [] };
   const rows = new Map();
   // Another member's call already open on a vendor (0114's account-wide limit counts it).
@@ -169,6 +169,9 @@ function backend({ notice = true, entitled = true, tavusCreate = 200, tavusCreat
     if (href.includes('/rpc/apm_service_coach_stale_live_calls')) return json([...rows.values()].filter((r) => r.status !== 'settled' && r.stale));
     if (href.includes('/rpc/apm_service_record_audit')) return new Response(null, { status: 204 });
     if (href.includes('/rest/v1/coach_media_usage_events') && method === 'HEAD') return new Response(null, { status: 206, headers: { 'content-range': '0-0/0' } });
+    if (href.includes('/rest/v1/user_profiles') && coachingInterview) {
+      return json([{ user_id: USER, display_name: 'Member', timezone: 'America/Chicago', coaching_interviews: { context: coachingInterview } }]);
+    }
     if (href.includes('/rest/v1/coach_addon_entitlements')) {
       return json(entitled ? [{ user_id: USER, plan: 'virtual_coach', status: 'active', provider: 'app_store', billing_period: 'monthly', current_period_end: new Date(Date.now() + 86_400_000 * 20).toISOString(), cancel_at_period_end: false, billing_issue_at: null }] : []);
     }
@@ -695,4 +698,21 @@ test('the mindset role greeting carries the not-a-therapist line and 988', () =>
   assert.match(recovery, /988/);
   assert.doesNotMatch(policy.liveCallGreeting('Cindy Mercer', { mode: 'standard' }), /988/, 'the crisis line is not read out on an ordinary call');
   assert.match(policy.liveCallGreeting('Cindy Mercer', { mode: 'standard' }), /not a therapist/);
+});
+
+test('the existing live voice and video payloads exclude confirmed interview data', async () => {
+  const field = 'Protected time for two shop trials';
+  for (const mode of ['voice', 'video']) {
+    const m = backend({ coachingInterview: { business: true, fields: { outcome: field } } });
+    try {
+      const response = await start({ mode, clientRequestId: `tap-private-${mode}` });
+      assert.equal(response.status, 200);
+      const body = await response.json();
+      const payload = mode === 'video' ? m.calls.tavusCreate[0].body : {
+        signedRequest: m.calls.elSigned[0], dynamicVariables: body.join.dynamicVariables,
+      };
+      assert.match(JSON.stringify(payload), /988/);
+      assert.ok(!JSON.stringify(payload).includes(field));
+    } finally { m.restore(); }
+  }
 });

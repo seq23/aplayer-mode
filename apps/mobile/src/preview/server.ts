@@ -1,3 +1,4 @@
+import { applyInterviewOpening, interviewContextForTurn } from '../../../../services/api/src/coach/interviewContext';
 // THE PREVIEW'S SAMPLE SERVER (free web preview only; .github/workflows/app-preview.yml).
 //
 // With EXPO_PUBLIC_APM_PREVIEW=1 every API call in src/api/apmApi.ts lands here instead of the
@@ -10,7 +11,7 @@
 // scripted coach), composed the way services/api/src/index.ts buildUserState composes them.
 import {
   AREA_PILLAR, TRACK_DISPLAY_NAMES,
-  type AreaKey, type AutonomyLevel, type AutopilotActionClassState, type AutopilotRule, type DayRecord, type Goal, type LifeGraphSnapshot,
+  type CoachingInterviewContext, type AreaKey, type AutonomyLevel, type AutopilotActionClassState, type AutopilotRule, type DayRecord, type Goal, type LifeGraphSnapshot,
   type Provenance, type StoredGoalPlan, type SubscriptionEntitlement,
 } from '@apm/domain';
 import {
@@ -259,6 +260,7 @@ function install(input: IntakeInstallPayload) {
   const areas = input.activeAreas.length ? input.activeAreas : SAMPLE_INSTALL.activeAreas;
   const base: LifeGraphSnapshot = {
     ...emptyGraph(),
+    coachingInterview: s.graph.coachingInterview ?? input.coachingInterview,
     entitlement: s.graph.entitlement,
     identity: { userId: USER, displayName: input.displayName || s.graph.identity.displayName, timezone, ...(input.currentSeason ? { currentSeason: input.currentSeason } : {}) },
     roles: input.roles.map((name) => ({ id: id(), userId: USER, name, active: true, provenance: stated() })),
@@ -465,9 +467,11 @@ function coachTurn(body: { message?: string; choice?: never; sessionId?: string 
   const firstTurn = !s.coach || Boolean(body.sessionId && body.sessionId !== s.coach.id);
   if (!s.coach || firstTurn) s.coach = { id: id(), session: { phase: 'exploring', questionsAsked: 0, deeperRounds: 0 }, messages: [] };
   const state = userState();
-  const turn = decideTurn(s.coach.session, { ...(body.message ? { message: body.message } : {}), ...(body.choice ? { choice: body.choice } : {}) }, {
+  const decided = decideTurn(s.coach.session, { ...(body.message ? { message: body.message } : {}), ...(body.choice ? { choice: body.choice } : {}) }, {
     mode: s.mode.mode, modeState: s.mode, graph: state.graph, plan: state.plan, now: new Date(), priorUserMessages: s.coach.messages,
   });
+  const confirmedContext = interviewContextForTurn(state.graph.coachingInterview, s.mode.mode, decided, body.message);
+  const turn = applyInterviewOpening(decided, s.mode.mode, confirmedContext);
   const sessionId = s.coach.id;
   if (body.message) s.coach.messages.push(body.message);
   s.coach.session = turn.session;
@@ -476,6 +480,7 @@ function coachTurn(body: { message?: string; choice?: never; sessionId?: string 
   if (turn.closeSession) s.coach = undefined;
   return {
     // The first reply of a chat carries the disclosure, as production does (services/api coaching.ts).
+    ...(confirmedContext.length ? { confirmedContext } : {}),
     ...(firstTurn ? { disclosure: coachSessionDisclosure(s.mode.mode) } : {}),
     sessionId, mode: state.mode?.mode ?? 'standard', phase: turn.session.phase, step: turn.step, engine: 'scripted', reply: turn.reply, turnId: id(), prompt: turn.prompt,
     ...(turn.nextMove ? { nextMove: turn.nextMove } : {}), ...(turn.morningSequence ? { morningSequence: turn.morningSequence } : {}), ...(turn.review ? { review: turn.review } : {}),
@@ -514,6 +519,11 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
   if (is('PUT', 'intake/draft')) { s.draft = { ...(body as unknown as ApiIntakeDraft), updatedAt: Date.now() }; return { draft: s.draft }; }
   if (is('POST', 'intake/draft/merge')) return { outcome: 'kept', draft: s.draft };
   if (is('POST', 'intake/synthesis')) return { source: 'deterministic', proposal: { trackKeys: body.trackKeys ?? [], floors: body.floors ?? {}, extracted: { boundaries: [], deadlines: [], commitments: [], radarSeeds: [] }, suggestedAreas: [] } };
+  if (is('PUT', 'intake/coaching-interview')) {
+    s.graph.coachingInterview = body.context as unknown as CoachingInterviewContext;
+    save();
+    return { context: s.graph.coachingInterview };
+  }
   if (is('PUT', 'methodology/intake')) { install(body as unknown as IntakeInstallPayload); return userState(); }
   if (is('PUT', 'intake/profile')) return os({ intakeProfile: body.intakeProfile as never });
   if (is('POST', 'preview/sample-account')) {

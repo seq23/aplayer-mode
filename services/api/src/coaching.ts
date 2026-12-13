@@ -1,3 +1,4 @@
+import { applyInterviewOpening, interviewContextForTurn } from './coach/interviewContext';
 import type { DailyPlan, LifeGraphSnapshot, OperatingModeKey } from '@apm/domain';
 import type { InferenceTask } from '@apm/ai';
 import { coachSessionDisclosure, type CoachPersonaId, type CoachSessionDisclosure } from '@apm/policy';
@@ -38,6 +39,7 @@ export type CoachEngine = 'scripted' | 'model';
 
 export interface CoachReply extends Omit<CoachTurn, 'session' | 'modelSlot' | 'closeSession'> {
   sessionId: string;
+  confirmedContext?: ReturnType<typeof interviewContextForTurn>;
   /** The stored assistant turn (coaching_turns.id): what "Report this" points at. */
   turnId?: string;
   mode: OperatingModeKey;
@@ -279,10 +281,12 @@ export async function coach(input: {
   const decided = decideTurn(state, { message, choice: input.choice }, {
     mode, modeState: input.modeState, graph: input.graph, plan: input.plan, now, priorUserMessages: prior,
   });
-  const { turn, engine, modelSaw } = await enhanceWithModel({
+  const { turn: scriptedOrEnhanced, engine, modelSaw } = await enhanceWithModel({
     env: input.env, accessToken: input.accessToken, userId: input.userId, graph: input.graph, plan: input.plan,
     mode, sessionId: session.id, turn: decided, personaId: input.personaId,
   });
+  const confirmedContext = interviewContextForTurn(input.graph.coachingInterview, mode, scriptedOrEnhanced, message);
+  const turn = applyInterviewOpening(scriptedOrEnhanced, mode, confirmedContext);
   assertCoachTurnContract(turn);
 
   const assistantText = [turn.reply, turn.prompt.text].filter(Boolean).join('\n');
@@ -319,6 +323,7 @@ export async function coach(input: {
     turn,
     reply: {
       ...visible,
+      ...(confirmedContext.length ? { confirmedContext } : {}),
       sessionId: session.id,
       ...(turnId ? { turnId } : {}),
       mode,

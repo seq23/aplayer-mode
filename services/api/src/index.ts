@@ -3,7 +3,7 @@ import { executeSuiteCalendarMove, movableEventIds } from './suiteCalendar';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { z } from 'zod';
-import { buildDailyPlan, reprintAgenda, weeklyDebrief, weekStartFor, localDayOf, carryForwardProblem, continuityView, dayInsight, midDayReplanDecision, scoreAgendaDay, selectForeground, buildOnePagePlan, quarterWindows, validateYearPlan, yearHabitPractice } from '@apm/planning';
+import { buildDailyPlan, reprintAgenda, weeklyDebrief, weekStartFor, localDayOf, carryForwardProblem, continuityView, dayInsight, midDayReplanDecision, scoreAgendaDay, selectForeground, buildOnePagePlan, quarterWindows, validateYearPlan, yearHabitPractice, INTERVIEW_FIELDS, INTERVIEW_FIELD_LIMIT, interviewValueProblem } from '@apm/planning';
 import { buildRadarItems } from '@apm/radar';
 import { AREA_KEYS, toAreaKey, type ActionRecord, type AutonomyLevel, type OperatingModeKey, type SubscriptionEntitlement } from '@apm/domain';
 import { autonomyLabels, BILLING_PRODUCTS, capabilitiesForPlan, COACH_AI_DISCLOSURE_LINE, COACH_BILLING_PRODUCTS, COACH_BUNDLE_PRICE, COACH_LIVE_NOTICE_VERSION, coachPlanCatalog, COACH_MEDIA_LIMITS, COACH_PERSONA_IDS, COACH_REVENUECAT_CONFIG, coachSessionDisclosure, formatUsdCents, PLAN_PRICES, REVENUECAT_CONFIG, VIRTUAL_COACH_ADDON_PRICE, type CoachPersonaId, type PaidPlan, forbiddenStandingActions, localMoment, maxAutonomyForPlan, planHasCapability, planPriceLabels, productPlanPolicies, standingActionClasses, STANDING_RULE_MAX_DAYS, validateStandingConstraints, type ActionDomain, type ProductPlan } from '@apm/policy';
@@ -307,6 +307,12 @@ function planResponse(entitlement: SubscriptionEntitlement | undefined, userId: 
   };
 }
 
+const coachingInterviewSchema = z.strictObject({
+  business: z.boolean(),
+  fields: z.partialRecord(z.enum(INTERVIEW_FIELDS),
+    z.string().trim().max(INTERVIEW_FIELD_LIMIT).refine((value) => !interviewValueProblem(value))),
+}).refine(({ business, fields }) => business || (!fields.offer && !fields.buyers));
+
 const methodologyIntakeSchema = onboardingSchema.extend({
   // The first-run intake installs before (or without) an account name: empty is allowed.
   displayName: z.string().trim().max(120).default(''),
@@ -338,6 +344,7 @@ const methodologyIntakeSchema = onboardingSchema.extend({
   activeAreas: z.array(pillarSchema).max(AREA_KEYS.length).optional(),
   pillarsEnabled: z.array(z.enum(['mind', 'body', 'spirit'])).max(3).optional(),
   intakeProfile: intakeProfileSchema.optional(),
+  coachingInterview: coachingInterviewSchema.optional(),
   /** Install idempotency (docs/34 §6 rule 7): a retry with the same key replays. */
   idempotencyKey: z.string().regex(/^[A-Za-z0-9_.:-]{1,80}$/).optional(),
   trackKeys: z.array(trackSchema).max(ACTIVE_TRACK_KEYS.length),
@@ -1010,6 +1017,20 @@ app.put('/v1/intake/draft', async (c) => {
   const parsed = intakeDraftSchema.safeParse(body);
   if (!parsed.success) return c.json({ error: 'invalid_request' }, 400);
   return c.json({ draft: await saveIntakeDraft(c.env, user.accessToken, parsed.data) });
+});
+
+// Explicit read-back confirmation. This edits coaching facts without reinstalling the Personal OS.
+app.put('/v1/intake/coaching-interview', bodyLimit({ maxSize: 8192 }), async (c) => {
+  const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
+  const parsed = z.strictObject({ context: coachingInterviewSchema, base: coachingInterviewSchema.nullable() })
+    .safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: 'invalid_request' }, 400);
+  const saved = await supabaseRest<boolean>(c.env, user.accessToken, '/rest/v1/rpc/apm_edit_coaching_interview', {
+    method: 'POST',
+    body: JSON.stringify({ p_context: parsed.data.context, p_base: parsed.data.base }),
+  });
+  if (!saved) return c.json({ error: 'coaching_interview_changed', message: 'Your context changed on another device. Reopen this interview before saving.' }, 409);
+  return c.json({ context: parsed.data.context });
 });
 
 // Signing in to an EXISTING account after answering anonymously (docs/34 §5 9c): the

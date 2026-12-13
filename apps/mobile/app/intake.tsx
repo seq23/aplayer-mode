@@ -5,6 +5,9 @@ import {
   BRANCH_QUESTIONS,
   SCREEN_PLATES,
   answered,
+  confirmedInterview,
+  interviewConfirmation,
+  isBusinessInterview,
   holdingCount,
   path,
   prefillFor,
@@ -18,16 +21,15 @@ import {
   resolveDeepLink,
   resumeCursor,
   stepScreen,
-  synthesizeProfile,
   type AnswerValue,
   type IntakeMode,
   type Screen as IntakeScreen,
 } from '@apm/planning';
 import { useIntake } from '../src/intake/store';
 import { useSession } from '../src/state/session';
-import { synthesizeIntake } from '../src/api/apmApi';
 import { plainError } from '../src/api/errors';
 import { PUSH_BLOCKED_COPY, PushBlockedError, enableApmPush, openPhoneSettings } from '../src/integrations/push';
+import { CoachingInterview, InterviewDisclosure } from '../src/components/intake/CoachingInterview';
 import { QuestionView } from '../src/components/intake/QuestionView';
 import { Interstitial } from '../src/components/intake/Interstitials';
 import { AccountPanel } from '../src/components/intake/AccountPanel';
@@ -46,7 +48,7 @@ const DETAIL = new Set(['r1', 'r2', 'r3', 'r4', 'r5', 'r6']);
  * setup? Your answers are saved." Every answer goes straight to the draft store.
  */
 export default function IntakeScreenRoute() {
-  const { draft, answer, patch, setCursor, install, installing, pendingInstall, track, sync } = useIntake();
+  const { draft, answer, patch, setCursor, install, installing, pendingInstall, track, sync, flush } = useIntake();
   const { status, isAnonymous, accessToken, firstName } = useSession();
   const params = useLocalSearchParams<{ q?: string }>();
   const answers = draft.answers;
@@ -76,6 +78,8 @@ export default function IntakeScreenRoute() {
     const known = all.some((s) => s.id === stored) ? stored : resumeCursor(answers, mode);
     return resolveDeepLink(answers, params.q, known, mode);
   }, [all, answers, draft.cursor, mode, params.q]);
+  const needsInterview = !draft.installedVersion && cursor !== 'games' && Array.isArray(answers.games)
+    && answers.games.length > 0 && !confirmedInterview(answers);
   const screen: IntakeScreen = all.find((s) => s.id === cursor) ?? onPath[0]!;
 
   useEffect(() => {
@@ -88,23 +92,24 @@ export default function IntakeScreenRoute() {
 
   // Pre-fill from earlier answers, never asked twice.
   useEffect(() => {
-    if (screen.kind !== 'question' || !screen.question) return;
+    if (needsInterview || screen.kind !== 'question' || !screen.question) return;
     const filled = prefillFor(screen.question, answers);
     if (filled) patch(filled);
     viewedAt.current = Date.now();
     const p = progress(answers, screen.id, mode);
     track('intake_question_viewed', { qid: screen.id, index: p.index + 1, pathLength: p.total });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [screen.id]);
+  }, [needsInterview, screen.id]);
 
   // A signed-in, non-anonymous person never sees "Save your plan" again.
   useEffect(() => {
+    if (needsInterview) return;
     if (screen.kind === 'account' && status === 'signed_in' && !isAnonymous && !answers._acct) answer('_acct', 'account');
     if (screen.kind === 'account') track('account_prompt_shown', {});
     if (screen.kind === 'express') track('intake_quick_start_shown', { pathLength: quickStartCounts(answers).fullLeft });
     if (screen.kind === 'plan') track('paywall_viewed', {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [screen.id]);
+  }, [needsInterview, screen.id]);
 
   const go = useCallback((id: string) => { setNotice(undefined); setCountNote(undefined); setCursor(id); }, [setCursor]);
   const next = useCallback(() => go(stepScreen(answers, cursor, 1, mode)), [answers, cursor, go, mode]);
@@ -118,7 +123,7 @@ export default function IntakeScreenRoute() {
 
   // Android hardware back = the in-screen Back; on the first question: "Leave setup?"
   useEffect(() => {
-    if (Platform.OS !== 'android') return undefined;
+    if (needsInterview || Platform.OS !== 'android') return undefined;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (onPath[0]?.id === cursor) {
         Alert.alert('Leave setup?', 'Your answers are saved.', [
@@ -131,7 +136,7 @@ export default function IntakeScreenRoute() {
       return true;
     });
     return () => sub.remove();
-  }, [back, cursor, onPath]);
+  }, [back, cursor, needsInterview, onPath]);
 
   const onSet = (id: string, value: AnswerValue | undefined) => {
     const had = answers[id] !== undefined;
@@ -216,7 +221,7 @@ export default function IntakeScreenRoute() {
   }
   if (screen.kind === 'building' || screen.kind === 'plan') canNext = false;
 
-  const finishLater = () => { track('intake_finish_later', { qid: cursor }); setPaused(true); };
+  const finishLater = () => { void flush(); track('intake_finish_later', { qid: cursor }); setPaused(true); };
 
   if (paused) {
     return (
@@ -224,8 +229,20 @@ export default function IntakeScreenRoute() {
         <QuestionTitle>Saved. Go do your thing.</QuestionTitle>
         <Body muted>{savedAnswersLine(count.done, sync === 'saved')}</Body>
         <Button label="Back to my setup" onPress={() => { track('intake_resumed', { qid: cursor, gap: 0 }); setPaused(false); }} />
+        <LinkButton label="Leave setup" onPress={() => router.replace('/welcome')} />
       </Screen>
     );
+  }
+
+  if (needsInterview) {
+    const business = isBusinessInterview(answers);
+    return <CoachingInterview
+      answers={answers}
+      business={business}
+      patch={patch}
+      onConfirm={() => patch({ _ci_confirmed: interviewConfirmation(answers, business) })}
+      onPause={finishLater}
+    />;
   }
 
   const top = screen.kind === 'question' || screen.kind === 'interstitial' ? (
@@ -245,6 +262,8 @@ export default function IntakeScreenRoute() {
     const q = screen.question!;
     const firstInSection = screen.section?.questions.find((z) => onPath.some((s) => s.id === z.id))?.id === q.id;
     body = (
+      <>
+      {q.id === 'games' ? <InterviewDisclosure /> : null}
       <QuestionView
         key={q.id}
         question={q}
@@ -254,6 +273,7 @@ export default function IntakeScreenRoute() {
         screenReader={screenReader}
         intro={firstInSection ? screen.section?.intro : undefined}
       />
+      </>
     );
   } else if (screen.kind === 'interstitial') {
     body = <Interstitial it={screen.interstitial!} answers={answers} />;
@@ -283,20 +303,7 @@ export default function IntakeScreenRoute() {
     body = (
       <BuildingScreen
         work={async () => {
-          const started = Date.now();
-          const catchAll = typeof answers.catchall === 'string' ? answers.catchall : undefined;
-          const suggestions = (Array.isArray(answers._suggested_areas) ? (answers._suggested_areas as string[]) : []).map((e) => e.split('|')[0] ?? '');
-          if (!accessToken || (!catchAll?.trim() && !suggestions.length)) { track('os_build_ms', { ms: Date.now() - started, reason: 'deterministic' }); return; }
-          const today = new Date().toISOString().slice(0, 10);
-          const s = synthesizeProfile(answers, { startDate: today });
-          const result = await synthesizeIntake({ catchAll, games, ownership: answers.equity === true, trackKeys: s.tracks.filter((t) => t.on).map((t) => t.key), floors: s.pillars.minimumFloors as Record<string, string>, suggestedAreas: suggestions }, accessToken);
-          // A model proposal (only from a promoted route) can only ADD Tracks or classify a suggestion.
-          if (result.source === 'model') {
-            const extra: Record<string, AnswerValue> = {};
-            for (const key of result.proposal.trackKeys) if (!s.tracks.some((t) => t.key === key)) extra[`trk_${key}`] = true;
-            if (result.proposal.suggestedAreas.length) extra._suggested_areas = result.proposal.suggestedAreas.map((x) => `${x.label}|${x.area}`);
-            if (Object.keys(extra).length) patch(extra);
-          }
+          track('os_build_ms', { ms: 0, reason: 'deterministic' });
         }}
         onDone={() => go('summary')}
       />

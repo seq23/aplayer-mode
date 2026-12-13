@@ -58,6 +58,7 @@ function harness({ routeStatus = 'candidate', modelText, session } = {}) {
   const db = {
     session: session ?? null,
     userTurns: [],
+    assistantTexts: [],
     patches: [],
     audits: [],
     openrouterCalls: [],
@@ -87,6 +88,7 @@ function harness({ routeStatus = 'candidate', modelText, session } = {}) {
       for (const row of body) if (row.role === 'user') db.userTurns.push(row.content);
       // The assistant reply is stored with return=representation so its id reaches the app ("Report this").
       if (body[0]?.role === 'assistant') {
+        db.assistantTexts.push(body[0].content);
         assert.equal(new Headers(init.headers).get('prefer'), 'return=representation');
         db.assistantTurns = (db.assistantTurns ?? 0) + 1;
         return json([{ id: `00000000-0000-4000-8000-${String(db.assistantTurns).padStart(12, '0')}` }], 201);
@@ -234,4 +236,60 @@ test('chat start disclosure: the first reply of a new chat carries it, later rep
     assert.match(first.disclosure.text, /988/);
     assert.doesNotMatch(first.disclosure.text, /cognitive/i, 'the clinical name never appears');
   } finally { r.restore(); }
+});
+
+test('confirmed interview context follows the current mode, keeps inference payloads identical, and stays out of stored audio input', async () => {
+  const interview = {
+    business: true,
+    fields: { offer: 'Inventory reconciliation software', buyers: 'Independent store owners', outcome: 'Two shop trials', constraint: 'Only one manager available', time: 'Three hours per week', boundary: 'Thursday evening protected' },
+  };
+  const privateGraph = {
+    ...graph,
+    coachingInterview: interview,
+    intakeDraft: { text: 'DRAFT_RAW_ONLY' },
+    payments: [{ card: 'PAYMENT_ONLY' }],
+    people: [{ email: 'CONTACT_ONLY@example.test' }],
+  };
+  const approved = { ...baseEnv, OPENROUTER_API_KEY: 'sk-or-test' };
+  const expected = {
+    standard: ['offer', 'buyers'],
+    high_pressure: ['constraint', 'time'],
+    recovery: ['boundary', 'time'],
+    sprint: ['outcome', 'time'],
+    executive_review: undefined,
+    deep_work: undefined,
+  };
+  for (const [mode, fields] of Object.entries(expected)) {
+    const request = { message: 'How can I think through sales?', modeState: { mode } };
+    const snapshots = [];
+    for (const memberGraph of [graph, privateGraph]) {
+      const h = harness({ routeStatus: 'approved', modelText: 'What is one thing you can do next?' });
+      try {
+        const { reply } = await call(approved, { ...request, graph: memberGraph });
+        assert.deepEqual(reply.confirmedContext?.map(({ field }) => field), memberGraph === privateGraph ? fields : undefined, mode);
+        snapshots.push(JSON.parse(JSON.stringify(h.db.openrouterCalls)));
+        const outsideScreen = JSON.stringify([h.db.openrouterCalls, h.db.assistantTexts, h.db.audits, h.db.patches]);
+        for (const value of [...Object.values(interview.fields), 'DRAFT_RAW_ONLY', 'PAYMENT_ONLY', 'CONTACT_ONLY']) {
+          assert.ok(!outsideScreen.includes(value), `${mode} leaked ${value}`);
+        }
+      } finally { h.restore(); }
+    }
+    assert.deepEqual(snapshots[1], snapshots[0], `actual outbound model request in ${mode}`);
+  }
+
+  const h = harness({ routeStatus: 'disabled' });
+  try {
+    const opening = (await call(approved, { graph: privateGraph })).reply;
+    assert.match(opening.prompt.text, /90-day outcome/);
+    assert.equal(opening.confirmedContext[0].value, 'Two shop trials');
+    const edit = { ...privateGraph, identity: { ...graph.identity, timezone: 'America/Chicago' }, coachingInterview: { business: false, fields: { outcome: 'Finish the handoff checklist', constraint: 'One shift available', time: '90 minutes' } } };
+    const next = (await call(approved, { graph: edit, message: 'My handoff is blocked' })).reply;
+    assert.equal(next.confirmedContext[0].value, 'Finish the handoff checklist');
+    assert.equal(next.engine, 'scripted');
+    assert.equal(h.db.openrouterCalls.length, 0);
+    const safety = (await call(approved, { graph: edit, message: 'I want to kill myself' })).reply;
+    assert.equal(safety.step, 'safety_stop');
+    assert.equal(safety.confirmedContext, undefined);
+    assert.ok(safety.safety.resources.some(({ action }) => action?.value === '988'));
+  } finally { h.restore(); }
 });

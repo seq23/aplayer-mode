@@ -266,3 +266,49 @@ test('answers given after install update the profile only from Day 8 (Week-1 rul
   await rejects(call('anon', null, 'apm_update_intake_profile', [JSON.stringify({ bankVersion: 2 })]), /permission denied/);
   assert.equal(Number((await admin(`select count(*) n from public.audit_events where user_id = $1 and event_type = 'personal_os.profile_updated'`, [C])).rows[0].n), 1);
 });
+
+test('confirmed interview is governed, deduped, tenant-scoped, exportable and erased with the account', async () => {
+  const owner = U(7);
+  await admin('insert into auth.users(id) values ($1)', [owner]);
+  await rpc(owner, 'apm_record_consent', ['age_18_plus', 'confirmed', '2026-10-08']);
+  const original = { business: true, fields: { offer: 'Inventory software', buyers: 'Shop owners', time: 'Three hours' } };
+  const updated = { business: true, fields: { ...original.fields, time: 'Two hours' } };
+  const draftData = { _ci_offer: 'Unconfirmed draft', _ci_state_offer: 'draft' };
+  await rpc(owner, 'apm_save_intake_draft', [draft(draftData, { _ci_offer: 1, _ci_state_offer: 1 })]);
+  assert.deepEqual((await asRole('authenticated', owner, 'select context from public.coaching_interviews')).rows, []);
+  await rejects(rpc(owner, 'apm_save_methodology_intake', [INTAKE({ coaching_interview: { business: true, fields: { buyers: 'client@example.test' } } })]), /invalid_coaching_interview/);
+  assert.equal(await rpc(owner, 'apm_claim_intake_install', ['intake-v42']), 'claimed');
+  await rpc(owner, 'apm_save_methodology_intake', [INTAKE({ coaching_interview: original })]);
+  await rpc(owner, 'apm_finish_intake_install', ['intake-v42', true, 42]);
+  assert.equal(await rpc(owner, 'apm_claim_intake_install', ['intake-v42']), 'replay');
+  assert.deepEqual((await asRole('authenticated', owner, 'select context from public.coaching_interviews')).rows, [{ context: original }]);
+  assert.deepEqual((await asRole('authenticated', B, 'select context from public.coaching_interviews')).rows, []);
+  await rejects(asRole('authenticated', owner, "update public.coaching_interviews set context = '{}'"), /permission denied/);
+  assert.equal(await rpc(owner, 'apm_edit_coaching_interview', [updated, original]), true);
+  assert.equal(await rpc(owner, 'apm_edit_coaching_interview', [updated, original]), true, 'identical retry is accepted once');
+  assert.equal(await rpc(owner, 'apm_edit_coaching_interview', [{ business: true, fields: {} }, original]), false, 'stale edit cannot erase newer changes');
+  assert.equal((await admin("select count(*)::int as n from public.audit_events where user_id = $1 and event_type = 'coaching_interview.confirmed'", [owner])).rows[0].n, 1);
+  const exported = await rpc(owner, 'apm_data_rights_export', []);
+  assert.deepEqual(exported.coaching_interviews.map(({ context }) => context), [updated]);
+  assert.deepEqual(exported.intake_drafts[0].answers, draftData);
+  assert.deepEqual((await rpc(B, 'apm_data_rights_export', [])).coaching_interviews, []);
+  await admin('delete from auth.users where id = $1', [owner]);
+  assert.equal((await admin('select count(*)::int as n from public.coaching_interviews where user_id = $1', [owner])).rows[0].n, 0);
+  assert.equal((await admin('select count(*)::int as n from public.intake_drafts where user_id = $1', [owner])).rows[0].n, 0);
+});
+
+test('an abandoned signed-in interview draft expires and cannot be resurrected by an offline retry', async () => {
+  const owner = U(8);
+  await admin('insert into auth.users(id) values ($1)', [owner]);
+  await rpc(owner, 'apm_record_consent', ['age_18_plus', 'confirmed', '2026-10-08']);
+  const data = { _ci_offer: 'Inventory software' };
+  await rpc(owner, 'apm_save_intake_draft', [draft(data, { _ci_offer: 1 })]);
+  await admin("update public.intake_drafts set client_updated_at = now() - interval '30 days' where user_id = $1", [owner]);
+  assert.equal(await rpc(owner, 'apm_get_intake_draft', []), null);
+  assert.equal(await rpc(owner, 'apm_save_intake_draft', [draft(data, { _ci_offer: 1 }, { updatedAt: Date.now() - 31 * 86_400_000 })]), null);
+  const swept = await svc('apm_service_intake_maintenance', []);
+  assert.equal(swept.deletedDrafts, 1);
+  assert.ok(!swept.staleAnonymous.includes(owner));
+  const fresh = await rpc(owner, 'apm_save_intake_draft', [draft({ _ci_boundary: 'Bedtime' }, { _ci_boundary: 2 })]);
+  assert.deepEqual(fresh.answers, { _ci_boundary: 'Bedtime' });
+});
