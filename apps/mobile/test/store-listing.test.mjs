@@ -42,7 +42,7 @@ async function publicPages(dir = new URL('../public/', import.meta.url), out = [
   }
   return out;
 }
-const pageText = (html) => html.replace(/<script[\s\S]*?<\/script\s*>|<style[\s\S]*?<\/style\s*>|<[^>]+>/gi, ' ');
+const pageText = (html) => html.replace(/<script[\s\S]*?<\/script[^>]*>|<style[\s\S]*?<\/style[^>]*>|<[^>]+>/gi, ' ');
 
 test('no public web page of the app makes an income or health promise', async () => {
   const pages = await publicPages();
