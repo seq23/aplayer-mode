@@ -1,3 +1,4 @@
+import { interviewQuestions } from '@apm/planning';
 import { useCallback, useEffect, useState } from 'react';
 import { router, useLocalSearchParams } from 'expo-router';
 import { View } from 'react-native';
@@ -67,6 +68,7 @@ type ChatTurn = {
   text: string;
   turnId?: string;
   personaId?: CoachPersonaId;
+  confirmedContext?: CoachReplyView['confirmedContext'];
   voiceNoteUrl?: string | null;
 };
 
@@ -253,6 +255,7 @@ export default function ApmScreen() {
         {
           role: 'apm',
           text: [result.reply, result.prompt.kind === 'question' && !result.prompt.options.length ? result.prompt.text : ''].filter(Boolean).join('\n'),
+          ...(result.confirmedContext ? { confirmedContext: result.confirmedContext } : {}),
           ...(result.turnId ? { turnId: result.turnId } : {}),
           ...(result.personaId ? { personaId: result.personaId } : {}),
           ...(result.voiceNoteUrl !== undefined ? { voiceNoteUrl: result.voiceNoteUrl } : {}),
@@ -378,6 +381,12 @@ export default function ApmScreen() {
               <Label tone={turn.role === 'apm' ? 'accent' : 'inkMuted'}>
                 {turn.role === 'apm' ? (hasVoiceCoach && currentPersona ? `${currentPersona.displayName} (AI)` : 'APM') : 'You'}
               </Label>
+              {index === turns.length - 1 && turn.confirmedContext?.length ? <Card tone="muted">
+                <Label>From your confirmed interview</Label>
+                {turn.confirmedContext.map(({ field, value }) => <Body key={field}>
+                  {interviewQuestions({}, true).find(({ id }) => id === field)?.label} · {value}
+                </Body>)}
+              </Card> : null}
               <Body>{turn.text}</Body>
               {hasVoiceCoach && turn.role === 'apm' && turn.voiceNoteUrl && turn.turnId && accessToken ? (
                 <VoiceNoteBar
@@ -500,6 +509,7 @@ export default function ApmScreen() {
       <Disclosure icon="book-open" title="Your rulebook" summary="Diary, weekly debrief, changing your plan, Tracks and the core laws">
         <ListRow icon="edit-3" title="Diary" detail="File it without coaching" onPress={() => router.push('/diary')} />
         <ListRow icon="bar-chart-2" title="Weekly debrief" detail="Review the week on your review day" onPress={() => router.push('/review')} />
+        {accessToken ? <ListRow icon="message-circle" title="Coaching context" detail="Review or update what Cindy remembers." onPress={() => router.push('/settings/coaching')} /> : null}
         <ListRow icon="tool" title="Change my plan" detail="Change a rule without redoing the setup" onPress={() => router.push('/settings/os')} />
         <Label>Your background tracks</Label>
         {graph.tracks.some((track) => track.active) ? graph.tracks.filter((track) => track.active).map((track) => <ListItem key={track.id} title={track.name} detail="Shapes every plan and coaching answer, quietly" />) : <Muted>No Tracks yet. Finish setup and APM picks the ones that fit you.</Muted>}

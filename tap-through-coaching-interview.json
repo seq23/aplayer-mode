@@ -1,0 +1,220 @@
+{
+  "app": "A Player Mode",
+  "brand": "a-player-mode",
+  "about": "Cindy’s text interview, draft pause and resume, the read-back, and confirmed context in the next coaching session. Synthetic preview data only.",
+  "journeys": [
+    {
+      "name": "founder-onboarding",
+      "start": "/intake",
+      "storage": {
+        "apm.preview.session.v1": {
+          "kind": "account"
+        },
+        "apm.preview.state.v1": {
+          "consents": {
+            "ageConfirmedAt": "2026-11-27T12:00:00.000Z",
+            "healthData": {
+              "decision": "declined",
+              "recordedAt": "2026-11-27T12:00:00.000Z",
+              "policyVersion": "2026-10-08"
+            }
+          }
+        }
+      },
+      "steps": [
+        {
+          "see": "/not a therapist or clinician/",
+          "id": "interview-disclosure"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Founder / entrepreneur"
+          }
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Continue"
+          }
+        },
+        {
+          "see": "What do you sell?",
+          "id": "founder-offer"
+        },
+        {
+          "fill": "What you sell",
+          "value": "Inventory software"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Continue"
+          }
+        },
+        {
+          "fill": "Who buys",
+          "value": "Independent shops"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Continue"
+          }
+        },
+        {
+          "tap": "Finish later"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Back to my setup"
+          }
+        },
+        {
+          "see": "/next 90 days successful/",
+          "id": "resumed-outcome"
+        },
+        {
+          "fill": "90-day outcome",
+          "value": "Two shop trials"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Continue"
+          }
+        },
+        {
+          "tap": "I don’t know yet"
+        },
+        {
+          "fill": "Time you can protect",
+          "value": "Three hours a week"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Continue"
+          }
+        },
+        {
+          "fill": "Boundary",
+          "value": "Thursday evenings"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Continue"
+          }
+        },
+        {
+          "see": "What Cindy will remember",
+          "id": "editable-readback"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Confirm coaching context"
+          }
+        },
+        {
+          "see": "/What season are you in/",
+          "id": "resume-setup"
+        }
+      ]
+    },
+    {
+      "name": "coaching-settings",
+      "start": "/apm",
+      "storage": {
+        "apm.preview.session.v1": {
+          "kind": "account"
+        },
+        "apm.preview.state.v1": {
+          "consents": {
+            "ageConfirmedAt": "2026-11-27T12:00:00.000Z",
+            "healthData": {
+              "decision": "declined",
+              "recordedAt": "2026-11-27T12:00:00.000Z",
+              "policyVersion": "2026-10-08"
+            }
+          }
+        }
+      },
+      "steps": [
+        {
+          "tap": "/Your rulebook/"
+        },
+        {
+          "tap": "Coaching context"
+        },
+        {
+          "see": "/not a therapist or clinician/",
+          "id": "settings-interview-disclosure"
+        },
+        {
+          "fill": "90-day outcome",
+          "value": "Finish the handoff checklist"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Continue"
+          }
+        },
+        {
+          "tap": "I don’t know yet"
+        },
+        {
+          "tap": "I don’t know yet"
+        },
+        {
+          "fill": "Boundary",
+          "value": "Evening is protected after 7"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Continue"
+          }
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Confirm coaching context"
+          }
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Start coaching"
+          }
+        },
+        {
+          "see": "From your confirmed interview",
+          "id": "next-coaching-session"
+        },
+        {
+          "see": "/Finish the handoff checklist/",
+          "id": "remembered-outcome"
+        }
+      ]
+    }
+  ],
+  "route_storage": {
+    "apm.preview.session.v1": {
+      "kind": "account"
+    },
+    "apm.preview.state.v1": {
+      "consents": {
+        "ageConfirmedAt": "2026-11-27T12:00:00.000Z",
+        "healthData": {
+          "decision": "declined",
+          "recordedAt": "2026-11-27T12:00:00.000Z",
+          "policyVersion": "2026-10-08"
+        }
+      }
+    }
+  }
+}

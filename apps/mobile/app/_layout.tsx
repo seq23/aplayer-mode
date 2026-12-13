@@ -70,6 +70,7 @@ function ThemedStack() {
           <Stack.Screen name="oauth/complete" options={{ headerShown: false }} />
           <Stack.Screen name="(tabs)" options={{ headerShown: false, title: 'Today' }} />
           <Stack.Screen name="settings/index" options={{ title: 'Settings' }} />
+          <Stack.Screen name="settings/coaching" options={{ title: 'Coaching' }} />
           <Stack.Screen name="settings/plan" options={{ title: 'Your plan' }} />
           <Stack.Screen name="settings/life" options={{ title: 'Life areas' }} />
           <Stack.Screen name="settings/autopilot" options={{ title: 'Autopilot' }} />

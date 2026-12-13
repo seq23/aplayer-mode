@@ -257,7 +257,7 @@ test('E7–E13: confirmation, retries, double-submit, keyboard, sign-out, instal
   const settings = await src('app/settings/index.tsx');
   assert.match(settings, /catch \(cause\) \{ setError\(plainError\(cause, 'Sign-out did not finish/, 'E12');
   const store = await src('src/intake/store.tsx');
-  assert.match(store, /if \(status !== undefined && status >= 400 && status < 500 && status !== 409\) throw error;\s*\/\/ Offline/, 'E13: a refusal is thrown BEFORE the install is queued');
+  assert.match(store, /if \(status !== undefined && status >= 400 && status < 500 && status !== 409\) \{[^}]*throw error;[^}]*\}\s*\/\/ Offline/, 'E13: a refusal is thrown BEFORE the install is queued');
   const coach = await src('app/(tabs)/apm.tsx');
   assert.match(coach, /setMessage\(input\.message\)/, 'E9: a failed send puts the words back');
   assert.match(coach, /focus: \(focus\.trim\(\) \|\| suggestedFocus\)/, 'U2: APM names the Deep Work task');

@@ -142,6 +142,11 @@ export default function SettingsScreen() {
       ))}
       <Muted>{CINDY_CHARACTER_NOTICE}</Muted>
 
+      {status === 'signed_in' ? <>
+        <SectionTitle>Coaching</SectionTitle>
+        <ListRow icon="message-circle" title="Coaching context" detail="Review or update what Cindy remembers." onPress={() => router.push('/settings/coaching')} />
+      </> : null}
+
       <SectionTitle>Life</SectionTitle>
       <ListRow icon="tool" title="Change my plan" detail="Change your morning, rules or Tracks without redoing setup." onPress={() => router.push('/settings/os')} />
       <ListRow icon="edit-3" title="Diary" detail="Jot something down. No coaching." onPress={() => router.push('/diary')} />

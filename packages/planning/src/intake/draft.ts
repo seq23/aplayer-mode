@@ -22,6 +22,7 @@ export interface IntakeDraft {
   installedVersion?: number;
 }
 
+export const INTAKE_DRAFT_MAX_AGE_MS = 30 * 86_400_000;
 export const DRAFT_STORAGE_KEY = 'apm.intake.draft.v1';
 /** Bound on what the server accepts (and what the device keeps): ids and short values only. */
 export const DRAFT_MAX_BYTES = 64_000;
@@ -97,6 +98,7 @@ export function parseDraft(raw: unknown, now: number): IntakeDraft {
   if (!raw || typeof raw !== 'object') return emptyDraft(now);
   const value = raw as Partial<IntakeDraft>;
   if (typeof value.answers !== 'object' || value.answers === null || typeof value.version !== 'number') return emptyDraft(now);
+  if (typeof value.updatedAt === 'number' && value.updatedAt <= now - INTAKE_DRAFT_MAX_AGE_MS) return emptyDraft(now);
   return upgradeDraft({
     bankVersion: typeof value.bankVersion === 'number' ? value.bankVersion : 1,
     version: value.version,

@@ -8,6 +8,7 @@ import type {
   AutopilotState,
   AutonomyLevel,
   DailyPlan,
+  CoachingInterviewContext,
   LifeAdminItem,
   LifeAdminKind,
   LifeAdminRecurrence,
@@ -24,6 +25,7 @@ import type {
   DebriefQuarterCheck,
   DebriefTeamNote,
   IntakeInstallPayload,
+  InterviewField,
   OnePagePlan,
   YearPlanInput,
 } from '@apm/planning';
@@ -142,6 +144,7 @@ export type ModeChangeRequest =
 export type CoachChoice = 'close_and_launch' | 'go_deeper' | 'sequence_done' | 'stay_in_block' | 'end_block_early' | 'im_safe' | 'need_help_now' | 'open_today' | 'end_session';
 export interface CoachPromptView { kind: 'question' | 'choice' | 'confirm'; text: string; options: Array<{ id: CoachChoice; label: string }> }
 export interface CoachReplyView {
+  confirmedContext?: Array<{ field: InterviewField; value: string }>;
   sessionId: string;
   mode: OperatingModeKey;
   phase: 'exploring' | 'closure_offered' | 'morning_sequence' | 'closed' | 'safety_stop';
@@ -548,10 +551,15 @@ export async function updateIntakeProfile(intakeProfile: unknown, accessToken: s
 export async function fetchIntakeDraft(accessToken: string): Promise<ApiIntakeDraft | null> {
   return (await request<{ draft: ApiIntakeDraft | null }>('/v1/intake/draft', accessToken)).draft;
 }
-export async function saveIntakeDraft(draft: ApiIntakeDraft, accessToken: string): Promise<ApiIntakeDraft> {
+export async function saveIntakeDraft(draft: ApiIntakeDraft, accessToken: string): Promise<ApiIntakeDraft | null> {
   const { status: _status, installedVersion: _installed, ...body } = draft;
   void _status; void _installed;
-  return (await request<{ draft: ApiIntakeDraft }>('/v1/intake/draft', accessToken, { method: 'PUT', body: JSON.stringify(body) })).draft;
+  return (await request<{ draft: ApiIntakeDraft | null }>('/v1/intake/draft', accessToken, { method: 'PUT', body: JSON.stringify(body) })).draft;
+}
+export function saveCoachingInterview(
+  context: CoachingInterviewContext, base: CoachingInterviewContext | null, accessToken: string,
+): Promise<{ context: CoachingInterviewContext }> {
+  return request('/v1/intake/coaching-interview', accessToken, { method: 'PUT', body: JSON.stringify({ context, base }) });
 }
 export async function mergeAnonymousIntakeDraft(anonymousAccessToken: string, accessToken: string): Promise<{ outcome: string; draft: ApiIntakeDraft | null }> {
   return request('/v1/intake/draft/merge', accessToken, { method: 'POST', body: JSON.stringify({ anonymousAccessToken }) });

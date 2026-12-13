@@ -36,7 +36,7 @@ const BASE_ENV = { SUPABASE_URL: 'https://example.supabase.co', SUPABASE_PUBLISH
 const TOKENS = { 'tok-account-0000000000000000': { id: USER, is_anonymous: false }, 'tok-anon-00000000000000000000': { id: ANON, is_anonymous: true } };
 const COACHING_ROUTE = { route_id: 'r1', model_id: 'm', provider_id: 'p', status: 'approved', cost_class: 'low', capabilities: ['conversation', 'reasoning', 'structured_output'], data_classes_allowed: ['private_life'], training_allowed: false, retention: 'zero', approved_for_highly_sensitive: false, quality_score: 100, reliability_score: 100, latency_score: 95, last_policy_reviewed_at: '2026-10-07', last_eval_run_at: null };
 
-function harness({ claim = 'claimed', routes = [COACHING_ROUTE], spotsLeft = 37, weekOne = false, goals = [], planError, permissionError, age = true, health = 'granted', carriedAge = true } = {}) {
+function harness({ claim = 'claimed', routes = [COACHING_ROUTE], spotsLeft = 37, weekOne = false, goals = [], planError, permissionError, age = true, health = 'granted', carriedAge = true, savedInterview = true } = {}) {
   const calls = { rpc: [], analytics: [], deletes: [], openrouter: 0 };
   const consentState = () => ({ ageConfirmedAt: age ? '2026-10-08T00:00:00Z' : null, healthData: health ? { decision: health, recordedAt: '2026-10-08T00:00:00Z', policyVersion: '2026-10-08' } : null });
   const original = globalThis.fetch;
@@ -60,6 +60,7 @@ function harness({ claim = 'claimed', routes = [COACHING_ROUTE], spotsLeft = 37,
       if (rpc === 'apm_set_permission') return permissionError ? json({ message: permissionError }, 400) : json({ id: 'p1', domain: body.p_domain, action_type: body.p_action_type, autonomy_level: body.p_autonomy_level, constraints: {}, enabled: body.p_enabled, granted_at: null, updated_at: '2026-10-07T00:00:00Z' });
       if (rpc === 'apm_service_save_goal_plan' && planError) return json({ message: planError }, 400);
       if (rpc === 'apm_save_intake_draft') return json({ ...body.p_draft, status: 'open', installedVersion: null });
+      if (rpc === 'apm_edit_coaching_interview') return json(savedInterview);
       if (rpc === 'apm_get_intake_draft') return json(null);
       if (rpc === 'apm_service_merge_anonymous_draft') return json({ outcome: 'draft' });
       if (rpc === 'apm_service_billing_offering') return json({ offering: 'founding', founding: false, reservedUntil: null });
@@ -292,4 +293,38 @@ test('permissions go through the governed RPC (0064); a database ceiling refusal
   try {
     assert.equal((await request('/v1/permissions/calendar/create_event', { method: 'PUT', body: JSON.stringify({ autonomyLevel: 0 }) })).status, 403);
   } finally { refused.restore(); }
+});
+
+test('interview draft, first confirmation and later edit use separate governed writes with no provider calls', async () => {
+  const h = harness();
+  const context = { business: false, fields: { outcome: 'Finish the handoff checklist', time: '90 minutes' } };
+  try {
+    const saved = await request('/v1/intake/draft', { method: 'PUT', body: JSON.stringify({
+      bankVersion: 2, version: 1, cursor: 'season', answers: { _ci_outcome: 'Unconfirmed premise' }, answeredAt: {},
+    }) });
+    assert.equal(saved.status, 200);
+    assert.ok(!h.calls.rpc.some(({ fn }) => ['apm_save_methodology_intake', 'apm_edit_coaching_interview'].includes(fn)));
+    const install = await request('/v1/methodology/intake', { method: 'PUT', body: JSON.stringify({ ...INTAKE, coachingInterview: context }) });
+    assert.equal(install.status, 200);
+    assert.deepEqual(h.calls.rpc.find(({ fn }) => fn === 'apm_save_methodology_intake').args.p_payload.coaching_interview, context);
+    const edit = { ...context, fields: { boundary: 'Bedtime is protected' } };
+    const put = (body) => request('/v1/intake/coaching-interview', { method: 'PUT', body: JSON.stringify(body) });
+    assert.equal((await put({ context: edit, base: context })).status, 200);
+    assert.equal((await put({ context: { ...edit, fields: { buyers: 'Staff leads' } }, base: context })).status, 400);
+    assert.equal((await put({ context: { ...edit, fields: { time: 'Call 312 555 1212' } }, base: context })).status, 400);
+    assert.equal((await put({ context: edit, base: context, userId: ANON })).status, 400);
+    assert.deepEqual(h.calls.rpc.filter(({ fn }) => fn === 'apm_edit_coaching_interview').map(({ args }) => args), [{ p_context: edit, p_base: context }]);
+    assert.equal(h.calls.openrouter, 0);
+    assert.doesNotMatch(JSON.stringify(h.calls.analytics), /Unconfirmed premise|handoff checklist|Bedtime/);
+    assert.ok(!h.calls.rpc.some(({ fn }) => /coaching_session|media|connector/.test(fn)));
+  } finally { h.restore(); }
+});
+
+test('a stale coaching settings confirmation returns a recoverable conflict', async () => {
+  const h = harness({ savedInterview: false });
+  try {
+    const response = await request('/v1/intake/coaching-interview', { method: 'PUT', body: JSON.stringify({ context: { business: false, fields: {} }, base: null }) });
+    assert.equal(response.status, 409);
+    assert.equal((await response.json()).error, 'coaching_interview_changed');
+  } finally { h.restore(); }
 });

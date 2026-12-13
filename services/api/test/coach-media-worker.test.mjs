@@ -125,6 +125,7 @@ function mockBackend({
   coachAddon = null,
   preference = null,
   hasPersonalOS = true,
+  coachingInterview,
   turnContent = 'Name the single concrete step you will complete in the next twenty minutes.',
   voiceUsedToday = 0,
   clipsUsedMonth = 0,
@@ -250,7 +251,7 @@ function mockBackend({
       return json(preference ? [{ user_id: USER, ...preference }] : []);
     }
     if (href.includes('/rest/v1/user_profiles')) {
-      return json([{ user_id: USER, display_name: 'Taylor', timezone: 'America/Chicago', current_season: null, becoming: null }]);
+      return json([{ user_id: USER, display_name: 'Taylor', timezone: 'America/Chicago', current_season: null, becoming: null, coaching_interviews: coachingInterview ? { context: coachingInterview } : null }]);
     }
     if (href.includes('/rest/v1/personal_os')) {
       return json(hasPersonalOS ? [{
@@ -267,11 +268,14 @@ function mockBackend({
     }
     if (href.includes('/rest/v1/coaching_sessions') && method === 'PATCH') return new Response(null, { status: 204 });
     if (href.includes('/rest/v1/coaching_turns') && method === 'GET' && href.includes(`id=eq.${TURN_ID}`)) {
-      return json([{ id: TURN_ID, role: 'assistant', content: turnContent }]);
+      return json([{ id: TURN_ID, role: 'assistant', content: coachingInterview ? calls.assistantText : turnContent }]);
     }
     if (href.includes('/rest/v1/coaching_turns') && method === 'POST') {
       const rows = JSON.parse(init.body);
-      if (rows[0]?.role === 'assistant') return json([{ id: TURN_ID }], 201);
+      if (rows[0]?.role === 'assistant') {
+        calls.assistantText = rows[0].content;
+        return json([{ id: TURN_ID }], 201);
+      }
       return new Response(null, { status: 201 });
     }
     if (href.includes('/rest/v1/analytics_events') && method === 'POST') return new Response(null, { status: 201 });
@@ -602,5 +606,26 @@ test('a parked coach cannot be reached through any coach API path, even on the f
       const audio = await entry.fetch(new Request(`https://api.example.com/v1/apm/coach/turns/${TURN_ID}/audio?personaId=${personaId}`, { headers: authHeaders }), baseEnv());
       assert.ok(audio.status >= 400 && audio.status < 500, `no voice note as ${personaId} (got ${audio.status})`);
     }
+  } finally { m.restore(); }
+});
+
+test('an existing voice note reads the stored reply without the confirmed interview card', async () => {
+  const field = 'Complete two private pilot trials';
+  const m = mockBackend({
+    coachAddon: { status: 'active', provider: 'app_store', billing_period: 'monthly' },
+    coachingInterview: { business: true, fields: { outcome: field } },
+  });
+  try {
+    const turn = await entry.fetch(new Request('https://api.example.com/v1/apm/coach', {
+      method: 'POST', headers: authHeaders, body: JSON.stringify({ voiceNote: true }),
+    }), baseEnv());
+    const reply = await turn.json();
+    assert.equal(reply.confirmedContext[0].value, field);
+    assert.equal(m.calls.elevenlabsTts.length, 0, 'a contextual text turn creates no media itself');
+    const audio = await entry.fetch(new Request(`https://api.example.com${reply.voiceNoteUrl}`, { headers: authHeaders }), baseEnv());
+    assert.equal(audio.status, 200);
+    const [{ body }] = m.calls.elevenlabsTts;
+    assert.equal(body.text, reply.prompt.text);
+    assert.ok(!JSON.stringify(body).includes(field));
   } finally { m.restore(); }
 });

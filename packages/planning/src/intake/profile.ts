@@ -1,3 +1,4 @@
+import { confirmedInterview } from './interview.js';
 import {
   AREA_PILLAR,
   PILLAR_LABELS,
@@ -5,6 +6,7 @@ import {
   TRACK_DISPLAY_NAMES,
   type AreaKey,
   type IntakeProfile,
+  type CoachingInterviewContext,
   type PillarName,
   type TrackKey,
 } from '@apm/domain';
@@ -538,6 +540,7 @@ export interface IntakeInstallPayload {
   foregroundProjectObjective: string;
   reviewGateDays: 30;
   intakeProfile: IntakeProfile;
+  coachingInterview?: CoachingInterviewContext;
   /** Install idempotency: the draft version (docs/34 §6 rule 7). */
   idempotencyKey: string;
 }
@@ -664,6 +667,7 @@ export function toInstallPayload(
     foregroundProjectObjective: goalOutcome(a) ? `${synthesis.goalText}: ${goalOutcome(a)}` : synthesis.goalText,
     reviewGateDays: 30,
     intakeProfile: buildIntakeProfile(a, mode, synthesis, context.startDate),
+    coachingInterview: confirmedInterview(a),
     idempotencyKey: `intake-v${context.draftVersion}`,
   };
 }
