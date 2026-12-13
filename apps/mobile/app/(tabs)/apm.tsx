@@ -462,6 +462,16 @@ export default function ApmScreen() {
         <Button label="Plan your year" icon="map" variant="secondary" onPress={() => router.push('/plan-year')} />
       </Card>
 
+      {/* Part 3: one entry in Executive Coach ONLY for members who explicitly enable a selling role. */}
+      {graph.salesRoleEnabled ? (
+        <Card>
+          <Label tone="accent">Executive coach</Label>
+          <CardTitle>Where your next sale comes from</CardTitle>
+          <Body muted>One confirmed buyer signal, its source and date, and one next step you own. No forecasts or automated sending.</Body>
+          <Button label="Open next sale" icon="compass" variant="secondary" onPress={() => router.push('/next-sale')} />
+        </Card>
+      ) : null}
+
       {/* Tier 1 / Tier 2 opt-in link only: zero talking photos, zero previews, zero voice controls. */}
       {tier === 'none' ? (
         <LinkButton label="Add a Virtual AI Coach →" onPress={() => router.push('/settings/plan')} />

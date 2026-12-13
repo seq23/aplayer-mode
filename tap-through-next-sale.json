@@ -1,0 +1,200 @@
+{
+  "app": "A Player Mode",
+  "brand": "a-player-mode",
+  "about": "Coaching update Part 3 (Where your next sale comes from): hidden by default for non-sellers, explicit selling-role opt-in, AI disclosure before input, confirmed buyer opportunity, recommendation + source + next action together on a 390 px phone, number Q&A, and explicit next-action save. Synthetic preview data only.",
+  "journeys": [
+    {
+      "name": "parent-hidden-by-default",
+      "start": "/apm",
+      "storage": {
+        "apm.preview.session.v1": {
+          "kind": "account"
+        },
+        "apm.preview.state.v1": {
+          "consents": {
+            "ageConfirmedAt": "2026-11-27T12:00:00.000Z",
+            "healthData": {
+              "decision": "declined",
+              "recordedAt": "2026-11-27T12:00:00.000Z",
+              "policyVersion": "2026-10-08"
+            }
+          }
+        }
+      },
+      "steps": [
+        {
+          "see": "Plan your year",
+          "id": "apm-parent-no-sales"
+        },
+        {
+          "goto": "/settings"
+        },
+        {
+          "see": "Selling role",
+          "id": "settings-selling-role-off"
+        },
+        {
+          "sweep": true
+        }
+      ]
+    },
+    {
+      "name": "next-sale-recommendation-and-action",
+      "start": "/next-sale",
+      "storage": {
+        "apm.preview.session.v1": {
+          "kind": "account"
+        },
+        "apm.preview.state.v1": {
+          "consents": {
+            "ageConfirmedAt": "2026-11-27T12:00:00.000Z",
+            "healthData": {
+              "decision": "declined",
+              "recordedAt": "2026-11-27T12:00:00.000Z",
+              "policyVersion": "2026-10-08"
+            }
+          }
+        }
+      },
+      "steps": [
+        {
+          "see": "/not a therapist or clinician/",
+          "id": "next-sale-disclosure"
+        },
+        {
+          "see": "Hidden unless you sell",
+          "id": "opt-in-gate"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Enable for my selling role"
+          }
+        },
+        {
+          "see": "/No recent confirmed buyer signal/",
+          "id": "genuine-zero-empty"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Record a buyer conversation"
+          }
+        },
+        {
+          "fill": "Buyer alias or role",
+          "value": "Maple"
+        },
+        {
+          "fill": "What are they considering?",
+          "value": "Inventory software trial"
+        },
+        {
+          "fill": "What did they do or say?",
+          "value": "Manager accepted Tuesday trial review"
+        },
+        {
+          "fill": "Next step",
+          "value": "Send the one-page trial outline"
+        },
+        {
+          "fill": "The date they agreed to",
+          "value": "2026-12-22"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Save opportunity"
+          }
+        },
+        {
+          "see": "/1 open opportunity with a buyer-agreed next step/",
+          "id": "recommendation-count-source-and-action"
+        },
+        {
+          "see": "/Maple · Manager accepted Tuesday trial review/"
+        },
+        {
+          "see": "/Source: your confirmed opportunity records/"
+        },
+        {
+          "see": "Save next action"
+        },
+        {
+          "tap": {
+            "role": "radio",
+            "name": "Agreed dates"
+          }
+        },
+        {
+          "see": "/1 open opportunity with a buyer-agreed next step in the last 30 days/",
+          "id": "numbers-qa-grounded"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Save next action"
+          }
+        },
+        {
+          "see": "Saved to Today",
+          "id": "next-action-saved"
+        },
+        {
+          "sweep": true
+        }
+      ]
+    },
+    {
+      "name": "seller-sees-the-entry-on-coach",
+      "start": "/apm",
+      "storage": {
+        "apm.preview.session.v1": {
+          "kind": "account"
+        },
+        "apm.preview.state.v1": {
+          "consents": {
+            "ageConfirmedAt": "2026-11-27T12:00:00.000Z",
+            "healthData": {
+              "decision": "declined",
+              "recordedAt": "2026-11-27T12:00:00.000Z",
+              "policyVersion": "2026-10-08"
+            }
+          },
+          "salesRoleEnabled": true
+        }
+      },
+      "steps": [
+        {
+          "see": "Where your next sale comes from",
+          "id": "apm-entry-visible-after-opt-in"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Open next sale"
+          }
+        },
+        {
+          "see": "/No recent confirmed buyer signal/",
+          "id": "opens-the-page"
+        }
+      ]
+    }
+  ],
+  "route_storage": {
+    "apm.preview.session.v1": {
+      "kind": "account"
+    },
+    "apm.preview.state.v1": {
+      "consents": {
+        "ageConfirmedAt": "2026-11-27T12:00:00.000Z",
+        "healthData": {
+          "decision": "declined",
+          "recordedAt": "2026-11-27T12:00:00.000Z",
+          "policyVersion": "2026-10-08"
+        }
+      }
+    }
+  }
+}

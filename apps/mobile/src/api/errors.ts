@@ -58,6 +58,7 @@ const CODE_COPY: Record<string, string> = {
   stale_edit: 'This item changed on another device. Reload to see the latest version.',
   commitment_already_done: 'That promise is already marked done and cannot be reopened.',
   action_not_eligible: 'Only verified or prepared team deliveries can be updated here.',
+  sales_role_not_enabled: 'Turn on your selling role first to use Where your next sale comes from.',
 };
 
 export const OFFLINE_COPY = 'You seem to be offline. Check your connection and try again.';

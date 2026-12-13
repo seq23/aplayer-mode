@@ -145,6 +145,7 @@ export default function SettingsScreen() {
       {status === 'signed_in' ? <>
         <SectionTitle>Coaching</SectionTitle>
         <ListRow icon="message-circle" title="Coaching context" detail="Review or update what Cindy remembers." onPress={() => router.push('/settings/coaching')} />
+        <ListRow icon="sliders" title="Selling role" detail={graph.salesRoleEnabled ? 'On · Where your next sale comes from is shown in Coach.' : 'Off · Turn on only if you have a sales goal.'} onPress={() => router.push('/next-sale')} />
       </> : null}
 
       <SectionTitle>Life</SectionTitle>
