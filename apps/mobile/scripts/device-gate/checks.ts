@@ -129,6 +129,9 @@ function openSettings(c: Ctx) {
   waitScreen(c, 'Your A Player Mode.', 'Settings');
 }
 
+/** The one interview answer the gate types (a plain offer: no name, contact or payment detail). */
+const INTERVIEW_OFFER = 'Planning workshops for small teams';
+
 export const CHECKS: Record<string, Check> = {
   'first-open': {
     min: 3,
@@ -200,7 +203,21 @@ export const CHECKS: Record<string, Check> = {
         const els = c.ui.tree();
         if (els.some((e) => e.text === 'Settings') && els.some((e) => e.text === 'Today' || e.text === 'Today, current tab')) break;
 
-        if (has(els, 'Which games are you playing right now?')) {
+        if (has(els, 'Your interview with Cindy')) {
+          // Cindy's interview sits between Q1 and the rest of setup. A founder types one real answer, says
+          // "I don’t know yet" to the others, sees the typed answer read back, then confirms it.
+          if (has(els, 'Confirm coaching context')) {
+            if (!c.ui.seek(INTERVIEW_OFFER)) fail(`Cindy's read-back does not show the typed answer "${INTERVIEW_OFFER}"`);
+            c.ui.tap('Confirm coaching context');
+            c.ui.waitFor((e) => !has(e, 'Confirm coaching context'), 20_000, 'Setup after the interview');
+          } else if (has(els, 'What do you sell?')) {
+            c.ui.type('What you sell', INTERVIEW_OFFER);
+            c.ui.tap('Continue');
+            c.ui.waitFor((e) => has(e, 'Who usually buys it?'), 20_000, 'The next interview question');
+          } else {
+            c.ui.tap('I don’t know yet');
+          }
+        } else if (has(els, 'Which games are you playing right now?')) {
           c.ui.tap('Founder / entrepreneur');
           tapSticky(c, 'Continue');
         } else if (has(els, 'What season are you in?')) {
@@ -279,7 +296,7 @@ export const CHECKS: Record<string, Check> = {
       }
 
       waitScreen(c, 'Settings', 'Generated Today tab after full intake', 45_000);
-      return 'Completed Welcome → 18+ → Health consent → full Quick Start intake → OS install → Today';
+      return 'Completed Welcome → 18+ → Health consent → Cindy\'s interview → full Quick Start intake → OS install → Today';
     },
   },
 
