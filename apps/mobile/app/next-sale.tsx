@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { router } from 'expo-router';
-import { View } from 'react-native';
+import { View, type ScrollViewInstance } from 'react-native';
 import * as Crypto from 'expo-crypto';
 import type { SalesOpportunityStatus, SalesRelationshipKind } from '@apm/domain';
-import { formatShortIsoDay, NEXT_SALE_OWN_RECORDS_SOURCE, type NextSaleNumberAnswer } from '@apm/planning';
+import { formatShortIsoDay, NEXT_SALE_NUMBER_QUESTIONS, NEXT_SALE_OWN_RECORDS_SOURCE, nextSaleNumber, type NextSaleNumberQuestion } from '@apm/planning';
 import { coachSessionDisclosure } from '@apm/policy';
 import {
   AnswerCard,
@@ -30,7 +30,6 @@ import {
   uiStyles,
 } from '../src/components/ui';
 import {
-  askNextSaleQuestion,
   createNextSaleOpportunity,
   deleteNextSaleOpportunity,
   fetchNextSale,
@@ -43,6 +42,7 @@ import {
 } from '../src/api/apmApi';
 import { errorCode, plainError } from '../src/api/errors';
 import { externalUrl, openExternal, type ExternalTarget } from '../src/links/external';
+import { DatePicker } from '../src/components/DatePickerField';
 import { CrisisLineButtons } from '../src/components/coach/CrisisLineButtons';
 import {
   createNextSaleSaveGuard,
@@ -50,7 +50,6 @@ import {
   eligibilityBadge,
   emptyOpportunityDraft,
   NEXT_SALE_ACTION_MINUTES,
-  NEXT_SALE_QUICK_QUESTIONS,
   NEXT_SALE_SIGNAL_CHOICES,
   saveNextSaleActionOnce,
   validateOpportunityDraft,
@@ -95,10 +94,13 @@ export default function NextSaleScreen() {
   const oppGuardRef = useRef(createNextSaleSaveGuard());
   const [busyOppId, setBusyOppId] = useState<string>();
 
-  // Number question state
-  const [questionText, setQuestionText] = useState('');
-  const [askingQuestion, setAskingQuestion] = useState(false);
-  const [questionAnswer, setQuestionAnswer] = useState<NextSaleNumberAnswer>();
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  // After a save the form is gone and the page is shorter, so the jump waits for that: the first card holds the
+  // recommendation, its source and the next step together.
+  const [saves, setSaves] = useState(0);
+  useEffect(() => { if (saves) scrollRef.current?.scrollTo({ y: 0, animated: false }); }, [saves]);
+  // Which number on this page was asked for
+  const [question, setQuestion] = useState<NextSaleNumberQuestion>();
 
   const syncRecommendationDraft = useCallback((next: NextSaleResponse) => {
     const suggested = next.recommendation?.suggestedNextAction;
@@ -141,7 +143,7 @@ export default function NextSaleScreen() {
       setData(next);
       syncRecommendationDraft(next);
       setFormOpen(false);
-      setQuestionAnswer(undefined);
+      setQuestion(undefined);
       setSafetyStop(undefined);
       setNotice(enabled ? 'Selling role turned on. You can now open this from Coach.' : 'Selling role turned off. Hidden from Coach.');
       void refresh().catch(() => undefined);
@@ -211,6 +213,7 @@ export default function NextSaleScreen() {
         setData(nextView);
         syncRecommendationDraft(nextView);
         setFormOpen(false);
+        setSaves((n) => n + 1);
         oppRequestIdRef.current = undefined;
         setNotice(draft.editingId ? 'Opportunity updated.' : 'Opportunity saved.');
       } catch (cause) {
@@ -324,29 +327,6 @@ export default function NextSaleScreen() {
     });
   };
 
-  const submitQuestion = async (rawQuestion?: string) => {
-    if (!accessToken || askingQuestion) return;
-    const text = (rawQuestion ?? questionText).trim();
-    if (!text) return;
-    setAskingQuestion(true);
-    setError(undefined);
-    setSafetyStop(undefined);
-    try {
-      const res = await askNextSaleQuestion(text, accessToken);
-      if (res.safetyStop) {
-        setSafetyStop(res.safety);
-        setQuestionAnswer(undefined);
-        return;
-      }
-      setQuestionAnswer(res.answer);
-      if (!rawQuestion) setQuestionText('');
-    } catch (cause) {
-      setError(plainError(cause, 'Could not answer that question right now. Try again.'));
-    } finally {
-      setAskingQuestion(false);
-    }
-  };
-
   const disclosure = data?.disclosure ?? coachSessionDisclosure('standard');
   const activeGoals = graph.goals.filter((g) => g.status === 'active');
 
@@ -361,7 +341,7 @@ export default function NextSaleScreen() {
   if (loading && !data) {
     return (
       <Screen title="Where your next sale comes from">
-        <LoadingState label="Checking your confirmed buyer evidence…" />
+        <LoadingState label="Reading what you recorded…" />
       </Screen>
     );
   }
@@ -375,7 +355,10 @@ export default function NextSaleScreen() {
   }
 
   return (
+    // Its own key: reusing the loading screen's ScrollView would never hand over the ref (react-native-web sets it once).
     <Screen
+      key="page"
+      scrollRef={scrollRef}
       title="Where your next sale comes from"
       subtitle="One confirmed buyer signal, its source and date, and one next step you own."
     >
@@ -470,11 +453,12 @@ export default function NextSaleScreen() {
               {!savedAction ? (
                 <View style={uiStyles.stackSm}>
                   <TextField
-                    label="Next action (you own and edit it)"
+                    label="Change it if you like"
                     accessibilityLabel="Next action to save"
                     value={actionTitle}
                     onChangeText={setActionTitle}
                     placeholder="Write one clear follow-up step"
+                    multiline
                   />
                   <Label>Time needed</Label>
                   <ChoiceRow<number>
@@ -542,16 +526,16 @@ export default function NextSaleScreen() {
               <Label>Customer or prospect</Label>
               <ChoiceRow<SalesRelationshipKind>
                 options={[
-                  { id: 'prospect', label: 'Prospect (new sale)' },
-                  { id: 'existing_customer', label: 'Existing customer (renewal)' },
+                  { id: 'prospect', label: 'Prospect' },
+                  { id: 'existing_customer', label: 'Existing customer' },
                 ]}
                 value={draft.relationshipKind}
                 onChange={(relationshipKind) => setDraft((d) => ({ ...d, relationshipKind }))}
               />
 
               <TextField
-                label="Offer or renewal"
-                accessibilityLabel="Offer or renewal"
+                label="What are they considering?"
+                accessibilityLabel="What are they considering?"
                 value={draft.offer}
                 onChangeText={(offer) => setDraft((d) => ({ ...d, offer }))}
                 placeholder="e.g. Inventory software trial"
@@ -567,7 +551,7 @@ export default function NextSaleScreen() {
                 onChange={(status) => setDraft((d) => ({ ...d, status }))}
               />
 
-              <Label>Latest buyer signal</Label>
+              <Label>What is the latest from them?</Label>
               <View style={uiStyles.stackSm}>
                 {NEXT_SALE_SIGNAL_CHOICES.map((opt) => (
                   <AnswerCard
@@ -582,20 +566,18 @@ export default function NextSaleScreen() {
               </View>
 
               <TextField
-                label="Latest buyer action"
-                accessibilityLabel="Latest buyer action"
+                label="What did they do or say?"
+                accessibilityLabel="What did they do or say?"
                 value={draft.latestBuyerAction}
                 onChangeText={(latestBuyerAction) => setDraft((d) => ({ ...d, latestBuyerAction }))}
                 placeholder="e.g. Manager accepted Tuesday trial review"
                 multiline
               />
 
-              <TextField
-                label="Evidence date (YYYY-MM-DD)"
-                accessibilityLabel="Evidence date"
+              <DatePicker
+                label="When was that?"
                 value={draft.evidenceDate}
-                onChangeText={(evidenceDate) => setDraft((d) => ({ ...d, evidenceDate }))}
-                placeholder={data.asOfDate}
+                onChange={(evidenceDate) => setDraft((d) => ({ ...d, evidenceDate }))}
               />
 
               <TextField
@@ -606,12 +588,10 @@ export default function NextSaleScreen() {
                 placeholder="e.g. Send the one-page trial outline"
               />
 
-              <TextField
-                label={draft.signalType === 'buyer_agreed_next_step' ? 'Buyer-agreed next-step date (YYYY-MM-DD, required)' : 'Next-step date (YYYY-MM-DD, optional)'}
-                accessibilityLabel="Next-step date"
+              <DatePicker
+                label={draft.signalType === 'buyer_agreed_next_step' ? 'The date they agreed to' : 'Next-step date (optional)'}
                 value={draft.nextStepDate}
-                onChangeText={(nextStepDate) => setDraft((d) => ({ ...d, nextStepDate }))}
-                placeholder={data.asOfDate}
+                onChange={(nextStepDate) => setDraft((d) => ({ ...d, nextStepDate }))}
               />
 
               {activeGoals.length ? (
@@ -638,13 +618,13 @@ export default function NextSaleScreen() {
               ) : null}
 
               <Disclosure
-                title="Evidence source (optional)"
+                title="Where this came from (optional)"
                 summary={draft.sourceLabel ?? NEXT_SALE_OWN_RECORDS_SOURCE}
               >
                 <AnswerCard
                   role="radio"
-                  label="Member-entered only"
-                  detail="Works calendar-only, without email, or offline."
+                  label="My own note"
+                  detail="Works without email or a calendar."
                   selected={draft.sourceKind === 'member_entered'}
                   onPress={() => setDraft((d) => ({
                     ...d,
@@ -702,46 +682,15 @@ export default function NextSaleScreen() {
           ) : null}
 
           {/* Questions about numbers on this page */}
-          <SectionTitle>Questions about numbers</SectionTitle>
+          <SectionTitle>Your numbers</SectionTitle>
           <Card>
-            <Body muted>
-              Every number states its count and period first, then its exact source and as-of date. Unavailable sources never show as zero.
-            </Body>
-            <Row wrap gap="xs">
-              {NEXT_SALE_QUICK_QUESTIONS.map((item) => (
-                <Button
-                  key={item.id}
-                  label={item.label}
-                  variant="secondary"
-                  busy={askingQuestion}
-                  onPress={() => void submitQuestion(item.question)}
-                />
-              ))}
-            </Row>
-            <TextField
-              label="Ask about a number on this page"
-              accessibilityLabel="Ask about a number on this page"
-              value={questionText}
-              onChangeText={setQuestionText}
-              placeholder="e.g. How many open renewals have a buyer signal?"
+            <Body muted>Pick one. These count only what you recorded here, never your email or likes, and never a forecast.</Body>
+            <ChoiceRow<NextSaleNumberQuestion>
+              options={NEXT_SALE_NUMBER_QUESTIONS}
+              value={question}
+              onChange={setQuestion}
             />
-            <Button
-              label={askingQuestion ? 'Checking…' : 'Check number'}
-              variant="secondary"
-              busy={askingQuestion}
-              disabled={!questionText.trim() && !askingQuestion}
-              disabledReason="Type a question about your numbers first."
-              onPress={() => void submitQuestion()}
-            />
-            {questionAnswer ? (
-              <Card tone="muted">
-                <Row justify="space-between" wrap gap="xs">
-                  <Label>{questionAnswer.status === 'answered' ? 'Grounded count' : questionAnswer.status === 'unavailable' ? 'Source unavailable' : 'Not tracked here'}</Label>
-                  <Pill tone={questionAnswer.status === 'answered' ? 'accent' : 'warning'}>As of {questionAnswer.asOfLabel}</Pill>
-                </Row>
-                <Body strong>{questionAnswer.answer}</Body>
-              </Card>
-            ) : null}
+            {question ? <Body strong>{nextSaleNumber(question, data).answer}</Body> : null}
           </Card>
 
           {/* All recorded opportunities (full edit, close/reopen, delete control) */}

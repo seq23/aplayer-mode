@@ -19,7 +19,7 @@ import {
   dayInsight, dayStateFromGraph, detectDrift, firstWeekProgramme, generateGoalPlan, isPlanEligible, midDayReplanDecision, planContextFromGraph,
   scoreAgendaDay, suggestPillarReview, weeklyDebrief, weeklyReviewDue, weekStartFor, withCompletionStatus,
   type DebriefMilestoneProgressRecord, type TeamDeliveryFeedbackRecord,
-  answerNextSaleNumberQuestion, buildNextSaleView, validateSalesOpportunityInput,
+  buildNextSaleView, validateSalesOpportunityInput,
   buildOnePagePlan, validateYearPlan,
   type DailyAgenda, type GoalPlan, type IntakeInstallPayload, type PlanEntry, type YearPlanInput,
 } from '@apm/planning';
@@ -1042,26 +1042,6 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
     if (!list.some((o) => o.id === oppId)) throw new ApiError(404, { error: 'not_found' });
     s.salesOpportunities = list.filter((o) => o.id !== oppId);
     return { deleted: true, view: { ...buildPreviewNextSale().view, settingsVersion: s.salesSettingsVersion ?? 0 }, disclosure: coachSessionDisclosure('standard') };
-  }
-  if (is('POST', 'apm/coach/next-sale/question')) {
-    const { state, view } = buildPreviewNextSale();
-    const question = typeof body.question === 'string' ? body.question.trim() : '';
-    if (!question) throw new ApiError(400, { error: 'invalid_request' });
-    const safety = assessSafety(question);
-    if (safety.level === 'crisis' || safety.level === 'medical') {
-      return {
-        safetyStop: true,
-        safety: {
-          level: safety.level,
-          message: safety.level === 'crisis' ? CRISIS_MESSAGE : MEDICAL_MESSAGE,
-          resources: safety.level === 'crisis' ? crisisResources(state.graph.identity.timezone) : medicalResources(state.graph.identity.timezone),
-        },
-        disclosure: coachSessionDisclosure('standard'),
-      };
-    }
-    if (!s.salesRoleEnabled) throw new ApiError(403, { error: 'sales_role_not_enabled' });
-    const answer = answerNextSaleNumberQuestion(question, view, state.graph.connections);
-    return { safetyStop: false, answer, disclosure: coachSessionDisclosure('standard') };
   }
   if (is('POST', 'apm/coach')) return coachTurn(body as never);
   if (is('POST', 'apm/coach/report')) return { reportId: id() };

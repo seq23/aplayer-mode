@@ -62,34 +62,34 @@ export const SIGNAL_TIER_META: Readonly<Record<SalesBuyerSignalType, {
 }>> = {
   buyer_agreed_next_step: {
     tier: 1,
-    label: 'Buyer-agreed dated next step',
+    label: 'Buyer agreed to a date',
     qualifying: true,
   },
   buyer_requested_proposal_or_renewal: {
     tier: 2,
-    label: 'Buyer-requested proposal or renewal',
+    label: 'Buyer asked for a proposal or renewal',
     qualifying: true,
   },
   explicit_buyer_interest: {
     tier: 3,
-    label: 'Explicit buyer interest',
+    label: 'Buyer said they are interested',
     qualifying: true,
   },
   seller_reminder: {
     tier: null,
-    label: 'Seller reminder only',
+    label: 'Your own reminder',
     qualifying: false,
     nonQualifyingReason: 'A seller reminder alone does not count as buyer evidence.',
   },
   unread_email: {
     tier: null,
-    label: 'Unread email only',
+    label: 'An unread email',
     qualifying: false,
     nonQualifyingReason: 'An unread email alone does not count as buyer evidence.',
   },
   social_engagement: {
     tier: null,
-    label: 'Social engagement only',
+    label: 'Likes, views or follows',
     qualifying: false,
     nonQualifyingReason: 'Social engagement alone (likes, views, or follower counts) does not count as buyer evidence.',
   },
@@ -161,8 +161,8 @@ export interface NextSaleCounts {
   buyerAgreedNextStepCount: number | null;
   proposalOrRenewalCount: number | null;
   explicitInterestCount: number | null;
-  renewalsQualifyingCount: number | null;
-  newSalesQualifyingCount: number | null;
+  existingCustomerQualifyingCount: number | null;
+  prospectQualifyingCount: number | null;
   excludedNonQualifyingCount: number | null;
   excludedOutsideWindowCount: number | null;
   excludedRevokedSourceCount: number | null;
@@ -229,12 +229,8 @@ export interface NextSaleBuildInput {
 }
 
 export interface NextSaleNumberAnswer {
-  status: 'answered' | 'absent' | 'unavailable';
+  /** null = the records could not be read, which is never shown as zero. */
   count: number | null;
-  period: string;
-  source: string;
-  asOfDate: string;
-  asOfLabel: string;
   answer: string;
 }
 
@@ -325,18 +321,18 @@ export function validateSalesOpportunityInput(
   }
   const signalType = raw.signalType;
   if (typeof signalType !== 'string' || !(SALES_BUYER_SIGNAL_TYPES as readonly string[]).includes(signalType)) {
-    return { ok: false, message: 'Choose the latest buyer signal.' };
+    return { ok: false, message: 'Choose the latest from them.' };
   }
   const latestBuyerAction = cleanText(raw.latestBuyerAction);
   if (latestBuyerAction.length < 2 || latestBuyerAction.length > 300) {
-    return { ok: false, message: 'Describe the latest buyer action in a short sentence (up to 300 characters).' };
+    return { ok: false, message: 'Say what they did or said in one short sentence (up to 300 characters).' };
   }
   const evidenceDate = typeof raw.evidenceDate === 'string' ? raw.evidenceDate.trim() : '';
   if (!isValidIsoDay(evidenceDate)) {
-    return { ok: false, message: 'Enter the evidence date as YYYY-MM-DD.' };
+    return { ok: false, message: 'Pick the day it happened.' };
   }
   if (isValidIsoDay(asOfDate) && daysBetweenIsoDays(evidenceDate, asOfDate) < 0) {
-    return { ok: false, message: 'The evidence date cannot be in the future.' };
+    return { ok: false, message: 'Pick a day that has already happened.' };
   }
 
   const nextStepRaw = cleanText(raw.nextStep);
@@ -345,10 +341,10 @@ export function validateSalesOpportunityInput(
   }
   const nextStepDateRaw = typeof raw.nextStepDate === 'string' ? raw.nextStepDate.trim() : '';
   if (nextStepDateRaw && !isValidIsoDay(nextStepDateRaw)) {
-    return { ok: false, message: 'Enter the next-step date as YYYY-MM-DD, or leave it blank.' };
+    return { ok: false, message: 'Pick the next-step date, or leave it empty.' };
   }
   if (signalType === 'buyer_agreed_next_step' && !nextStepDateRaw) {
-    return { ok: false, message: 'Add the agreed date when selecting a buyer-agreed dated next step.' };
+    return { ok: false, message: 'Pick the date they agreed to.' };
   }
 
   const sourceKindRaw = raw.sourceKind ?? 'member_entered';
@@ -408,8 +404,9 @@ function normKey(value: string | undefined): string {
 }
 
 export function opportunityFingerprint(opp: SalesOpportunity): string {
-  if (opp.linkedRadarItemId) return `radar:${opp.linkedRadarItemId}`;
-  if (opp.linkedCommitmentId) return `commitment:${opp.linkedCommitmentId}`;
+  // The same link is the same evidence only for the same buyer: one promise or Radar item can name two of them.
+  if (opp.linkedRadarItemId) return `radar:${opp.linkedRadarItemId}|${normKey(opp.alias)}`;
+  if (opp.linkedCommitmentId) return `commitment:${opp.linkedCommitmentId}|${normKey(opp.alias)}`;
   return [
     'fact',
     normKey(opp.alias),
@@ -552,7 +549,7 @@ function evaluateOpportunitySource(
 // ---------------------------------------------------------------------------
 
 function relationshipDisplay(kind: SalesRelationshipKind): string {
-  return kind === 'existing_customer' ? 'Existing customer · renewal' : 'Prospect · new sale';
+  return kind === 'existing_customer' ? 'Existing customer' : 'Prospect';
 }
 
 function tierCountPhrase(tier: QualifyingSignalTier, count: number): string {
@@ -572,9 +569,7 @@ function buildSuggestedNextAction(
     : '';
   const baseTitle = opp.nextStep?.trim()
     ? opp.nextStep.trim()
-    : opp.relationshipKind === 'existing_customer'
-      ? `Follow up with ${opp.alias} on ${opp.offer} renewal`
-      : `Follow up with ${opp.alias} on ${opp.offer}`;
+    : `Follow up with ${opp.alias} on ${opp.offer}`;
   const title = baseTitle.includes(formatShortIsoDay(opp.nextStepDate ?? '')) || !dateSuffix
     ? baseTitle.slice(0, 280)
     : `${baseTitle}${dateSuffix}`.slice(0, 280);
@@ -680,8 +675,8 @@ export function buildNextSaleView(input: NextSaleBuildInput): NextSaleView {
         buyerAgreedNextStepCount: null,
         proposalOrRenewalCount: null,
         explicitInterestCount: null,
-        renewalsQualifyingCount: null,
-        newSalesQualifyingCount: null,
+        existingCustomerQualifyingCount: null,
+        prospectQualifyingCount: null,
         excludedNonQualifyingCount: null,
         excludedOutsideWindowCount: null,
         excludedRevokedSourceCount: null,
@@ -711,8 +706,9 @@ export function buildNextSaleView(input: NextSaleBuildInput): NextSaleView {
     const hasValidEvidenceDate = isValidIsoDay(opp.evidenceDate);
     const daysSinceEvidence = hasValidEvidenceDate ? daysBetweenIsoDays(opp.evidenceDate, asOfDate) : undefined;
     const hasValidNextDate = Boolean(opp.nextStepDate && isValidIsoDay(opp.nextStepDate));
+    // Only the buyer's own yes makes a date an agreed one. Any other next-step date is the member's plan.
     const hasUpcomingAgreedDate = Boolean(
-      meta.qualifying
+      opp.signalType === 'buyer_agreed_next_step'
       && hasValidNextDate
       && opp.nextStepDate! >= asOfDate,
     );
@@ -750,11 +746,10 @@ export function buildNextSaleView(input: NextSaleBuildInput): NextSaleView {
       reason = 'Buyer-agreed next step requires a confirmed date.';
     } else if (daysSinceEvidence === undefined || daysSinceEvidence < 0) {
       eligibility = 'future_evidence_date';
-      reason = 'Evidence date must be on or before today.';
+      reason = 'The day it happened must be today or earlier.';
     } else {
       const within30Days = daysSinceEvidence <= NEXT_SALE_WINDOW_DAYS;
-      const futureBuyerAgreed = opp.signalType === 'buyer_agreed_next_step' && hasUpcomingAgreedDate;
-      if (!within30Days && !futureBuyerAgreed) {
+      if (!within30Days && !hasUpcomingAgreedDate) {
         eligibility = 'outside_window';
         reason = `Last buyer evidence was ${daysSinceEvidence} days ago (older than ${NEXT_SALE_WINDOW_DAYS} days with no upcoming buyer-agreed step).`;
       } else {
@@ -784,8 +779,8 @@ export function buildNextSaleView(input: NextSaleBuildInput): NextSaleView {
   const tier1Count = eligible.filter((e) => e.tier === 1).length;
   const tier2Count = eligible.filter((e) => e.tier === 2).length;
   const tier3Count = eligible.filter((e) => e.tier === 3).length;
-  const renewalsCount = eligible.filter((e) => e.opportunity.relationshipKind === 'existing_customer').length;
-  const newSalesCount = eligible.filter((e) => e.opportunity.relationshipKind === 'prospect').length;
+  const existingCount = eligible.filter((e) => e.opportunity.relationshipKind === 'existing_customer').length;
+  const prospectCount = eligible.filter((e) => e.opportunity.relationshipKind === 'prospect').length;
 
   const counts: NextSaleCounts = {
     recordsStatus: recordsComplete ? 'complete' : 'unavailable',
@@ -798,8 +793,8 @@ export function buildNextSaleView(input: NextSaleBuildInput): NextSaleView {
     buyerAgreedNextStepCount: recordsComplete ? tier1Count : null,
     proposalOrRenewalCount: recordsComplete ? tier2Count : null,
     explicitInterestCount: recordsComplete ? tier3Count : null,
-    renewalsQualifyingCount: recordsComplete ? renewalsCount : null,
-    newSalesQualifyingCount: recordsComplete ? newSalesCount : null,
+    existingCustomerQualifyingCount: recordsComplete ? existingCount : null,
+    prospectQualifyingCount: recordsComplete ? prospectCount : null,
     excludedNonQualifyingCount: recordsComplete
       ? evaluated.filter((e) => e.eligibility === 'non_qualifying_signal').length
       : null,
@@ -828,9 +823,9 @@ export function buildNextSaleView(input: NextSaleBuildInput): NextSaleView {
       winner.tierLabel,
       winner.relationshipLabel,
       opp.offer,
-      `Evidence date ${formatShortIsoDay(opp.evidenceDate)}`,
+      `On ${formatShortIsoDay(opp.evidenceDate)}`,
       ...(opp.nextStepDate && isValidIsoDay(opp.nextStepDate)
-        ? [`Agreed step ${formatShortIsoDay(opp.nextStepDate)}`]
+        ? [`${winner.tier === 1 ? 'Agreed date' : 'Your next step'} ${formatShortIsoDay(opp.nextStepDate)}`]
         : []),
     ];
     recommendation = {
@@ -897,190 +892,29 @@ export function buildNextSaleView(input: NextSaleBuildInput): NextSaleView {
 }
 
 // ---------------------------------------------------------------------------
-// Deterministic Q&A for member questions about numbers on this page
+// The numbers on this page, one tap each
 // ---------------------------------------------------------------------------
 
-const UNSUPPORTED_METRIC_RE = /\b(forecast\w*|predict\w*|revenue|pipeline value|deal value|dollar|arr|mrr|probabilit\w*|odds|chance|likelihood|win rate|close rate|conversion rate|likes|followers|impressions|views|crm|salesforce|hubspot)\b/i;
-const EMAIL_SOURCE_RE = /\b(email|emails|inbox|gmail|outlook|replies|messages)\b/i;
-const CALENDAR_SOURCE_RE = /\b(calendar|meetings|invites)\b/i;
-const RENEWAL_RE = /\b(renewal|renewals|existing customer|existing customers|client|clients)\b/i;
-const NEW_SALE_RE = /\b(new sale|new sales|prospect|prospects|new buyer|new buyers)\b/i;
-const AGREED_STEP_RE = /\b(agreed|next step|next steps|scheduled|dated)\b/i;
-const PROPOSAL_RE = /\b(proposal|proposals|quote|quotes)\b/i;
-const INTEREST_RE = /\b(interest|interested)\b/i;
-const CLOSED_RE = /\b(closed|won|lost)\b/i;
+// The member picks a question; nothing reads typed words. A keyword reader answered "How much will I make from
+// clients?" with a count of renewals, so there is no box to type in and no guess to be wrong.
+const NUMBER_QUESTIONS = {
+  agreed: { label: 'Agreed dates', key: 'buyerAgreedNextStepCount', one: 'open opportunity with a buyer-agreed next step', many: 'open opportunities with a buyer-agreed next step', dated: true },
+  requested: { label: 'Asked for a proposal', key: 'proposalOrRenewalCount', one: 'open opportunity with a buyer-requested proposal or renewal', many: 'open opportunities with a buyer-requested proposal or renewal', dated: true },
+  existing: { label: 'Existing customers', key: 'existingCustomerQualifyingCount', one: 'existing customer with a confirmed buyer signal', many: 'existing customers with a confirmed buyer signal', dated: true },
+  prospects: { label: 'Prospects', key: 'prospectQualifyingCount', one: 'prospect with a confirmed buyer signal', many: 'prospects with a confirmed buyer signal', dated: true },
+  closed: { label: 'Closed', key: 'closedCount', one: 'closed opportunity', many: 'closed opportunities', dated: false },
+} as const satisfies Record<string, { label: string; key: keyof NextSaleCounts; one: string; many: string; dated: boolean }>;
 
-export function answerNextSaleNumberQuestion(
-  rawQuestion: string,
-  view: NextSaleView,
-  connections: IntegrationConnection[] = [],
-): NextSaleNumberAnswer {
-  const question = cleanText(rawQuestion);
-  const { counts, asOfDate, asOfLabel, periodLabel } = view;
+export type NextSaleNumberQuestion = keyof typeof NUMBER_QUESTIONS;
+export const NEXT_SALE_NUMBER_QUESTIONS = (Object.keys(NUMBER_QUESTIONS) as NextSaleNumberQuestion[])
+  .map((id) => ({ id, label: NUMBER_QUESTIONS[id].label }));
 
-  // 1. Explicitly absent / cut metrics (never invent forecasts, probabilities, deal values, likes, or CRM counts)
-  if (UNSUPPORTED_METRIC_RE.test(question)) {
-    return {
-      status: 'absent',
-      count: null,
-      period: periodLabel,
-      source: NEXT_SALE_OWN_RECORDS_SOURCE,
-      asOfDate,
-      asOfLabel,
-      answer: `That number is not tracked here (as of ${asOfLabel}). Where your next sale comes from tracks only confirmed buyer signals and dates — never forecasts, probabilities, deal values, social counts, or CRM sync.`,
-    };
+/** Count and period first, then the exact source and as-of date. */
+export function nextSaleNumber(question: NextSaleNumberQuestion, { counts }: Pick<NextSaleView, 'counts'>): NextSaleNumberAnswer {
+  const { key, one, many, dated } = NUMBER_QUESTIONS[question];
+  const count = counts[key];
+  if (counts.recordsStatus !== 'complete' || count === null) {
+    return { count: null, answer: `Count unavailable: ${counts.source} could not be read completely as of ${counts.asOfLabel}.` };
   }
-
-  // 2. Questions about email or calendar source counts: never fabricate 0 if not completely queried or disconnected
-  if (EMAIL_SOURCE_RE.test(question)) {
-    const emailConns = connections.filter((c) => c.kind === 'email');
-    const active = emailConns.find((c) => c.status === 'connected' && !c.pausedAt);
-    const revoked = emailConns.find((c) => c.status === 'disconnected' || Boolean(c.pausedAt));
-    const reason = !emailConns.length
-      ? 'email is not connected'
-      : revoked && !active
-        ? 'your email connection was disconnected or revoked'
-        : !active
-          ? 'your email connection needs reconnection'
-          : 'this page never scans email automatically and counts only your confirmed opportunity records';
-    return {
-      status: 'unavailable',
-      count: null,
-      period: periodLabel,
-      source: active?.label || active?.accountLabel || 'email (not queried)',
-      asOfDate,
-      asOfLabel,
-      answer: `No count is available for email buyer signals in the ${periodLabel} — ${reason} (as of ${asOfLabel}). A zero is only shown when a source was completely queried for that period.`,
-    };
-  }
-
-  if (CALENDAR_SOURCE_RE.test(question)) {
-    const calConns = connections.filter((c) => c.kind === 'calendar');
-    const active = calConns.find((c) => c.status === 'connected' && !c.pausedAt);
-    const reason = !calConns.length
-      ? 'no calendar is connected'
-      : !active
-        ? 'your calendar connection is disconnected or needs reconnection'
-        : 'this page does not scan calendar counts on its own and counts only your confirmed opportunity records';
-    return {
-      status: 'unavailable',
-      count: null,
-      period: periodLabel,
-      source: active?.label || active?.accountLabel || 'calendar (not queried)',
-      asOfDate,
-      asOfLabel,
-      answer: `No count is available for calendar sales meetings in the ${periodLabel} — ${reason} (as of ${asOfLabel}). A zero is only shown when a source was completely queried for that period.`,
-    };
-  }
-
-  // 3. If the confirmed opportunity store itself is unavailable, NEVER report 0!
-  if (counts.recordsStatus !== 'complete' || counts.qualifyingTotal === null) {
-    return {
-      status: 'unavailable',
-      count: null,
-      period: periodLabel,
-      source: NEXT_SALE_OWN_RECORDS_SOURCE,
-      asOfDate,
-      asOfLabel,
-      answer: `Count unavailable for the ${periodLabel} — ${NEXT_SALE_OWN_RECORDS_SOURCE} could not be read completely as of ${asOfLabel}. A zero requires a complete queried source.`,
-    };
-  }
-
-  // 4. Complete queried source: put count and period FIRST, then exact source and as-of date!
-  if (CLOSED_RE.test(question)) {
-    const n = counts.closedCount ?? 0;
-    const noun = n === 1 ? 'closed opportunity' : 'closed opportunities';
-    return {
-      status: 'answered',
-      count: n,
-      period: 'recorded to date',
-      source: NEXT_SALE_OWN_RECORDS_SOURCE,
-      asOfDate,
-      asOfLabel,
-      answer: `${n} ${noun} recorded to date · Source: ${NEXT_SALE_OWN_RECORDS_SOURCE}, as of ${asOfLabel}.`,
-    };
-  }
-
-  if (RENEWAL_RE.test(question)) {
-    const n = counts.renewalsQualifyingCount ?? 0;
-    const noun = n === 1 ? 'open renewal with a confirmed buyer signal' : 'open renewals with a confirmed buyer signal';
-    return {
-      status: 'answered',
-      count: n,
-      period: periodLabel,
-      source: NEXT_SALE_OWN_RECORDS_SOURCE,
-      asOfDate,
-      asOfLabel,
-      answer: `${n} ${noun} in the ${periodLabel} · Source: ${NEXT_SALE_OWN_RECORDS_SOURCE}, as of ${asOfLabel}.`,
-    };
-  }
-
-  if (NEW_SALE_RE.test(question)) {
-    const n = counts.newSalesQualifyingCount ?? 0;
-    const noun = n === 1 ? 'open prospect opportunity with a confirmed buyer signal' : 'open prospect opportunities with a confirmed buyer signal';
-    return {
-      status: 'answered',
-      count: n,
-      period: periodLabel,
-      source: NEXT_SALE_OWN_RECORDS_SOURCE,
-      asOfDate,
-      asOfLabel,
-      answer: `${n} ${noun} in the ${periodLabel} · Source: ${NEXT_SALE_OWN_RECORDS_SOURCE}, as of ${asOfLabel}.`,
-    };
-  }
-
-  if (AGREED_STEP_RE.test(question)) {
-    const n = counts.buyerAgreedNextStepCount ?? 0;
-    const noun = n === 1 ? 'open opportunity with a buyer-agreed next step' : 'open opportunities with a buyer-agreed next step';
-    return {
-      status: 'answered',
-      count: n,
-      period: periodLabel,
-      source: NEXT_SALE_OWN_RECORDS_SOURCE,
-      asOfDate,
-      asOfLabel,
-      answer: `${n} ${noun} in the ${periodLabel} · Source: ${NEXT_SALE_OWN_RECORDS_SOURCE}, as of ${asOfLabel}.`,
-    };
-  }
-
-  if (PROPOSAL_RE.test(question)) {
-    const n = counts.proposalOrRenewalCount ?? 0;
-    const noun = n === 1 ? 'open opportunity with a buyer-requested proposal or renewal' : 'open opportunities with a buyer-requested proposal or renewal';
-    return {
-      status: 'answered',
-      count: n,
-      period: periodLabel,
-      source: NEXT_SALE_OWN_RECORDS_SOURCE,
-      asOfDate,
-      asOfLabel,
-      answer: `${n} ${noun} in the ${periodLabel} · Source: ${NEXT_SALE_OWN_RECORDS_SOURCE}, as of ${asOfLabel}.`,
-    };
-  }
-
-  if (INTEREST_RE.test(question)) {
-    const n = counts.explicitInterestCount ?? 0;
-    const noun = n === 1 ? 'open opportunity with explicit buyer interest' : 'open opportunities with explicit buyer interest';
-    return {
-      status: 'answered',
-      count: n,
-      period: periodLabel,
-      source: NEXT_SALE_OWN_RECORDS_SOURCE,
-      asOfDate,
-      asOfLabel,
-      answer: `${n} ${noun} in the ${periodLabel} · Source: ${NEXT_SALE_OWN_RECORDS_SOURCE}, as of ${asOfLabel}.`,
-    };
-  }
-
-  // Default: total qualifying open opportunities in the 30-day window
-  const n = counts.qualifyingTotal;
-  const noun = n === 1 ? 'open opportunity with a confirmed buyer signal' : 'open opportunities with a confirmed buyer signal';
-  return {
-    status: 'answered',
-    count: n,
-    period: periodLabel,
-    source: NEXT_SALE_OWN_RECORDS_SOURCE,
-    asOfDate,
-    asOfLabel,
-    answer: `${n} ${noun} in the ${periodLabel} · Source: ${NEXT_SALE_OWN_RECORDS_SOURCE}, as of ${asOfLabel}.`,
-  };
+  return { count, answer: `${count} ${count === 1 ? one : many} ${dated ? `in the ${counts.period}` : 'recorded to date'} · Source: ${counts.source}, as of ${counts.asOfLabel}.` };
 }

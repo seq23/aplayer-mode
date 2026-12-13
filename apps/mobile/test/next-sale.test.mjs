@@ -141,24 +141,15 @@ test('preview server runs the complete Part 3 lifecycle: hidden for parent by de
   assert.equal(created.view.recommendation.opportunity.alias, 'Maple');
   assert.match(created.view.recommendation.sourceLine, /your confirmed opportunity records/);
 
-  // 4. Ask a number question -> count and period first, exact source and as-of date
-  const q = await preview.previewRequest('/v1/apm/coach/next-sale/question', {
+  // 4. Crisis text stops safely and nothing is saved
+  const crisis = await preview.previewRequest('/v1/apm/coach/next-sale/opportunities', {
     method: 'POST',
-    body: JSON.stringify({ question: 'How many open opportunities have a buyer-agreed next step?' }),
-  });
-  assert.equal(q.safetyStop, false);
-  assert.equal(q.answer.count, 1);
-  assert.match(q.answer.answer, /^1 open opportunity with a buyer-agreed next step/);
-
-  // 5. Crisis text stops safely without saving
-  const crisis = await preview.previewRequest('/v1/apm/coach/next-sale/question', {
-    method: 'POST',
-    body: JSON.stringify({ question: 'I want to kill myself' }),
+    body: JSON.stringify({ requestId: '11111111-1111-4111-8111-111111118019', alias: 'Maple', relationshipKind: 'prospect', offer: 'Trial', status: 'open', signalType: 'explicit_buyer_interest', latestBuyerAction: 'I want to kill myself', evidenceDate: asOf }),
   });
   assert.equal(crisis.safetyStop, true);
   assert.equal(crisis.safety.level, 'crisis');
 
-  // 6. Save next action idempotently
+  // 5. Save next action idempotently
   const actReq = { requestId: '11111111-1111-4111-8111-111111118020', title: created.view.recommendation.suggestedNextAction.title, estimatedMinutes: 20 };
   const s1 = await preview.previewRequest('/v1/next-actions', { method: 'POST', body: JSON.stringify(actReq) });
   const s2 = await preview.previewRequest('/v1/next-actions', { method: 'POST', body: JSON.stringify(actReq) });
@@ -166,7 +157,7 @@ test('preview server runs the complete Part 3 lifecycle: hidden for parent by de
   assert.equal(s2.replayed, true);
   assert.equal(s1.action.id, s2.action.id);
 
-  // 7. Turn off selling role -> hidden again
+  // 6. Turn off selling role -> hidden again
   const disabled = await preview.previewRequest('/v1/apm/coach/next-sale/settings', {
     method: 'PUT',
     body: JSON.stringify({ enabled: false }),

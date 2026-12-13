@@ -3,7 +3,7 @@ import { executeSuiteCalendarMove, movableEventIds } from './suiteCalendar';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { z } from 'zod';
-import { buildDailyPlan, reprintAgenda, weeklyDebrief, weekStartFor, localDayOf, carryForwardProblem, continuityView, dayInsight, midDayReplanDecision, scoreAgendaDay, selectForeground, buildOnePagePlan, quarterWindows, validateYearPlan, yearHabitPractice, INTERVIEW_FIELDS, INTERVIEW_FIELD_LIMIT, interviewValueProblem, answerNextSaleNumberQuestion, buildNextSaleView, SALES_BUYER_SIGNAL_TYPES, SALES_EVIDENCE_SOURCE_KINDS, SALES_OPPORTUNITY_STATUSES, SALES_RELATIONSHIP_KINDS, validateSalesOpportunityInput } from '@apm/planning';
+import { buildDailyPlan, reprintAgenda, weeklyDebrief, weekStartFor, localDayOf, carryForwardProblem, continuityView, dayInsight, midDayReplanDecision, scoreAgendaDay, selectForeground, buildOnePagePlan, quarterWindows, validateYearPlan, yearHabitPractice, INTERVIEW_FIELDS, INTERVIEW_FIELD_LIMIT, interviewValueProblem, buildNextSaleView, SALES_BUYER_SIGNAL_TYPES, SALES_EVIDENCE_SOURCE_KINDS, SALES_OPPORTUNITY_STATUSES, SALES_RELATIONSHIP_KINDS, validateSalesOpportunityInput } from '@apm/planning';
 import { buildRadarItems } from '@apm/radar';
 import { AREA_KEYS, toAreaKey, type ActionRecord, type AutonomyLevel, type OperatingModeKey, type SubscriptionEntitlement } from '@apm/domain';
 import { autonomyLabels, BILLING_PRODUCTS, capabilitiesForPlan, COACH_AI_DISCLOSURE_LINE, COACH_BILLING_PRODUCTS, COACH_BUNDLE_PRICE, COACH_LIVE_NOTICE_VERSION, coachPlanCatalog, COACH_MEDIA_LIMITS, COACH_PERSONA_IDS, COACH_REVENUECAT_CONFIG, coachSessionDisclosure, formatUsdCents, PLAN_PRICES, REVENUECAT_CONFIG, VIRTUAL_COACH_ADDON_PRICE, type CoachPersonaId, type PaidPlan, forbiddenStandingActions, localMoment, maxAutonomyForPlan, planHasCapability, planPriceLabels, productPlanPolicies, standingActionClasses, STANDING_RULE_MAX_DAYS, validateStandingConstraints, type ActionDomain, type ProductPlan } from '@apm/policy';
@@ -2341,46 +2341,6 @@ app.delete('/v1/apm/coach/next-sale/opportunities/:id', async (c) => {
   });
 });
 
-app.post('/v1/apm/coach/next-sale/question', async (c) => {
-  const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
-  const parsed = z.object({ question: z.string().trim().min(1).max(300) }).strict().safeParse(await c.req.json().catch(() => null));
-  if (!parsed.success) return c.json({ error: 'invalid_request' }, 400);
-
-  const { state, stored, view } = await buildNextSalePayload(c.env, user.accessToken, user.id);
-  const timezone = state.graph.identity.timezone;
-
-  const safety = assessSafety(parsed.data.question);
-  if (safety.level === 'crisis' || safety.level === 'medical') {
-    await recordAudit(
-      c.env,
-      user.id,
-      { actor: 'system', type: 'coaching.safety_stop' },
-      { level: safety.level, signals: safety.signals },
-      'next_sale_question',
-      user.id,
-    ).catch(() => undefined);
-    return c.json({
-      safetyStop: true,
-      safety: {
-        level: safety.level,
-        message: safety.level === 'crisis' ? CRISIS_MESSAGE : MEDICAL_MESSAGE,
-        resources: safety.level === 'crisis' ? crisisResources(timezone) : medicalResources(timezone),
-      },
-      disclosure: coachSessionDisclosure('standard'),
-    });
-  }
-
-  if (!stored.enabled) {
-    return c.json({ error: 'sales_role_not_enabled', message: 'Turn on your selling role first to use Where your next sale comes from.' }, 403);
-  }
-
-  const answer = answerNextSaleNumberQuestion(parsed.data.question, view, state.graph.connections);
-  return c.json({
-    safetyStop: false,
-    answer,
-    disclosure: coachSessionDisclosure('standard'),
-  });
-});
 
 app.get('/v1/apm/coach/turns/:turnId/audio', async (c) => {
   const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);

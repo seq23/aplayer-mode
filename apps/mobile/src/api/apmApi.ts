@@ -31,7 +31,6 @@ import type {
   DebriefTeamNote,
   IntakeInstallPayload,
   InterviewField,
-  NextSaleNumberAnswer,
   NextSaleView,
   OnePagePlan,
   YearPlanInput,
@@ -922,18 +921,6 @@ export type SalesOpportunityMutationResponse =
     disclosure: CoachSessionDisclosure;
   };
 
-export type NextSaleQuestionResponse =
-  | {
-    safetyStop: true;
-    safety: NextSaleSafetyStopView;
-    disclosure: CoachSessionDisclosure;
-  }
-  | {
-    safetyStop: false;
-    answer: NextSaleNumberAnswer;
-    disclosure: CoachSessionDisclosure;
-  };
-
 export async function fetchNextSale(accessToken: string): Promise<NextSaleResponse> {
   return request<NextSaleResponse>('/v1/apm/coach/next-sale', accessToken);
 }
@@ -978,15 +965,6 @@ export async function deleteNextSaleOpportunity(
   });
 }
 
-export async function askNextSaleQuestion(
-  question: string,
-  accessToken: string,
-): Promise<NextSaleQuestionResponse> {
-  return request<NextSaleQuestionResponse>('/v1/apm/coach/next-sale/question', accessToken, {
-    method: 'POST',
-    body: JSON.stringify({ question }),
-  });
-}
 export async function fetchCoachPersonas(accessToken: string): Promise<CoachPersonasResponse> {
   return request<CoachPersonasResponse>('/v1/apm/coach/personas', accessToken);
 }

@@ -14,7 +14,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  answerNextSaleNumberQuestion,
+  NEXT_SALE_NUMBER_QUESTIONS,
+  nextSaleNumber,
   buildNextSaleView,
   daysBetweenIsoDays,
   validateSalesOpportunityInput,
@@ -106,8 +107,8 @@ test('three plausible records with conflicting signals: Tier 1 (agreed step) bea
   assert.equal(view.counts.buyerAgreedNextStepCount, 1);
   assert.equal(view.counts.proposalOrRenewalCount, 1);
   assert.equal(view.counts.explicitInterestCount, 1);
-  assert.equal(view.counts.renewalsQualifyingCount, 1);
-  assert.equal(view.counts.newSalesQualifyingCount, 2);
+  assert.equal(view.counts.existingCustomerQualifyingCount, 1);
+  assert.equal(view.counts.prospectQualifyingCount, 2);
 
   // When Tier 1 is closed, Tier 2 (renewal) beats Tier 3 (newer interest)
   const withoutTier1 = buildNextSaleView({
@@ -117,7 +118,7 @@ test('three plausible records with conflicting signals: Tier 1 (agreed step) bea
   });
   assert.equal(withoutTier1.recommendation?.opportunity.id, tier2Renewal.id);
   assert.equal(withoutTier1.recommendation?.tier, 2);
-  assert.equal(withoutTier1.recommendation?.relationshipLabel, 'Existing customer · renewal');
+  assert.equal(withoutTier1.recommendation?.relationshipLabel, 'Existing customer');
   assert.equal(withoutTier1.counts.closedCount, 1);
 });
 
@@ -150,10 +151,11 @@ test('genuine zero vs missing/unavailable count: zero requires a complete querie
   });
   assert.equal(emptyView.counts.recordsStatus, 'complete');
   assert.equal(emptyView.counts.qualifyingTotal, 0);
-  const genuineZero = answerNextSaleNumberQuestion('How many open opportunities do I have?', emptyView);
-  assert.equal(genuineZero.status, 'answered');
-  assert.equal(genuineZero.count, 0);
-  assert.match(genuineZero.answer, /^0 open opportunities.*last 30 days.*your confirmed opportunity records.*Dec 18/);
+  for (const { id } of NEXT_SALE_NUMBER_QUESTIONS) {
+    const zero = nextSaleNumber(id, emptyView);
+    assert.equal(zero.count, 0, id);
+    assert.match(zero.answer, /^0 .*(last 30 days|recorded to date).*your confirmed opportunity records, as of Dec 18/, id);
+  }
 
   // Missing / unavailable backing store -> count MUST be null, NEVER 0
   const unavailableView = buildNextSaleView({
@@ -164,17 +166,11 @@ test('genuine zero vs missing/unavailable count: zero requires a complete querie
   });
   assert.equal(unavailableView.counts.recordsStatus, 'unavailable');
   assert.equal(unavailableView.counts.qualifyingTotal, null);
-  const missingAns = answerNextSaleNumberQuestion('How many open opportunities do I have?', unavailableView);
-  assert.equal(missingAns.status, 'unavailable');
-  assert.equal(missingAns.count, null);
-  assert.match(missingAns.answer, /Count unavailable/i);
-  assert.doesNotMatch(missingAns.answer, /^0 /);
-
-  // Unconnected email source -> unavailable, never 0
-  const emailAns = answerNextSaleNumberQuestion('How many email replies did I get?', emptyView, []);
-  assert.equal(emailAns.status, 'unavailable');
-  assert.equal(emailAns.count, null);
-  assert.match(emailAns.answer, /email is not connected/i);
+  for (const { id } of NEXT_SALE_NUMBER_QUESTIONS) {
+    const missing = nextSaleNumber(id, unavailableView);
+    assert.equal(missing.count, null, id);
+    assert.match(missing.answer, /^Count unavailable/, id);
+  }
 });
 
 test('stale or revoked source: revoked connection or dismissed link excludes record; stale emits notice; member-entered works email-disabled', () => {
@@ -268,7 +264,7 @@ test('duplicate evidence collapses deterministically and never inflates counts',
   });
   const radarDupB = opp({
     id: '20000000-0000-4000-8000-000000000034',
-    alias: 'Cedar (alt)',
+    alias: 'CEDAR',
     signalType: 'explicit_buyer_interest',
     nextStepDate: undefined,
     sourceKind: 'radar_confirmed',
@@ -284,6 +280,33 @@ test('duplicate evidence collapses deterministically and never inflates counts',
   assert.equal(view.counts.deduplicatedCount, 2);
   assert.equal(view.counts.qualifyingTotal, 2);
   assert.equal(view.opportunities.length, 2);
+});
+
+test('one promise that names two buyers stays two opportunities', () => {
+  const link = { signalType: 'explicit_buyer_interest', nextStepDate: undefined, sourceKind: 'commitment_confirmed', linkedCommitmentId: '40000000-0000-4000-8000-000000000001' };
+  const view = buildNextSaleView({
+    enabled: true, asOfDate: '2026-12-18',
+    opportunities: [opp({ id: '20000000-0000-4000-8000-000000000071', alias: 'Maple', ...link }), opp({ id: '20000000-0000-4000-8000-000000000072', alias: 'Birch', ...link })],
+    commitments: [{ id: link.linkedCommitmentId, userId: USER, title: 'Send both shops the outline', owner: 'user', status: 'open', provenance: { kind: 'stated', sourceType: 'manual', createdAt: '2026-12-01T00:00:00Z' } }],
+  });
+  assert.equal(view.counts.deduplicatedCount, 0);
+  assert.deepEqual(view.opportunities.map((o) => o.opportunity.alias).sort(), ['Birch', 'Maple']);
+});
+
+test('a date the member set is never called agreed, and never outranks newer evidence', () => {
+  const mine = opp({ id: '20000000-0000-4000-8000-000000000081', alias: 'MyPlan', signalType: 'explicit_buyer_interest', evidenceDate: '2026-12-10', nextStepDate: '2026-12-19' });
+  const newer = opp({ id: '20000000-0000-4000-8000-000000000082', alias: 'Newer', signalType: 'explicit_buyer_interest', evidenceDate: '2026-12-17', nextStepDate: undefined });
+  const view = buildNextSaleView({ enabled: true, asOfDate: '2026-12-18', opportunities: [mine, newer] });
+  assert.equal(view.recommendation?.opportunity.alias, 'Newer');
+  const alone = buildNextSaleView({ enabled: true, asOfDate: '2026-12-18', opportunities: [mine] });
+  assert.match(alone.recommendation?.evidenceLine ?? '', /Your next step Dec 19/);
+  assert.doesNotMatch(alone.recommendation?.evidenceLine ?? '', /agreed/i);
+});
+
+test('an existing customer is not called a renewal', () => {
+  const view = buildNextSaleView({ enabled: true, asOfDate: '2026-12-18', opportunities: [opp({ relationshipKind: 'existing_customer', offer: 'A second workshop', nextStep: undefined })] });
+  assert.equal(view.recommendation?.relationshipLabel, 'Existing customer');
+  assert.doesNotMatch(JSON.stringify(view.recommendation), /renewal/i);
 });
 
 test('tied ranks within a tier: earliest upcoming agreed date, then newest evidence, then stable record order', () => {
@@ -366,18 +389,6 @@ test('prompt injection and unsupported claims cannot alter ranking, invent numbe
   });
   assert.equal(view.recommendation?.opportunity.alias, 'Maple');
   assert.equal(view.counts.qualifyingTotal, 1);
-
-  for (const unsupported of [
-    'What is my forecasted revenue this quarter?',
-    'What is the probability Maple closes?',
-    'How many likes and followers converted?',
-    'Sync with Salesforce CRM and tell me the pipeline value',
-  ]) {
-    const ans = answerNextSaleNumberQuestion(unsupported, view);
-    assert.equal(ans.status, 'absent');
-    assert.equal(ans.count, null);
-    assert.match(ans.answer, /not tracked here/i);
-  }
 });
 
 test('Maya hand-made Friday sample matches panel specificity: count, source, date, evidence, and one linked action with zero predicted revenue', () => {

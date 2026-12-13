@@ -24,44 +24,37 @@ export const NEXT_SALE_SIGNAL_CHOICES: ReadonlyArray<{
 }> = [
   {
     id: 'buyer_agreed_next_step',
-    label: 'Buyer-agreed dated next step',
-    detail: 'Top priority · The buyer confirmed a specific date for the next step.',
+    label: 'They agreed to a date',
+    detail: 'Strongest. They said yes to a day for the next step.',
   },
   {
     id: 'buyer_requested_proposal_or_renewal',
-    label: 'Buyer-requested proposal or renewal',
-    detail: 'Second priority · The buyer asked for a proposal, outline, or renewal discussion.',
+    label: 'They asked for a proposal or renewal',
+    detail: 'Strong. They asked you for something in writing or about renewing.',
   },
   {
     id: 'explicit_buyer_interest',
-    label: 'Explicit buyer interest',
-    detail: 'Third priority · The buyer replied with direct interest in your offer.',
+    label: 'They said they are interested',
+    detail: 'Good. They told you so themselves.',
   },
   {
     id: 'seller_reminder',
-    label: 'Seller reminder only',
-    detail: 'Does not qualify alone · Logged for your reference only.',
+    label: 'Only my own reminder',
+    detail: 'Saved for you, but not counted as a buyer signal.',
   },
   {
     id: 'unread_email',
-    label: 'Unread email only',
-    detail: 'Does not qualify alone · Needs a confirmed buyer action.',
+    label: 'Only an unread email',
+    detail: 'Not counted until you know what they said.',
   },
   {
     id: 'social_engagement',
-    label: 'Social engagement only',
-    detail: 'Does not qualify alone · Likes and views do not count as buyer evidence.',
+    label: 'Only likes, views or follows',
+    detail: 'Not counted as a buyer signal.',
   },
 ];
 
 export const NEXT_SALE_ACTION_MINUTES = [15, 20, 30, 45] as const;
-
-export const NEXT_SALE_QUICK_QUESTIONS: ReadonlyArray<{ id: string; label: string; question: string }> = [
-  { id: 'agreed', label: 'Agreed next steps', question: 'How many open opportunities have a buyer-agreed next step?' },
-  { id: 'renewals', label: 'Renewals', question: 'How many open renewals have a confirmed buyer signal?' },
-  { id: 'new_sales', label: 'New sales', question: 'How many open prospects have a confirmed buyer signal?' },
-  { id: 'email', label: 'Email count', question: 'How many email buyer replies do I have?' },
-];
 
 export interface OpportunityFormDraft {
   editingId?: string;
