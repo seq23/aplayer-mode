@@ -45,6 +45,7 @@ import { ReportThis } from '../../src/components/ReportThis';
 import { CoachRosterGrid } from '../../src/components/coach/CoachRosterGrid';
 import { CoachClipPlayer } from '../../src/components/coach/CoachClipPlayer';
 import { CrisisLineButtons } from '../../src/components/coach/CrisisLineButtons';
+import { ExecutiveReviewTools } from '../../src/components/coach/ExecutiveReviewTools';
 import { VoiceInControl, VoiceNoteBar } from '../../src/components/coach/VoiceNotePlayer';
 import { LiveCallSession } from '../../src/components/coach/LiveCallSession';
 import { visibleRosterForTier } from '../../src/components/coach/roster';
@@ -430,6 +431,16 @@ export default function ApmScreen() {
           {sessionId ? <Button label={last?.phase === 'closed' || last?.phase === 'safety_stop' ? 'Start a new session' : 'Close coaching session'} variant="ghost" onPress={() => void close()} /> : null}
           {last ? <Muted>{coachEngineLine(last)}</Muted> : null}
         </Card>
+      ) : null}
+
+      {activeMode === 'executive_review' && Boolean(last?.review) && last?.phase !== 'safety_stop' && last?.phase !== 'closed' && accessToken ? (
+        <ExecutiveReviewTools
+          key={sessionId ?? 'executive-review-tools'}
+          graph={graph}
+          accessToken={accessToken}
+          onActionSaved={(state) => applyTodayState(state)}
+          onOpenToday={() => router.navigate('/(tabs)/today')}
+        />
       ) : null}
 
       {error ? <ErrorState message={error} /> : null}

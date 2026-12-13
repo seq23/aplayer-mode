@@ -1,0 +1,142 @@
+{
+  "app": "A Player Mode",
+  "brand": "a-player-mode",
+  "about": "Executive Review thinking tools (Part 2A): unchanged deterministic recap first, then one optional tool opened at a time, AI disclosure before input, distinct worksheet output, and one explicit next-action save via the existing next-action path. Sample data only; nothing real is touched.",
+  "journeys": [
+    {
+      "name": "executive-review-thinking-tools",
+      "start": "/",
+      "steps": [
+        {
+          "tap": "I already have an account"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Email me a 6-digit code"
+          }
+        },
+        {
+          "fill": "Email address",
+          "value": "appreview@aplayermode.com"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Email me a 6-digit code"
+          }
+        },
+        {
+          "see": "Your review code",
+          "id": "review-code-box"
+        },
+        {
+          "fill": "Review code",
+          "value": "q7Rt2Wx9Lm4Np8Zs"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Verify and continue"
+          }
+        },
+        {
+          "wait": 1500
+        },
+        {
+          "goto": "/apm"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Other modes"
+          }
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Executive Review"
+          },
+          "then": {
+            "role": "button",
+            "name": "Exit Executive Review"
+          }
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Run Executive Review"
+          }
+        },
+        {
+          "see": "/None of this is new/",
+          "id": "executive-review-recap"
+        },
+        {
+          "see": "Thinking tools",
+          "id": "thinking-tools-entry"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "/^Expert Panel/"
+          }
+        },
+        {
+          "see": "/I am your AI coach, not a therapist or clinician/",
+          "id": "tool-ai-disclosure"
+        },
+        {
+          "fill": "Decision you are weighing",
+          "value": "Push for a second shop trial or rewrite the website"
+        },
+        {
+          "fill": "Actual time opening this week (optional)",
+          "value": "25 minutes Wednesday morning"
+        },
+        {
+          "fill": "Who carries the cost or needs to agree (optional)",
+          "value": "Shop manager"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Build worksheet"
+          }
+        },
+        {
+          "see": "/Strategy \\(AI perspective\\)/",
+          "id": "expert-panel-output"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Save next action"
+          }
+        },
+        {
+          "see": "Saved to Today",
+          "id": "thinking-tool-action-saved"
+        },
+        {
+          "sweep": true
+        }
+      ]
+    }
+  ],
+  "route_storage": {
+    "apm.preview.session.v1": {
+      "kind": "account"
+    },
+    "apm.preview.state.v1": {
+      "consents": {
+        "ageConfirmedAt": "2026-11-27T12:00:00.000Z",
+        "healthData": {
+          "decision": "declined",
+          "recordedAt": "2026-11-27T12:00:00.000Z",
+          "policyVersion": "2026-10-08"
+        }
+      }
+    }
+  }
+}

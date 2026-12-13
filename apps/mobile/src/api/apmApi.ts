@@ -541,6 +541,23 @@ export async function persistOperatingMode(modeRequest: ModeChangeRequest, acces
 export async function persistActionCompletion(actionId: string, accessToken: string): Promise<TodayState> {
   return request<TodayState>(`/v1/next-actions/${encodeURIComponent(actionId)}/complete`, accessToken, { method: 'POST' });
 }
+
+export interface SaveNextActionRequest {
+  requestId: string;
+  title: string;
+  goalId?: string;
+  projectId?: string;
+  estimatedMinutes?: number;
+}
+
+export interface SaveNextActionResponse extends TodayState {
+  action: LifeGraphSnapshot['nextActions'][number];
+  replayed: boolean;
+}
+
+export async function saveNextAction(input: SaveNextActionRequest, accessToken: string): Promise<SaveNextActionResponse> {
+  return request<SaveNextActionResponse>('/v1/next-actions', accessToken, { method: 'POST', body: JSON.stringify(input) });
+}
 export async function closeDay(verdict: 'full_day' | 'mvd' | 'miss', note: string | undefined, accessToken: string): Promise<TodayState> {
   return request<TodayState>('/v1/methodology/day/close', accessToken, { method: 'POST', body: JSON.stringify({ verdict, note }) });
 }
@@ -643,6 +660,132 @@ export async function sendCoachMessage(
   accessToken: string,
 ): Promise<CoachReplyView> {
   return request<CoachReplyView>('/v1/apm/coach', accessToken, { method: 'POST', body: JSON.stringify(input) });
+}
+
+export type ThinkingToolKey = 'expert_panel' | 'reverse_engineer_win' | 'first_principles';
+
+export interface ThinkingToolRequest {
+  tool: ThinkingToolKey;
+  goalId?: string;
+  projectId?: string;
+  evidenceId?: string;
+  decision?: string;
+  alternative?: string;
+  availableTime?: string;
+  stakeholder?: string;
+  dependency?: string;
+  plannedFor?: string;
+  winSummary?: string;
+  winEvidence?: string;
+  precedingSteps?: string | string[];
+  hypothesis?: string;
+  repeatableStep?: string;
+  outcome?: string;
+  knownFact?: string;
+  assumption?: string;
+  smallestTest?: string;
+  evidenceCriteria?: string;
+}
+
+export interface ThinkingToolActionPreviewView {
+  title: string;
+  goalId?: string;
+  goalTitle?: string;
+  projectId?: string;
+  estimatedMinutes: number;
+  plannedFor?: string;
+  sourceLabel: string;
+}
+
+export interface ExpertPanelWorksheetView {
+  tool: 'expert_panel';
+  aiPerspectivesNotice: string;
+  decision: string;
+  perspectives: Array<{
+    key: 'strategy' | 'execution' | 'stakeholder';
+    label: string;
+    observation: string;
+    grounded: boolean;
+  }>;
+  decisiveTradeOff: string;
+}
+
+export interface ReverseEngineerWinWorksheetView {
+  tool: 'reverse_engineer_win';
+  hasRecordedWins: boolean;
+  needsWinCapture: boolean;
+  win: {
+    source: 'recorded' | 'captured' | 'missing';
+    summary: string;
+    evidence: string;
+    evidenceId?: string;
+    evidenceGrounded: boolean;
+  };
+  whatPrecededIt: string[];
+  observedVsHypothesis: {
+    observed: string[];
+    hypothesis: string;
+    hypothesisGrounded: boolean;
+  };
+  repeatableOptions: string[];
+}
+
+export interface FirstPrinciplesWorksheetView {
+  tool: 'first_principles';
+  rows: Array<{
+    key: 'outcome' | 'fact' | 'assumption';
+    label: string;
+    value: string;
+    grounded: boolean;
+  }>;
+  testDesign: {
+    smallestReversibleTest: string;
+    evidenceThatCounts: string;
+    evidenceBarGrounded: boolean;
+    reversibleCheck: string;
+  };
+}
+
+export type ThinkingToolWorksheetView =
+  | ExpertPanelWorksheetView
+  | ReverseEngineerWinWorksheetView
+  | FirstPrinciplesWorksheetView;
+
+export interface ThinkingToolResponse {
+  ok: true;
+  safetyStop: boolean;
+  tool: ThinkingToolKey;
+  disclosure?: CoachSessionDisclosure;
+  message?: string;
+  safety?: {
+    level: 'none' | 'therapy_scope' | 'medical' | 'crisis';
+    signals: string[];
+    resources: Array<{ label: string; detail: string; action?: { kind: 'call' | 'text' | 'url'; value: string } }>;
+  };
+  target?: {
+    kind: 'goal' | 'project' | 'decision';
+    label: string;
+    goalId?: string;
+    goalTitle?: string;
+    projectId?: string;
+    projectTitle?: string;
+    quarterLabel?: string;
+    quarterMilestone?: string;
+  };
+  worksheet?: ThinkingToolWorksheetView;
+  unknowns?: string[];
+  actionPreview?: ThinkingToolActionPreviewView;
+  boundaryNote?: string;
+}
+
+export async function runExecutiveReviewTool(
+  input: ThinkingToolRequest,
+  accessToken: string,
+): Promise<ThinkingToolResponse> {
+  return request<ThinkingToolResponse>('/v1/apm/coach/executive-review/tool', accessToken, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
 }
 export async function fetchCoachPersonas(accessToken: string): Promise<CoachPersonasResponse> {
   return request<CoachPersonasResponse>('/v1/apm/coach/personas', accessToken);

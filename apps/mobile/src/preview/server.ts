@@ -28,6 +28,7 @@ import {
 import { applyModeToPlan, modeView, transitionMode, type ModeRequest, type ModeState } from '../../../../services/api/src/coach/modes';
 import { PREVIEW_CALL_TOKEN } from './flag';
 import { decideTurn, type CoachSessionState } from '../../../../services/api/src/coach/machine';
+import { runThinkingTool, validateNextActionSave, type ThinkingToolInput } from '../../../../services/api/src/coach/thinkingTools';
 import type { ApiIntakeDraft, ConsentState, NotificationPreferences, TodayState } from '../api/apmApi';
 import { ApiError } from '../api/errors';
 import { readSync, removeSync, writeSync } from '../intake/storage';
@@ -57,6 +58,8 @@ interface State {
   seq: number;
   /** Plan your year: the last saved plan (production: private.year_plans, 0118). */
   yearPlan?: { id: string; startDate: string; plan: YearPlanInput; goalIds: string[]; createdAt: string };
+  /** Idempotency ledger for saved next actions in preview mode (production: next_actions.request_id, 0119). */
+  nextActionRequests?: Record<string, string>;
 }
 
 const stamp = () => new Date().toISOString();
@@ -513,6 +516,52 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
     }
     return userState();
   }
+  if (is('POST', 'next-actions')) {
+    const requestId = typeof body.requestId === 'string' ? body.requestId.trim() : '';
+    const titleInput = typeof body.title === 'string' ? body.title : '';
+    const goalId = typeof body.goalId === 'string' && body.goalId ? body.goalId : undefined;
+    const projectId = typeof body.projectId === 'string' && body.projectId ? body.projectId : undefined;
+    const estimatedMinutes = typeof body.estimatedMinutes === 'number' && Number.isInteger(body.estimatedMinutes) && body.estimatedMinutes >= 1 && body.estimatedMinutes <= 480
+      ? body.estimatedMinutes
+      : undefined;
+    if (!requestId) throw new ApiError(400, { error: 'invalid_request' });
+    const checked = validateNextActionSave({ title: titleInput, timezone: s.graph.identity.timezone });
+    if (!checked.ok) throw new ApiError(checked.status, { error: checked.error, message: checked.message });
+    let resolvedGoalId = goalId;
+    if (projectId) {
+      const project = s.graph.projects.find((p) => p.id === projectId && p.userId === USER);
+      if (!project) throw new ApiError(404, { error: 'reference_not_found', message: 'Project not found.' });
+      if (resolvedGoalId && project.goalId && project.goalId !== resolvedGoalId) {
+        throw new ApiError(400, { error: 'invalid_reference', message: 'That project belongs to a different goal.' });
+      }
+      resolvedGoalId = resolvedGoalId ?? project.goalId;
+    }
+    if (resolvedGoalId && !s.graph.goals.some((g) => g.id === resolvedGoalId && g.userId === USER)) {
+      throw new ApiError(404, { error: 'reference_not_found', message: 'Goal not found.' });
+    }
+    s.nextActionRequests ??= {};
+    const existingId = s.nextActionRequests[requestId];
+    if (existingId) {
+      const existing = s.graph.nextActions.find((a) => a.id === existingId);
+      if (existing) {
+        if (existing.title !== checked.title || (resolvedGoalId !== undefined && existing.goalId !== resolvedGoalId) || (projectId !== undefined && existing.projectId !== projectId)) {
+          throw new ApiError(409, { error: 'request_reused', message: 'This save id was already used for a different action. Start a fresh save.' });
+        }
+        return { action: existing, replayed: true, ...userState() };
+      }
+    }
+    const created = {
+      id: id(),
+      userId: USER,
+      ...(resolvedGoalId ? { goalId: resolvedGoalId } : {}),
+      ...(projectId ? { projectId } : {}),
+      title: checked.title,
+      status: 'open' as const,
+      ...(estimatedMinutes !== undefined ? { estimatedMinutes } : {}),
+    };
+    s.nextActionRequests[requestId] = created.id;
+    return { action: created, replayed: false, ...graph({ nextActions: [created, ...s.graph.nextActions] }) };
+  }
   if (is('POST', 'next-actions/*/complete')) return graph({ nextActions: s.graph.nextActions.map((action) => (action.id === seg[1] ? { ...action, status: 'done' as const } : action)) });
   if (is('POST', 'today/phase')) { patchDay({ phase: body.phase as 'first_hour' }); return userState(); }
   if (is('POST', 'today/return')) { patchDay({ returnedAt: stamp() }); return userState(); }
@@ -649,6 +698,20 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
   }
   // The silent sample uses no minutes, so the balance after it is the balance before it.
   if (is('POST', 'apm/coach/live/*/end')) return { callId: seg[3], settled: true, replayed: false, chargedSeconds: 0, refundedSeconds: 0, remainingSeconds: planResponse().coachAccess.liveVoiceSecondsRemaining };
+  if (is('POST', 'apm/coach/executive-review/tool')) {
+    const state = userState();
+    const result = runThinkingTool(body as unknown as ThinkingToolInput, {
+      graph: state.graph,
+      plan: state.plan,
+      modeState: s.mode,
+      yearPlan: s.yearPlan ?? null,
+    });
+    if (!result.ok) {
+      const status = result.error === 'executive_review_required' ? 409 : result.error === 'reference_not_found' ? 404 : 400;
+      throw new ApiError(status, { error: result.error, message: result.message });
+    }
+    return { ...result, disclosure: coachSessionDisclosure('executive_review') };
+  }
   if (is('POST', 'apm/coach')) return coachTurn(body as never);
   if (is('POST', 'apm/coach/report')) return { reportId: id() };
   if (is('POST', 'apm/content/report')) return { reportId: id() };
