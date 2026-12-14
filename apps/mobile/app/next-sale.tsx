@@ -407,7 +407,7 @@ export default function NextSaleScreen() {
             busy={busyToggle}
             onPress={() => void toggleSellingRole(true)}
           />
-          <Button label="Not for me · Go back" variant="ghost" onPress={() => router.back()} />
+          <Button label="Not for me · Go back" variant="ghost" onPress={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)/today'))} />
         </Card>
       ) : null}
 
