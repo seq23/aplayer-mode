@@ -1,0 +1,98 @@
+{
+  "schema_version": 1,
+  "week": "2026-W51",
+  "generated_at": "2026-12-16T21:41:32.818Z",
+  "compared_with": "2026-W50",
+  "hosts": 3,
+  "red_hosts": 0,
+  "sites": [
+    {
+      "host": "aplayermode.com",
+      "repo": "sprylabs-hpc-site",
+      "label": "A Player Mode front door",
+      "path": "/",
+      "status": 200,
+      "ms": 486,
+      "bytes": 35010,
+      "final_url": "https://aplayermode.com/",
+      "html": true,
+      "title": "A Player Mode | AI Voice Coach Cindy &amp; Five Executive Roles",
+      "artifacts": {
+        "/robots.txt": 200,
+        "/sitemap.xml": 200,
+        "/llms.txt": 200
+      },
+      "sitemap_urls": 60,
+      "llms_words": 680,
+      "red": [],
+      "deltas": {
+        "ms": {
+          "from": 347,
+          "to": 486,
+          "delta": 139
+        },
+        "bytes": {
+          "from": 32988,
+          "to": 35010,
+          "delta": 2022
+        },
+        "sitemap_urls": {
+          "from": 51,
+          "to": 60,
+          "delta": 9
+        },
+        "llms_words": {
+          "from": 740,
+          "to": 680,
+          "delta": -60
+        }
+      }
+    },
+    {
+      "host": "app.aplayermode.com",
+      "repo": "aplayer-mode",
+      "label": "A Player Mode web app",
+      "path": "/",
+      "status": 200,
+      "ms": 139,
+      "bytes": 3008,
+      "final_url": "https://app.aplayermode.com/",
+      "html": true,
+      "title": "A Player Mode",
+      "artifacts": {
+        "/robots.txt": 200,
+        "/sitemap.xml": 200
+      },
+      "sitemap_urls": 0,
+      "red": [],
+      "deltas": {
+        "ms": {
+          "from": 119,
+          "to": 139,
+          "delta": 20
+        }
+      }
+    },
+    {
+      "host": "api.aplayermode.com",
+      "repo": "aplayer-mode",
+      "label": "A Player Mode API",
+      "path": "/v1/health",
+      "status": 200,
+      "ms": 262,
+      "bytes": 188,
+      "final_url": "https://api.aplayermode.com/v1/health",
+      "html": false,
+      "title": null,
+      "artifacts": {},
+      "red": [],
+      "deltas": {
+        "ms": {
+          "from": 196,
+          "to": 262,
+          "delta": 66
+        }
+      }
+    }
+  ]
+}
