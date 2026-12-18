@@ -4,7 +4,11 @@
 // The truth is packages/policy BILLING_PRODUCTS rows with store 'web' (the Virtual AI Coach is an app feature, not
 // sold on the web, and is not checked here). A web product can check out only when:
 //   1. its offering's Web Purchase Link is configured (apps/mobile/web-billing.json, or the EXPO_PUBLIC_RC_WEB_PURCHASE_URL[_FOUNDING] variable);
-//   2. that link answers 200 (a deleted or mistyped link is a 404 page the buyer sees);
+//   2. that link is a LIVE RevenueCat link for the right offering with the right return page. A link's own page
+//      answers 200 for ANY token (a single-page app, measured 18 Dec 2026: pay.rev.cat/doesnotexist000/ is 200), so the
+//      check reads the config the page itself loads, GET https://pay.rev.cat/v1/checkoutportal/config/<token> (public,
+//      not in RevenueCat's API docs): a real link answers 200 JSON naming its offering and success redirect; a deleted or
+//      mistyped one answers the app shell (not JSON);
 //   3. with --bundle <origin>: the LIVE web bundle really contains that link (a deploy that built without it
 //      shows "Card payments open shortly" while 1 and 2 stay green);
 //   4. with a RevenueCat v2 key in REVENUECAT_V2_SECRET_KEY: the product exists, is active, and sits in a package of its offering.
@@ -34,8 +38,8 @@ export async function loadPolicy() {
 
 const offeringOf = (p) => (p.offer === 'founding' ? 'founding' : 'default');
 
-/** Pure verdict. input: { products, links:{default,founding}, linkStatus:{url:number|string}, bundle:null|{error?,text?}, rc:null|{error?,products,offerings} } */
-export function checkoutHealth({ products, links, linkStatus = {}, bundle = null, rc = null }) {
+/** Pure verdict. input: { products, links:{default,founding}, linkInfo:{url:{status,offering?,redirect?}}, returnUrl, bundle:null|{error?,text?}, rc:null|{error?,products,offerings} } */
+export function checkoutHealth({ products, links, linkInfo = {}, returnUrl, bundle = null, rc = null }) {
   const reasons = {};
   const bad = (id, why) => { (reasons[id] ??= []).push(why); };
   for (const p of products) {
@@ -43,8 +47,12 @@ export function checkoutHealth({ products, links, linkStatus = {}, bundle = null
     const url = links[o];
     if (!url) { bad(p.productId, `no Web Purchase Link for offering "${o}" (${LINK_ENV[o]} is empty)`); }
     else {
-      const status = linkStatus[url];
-      if (status !== 200) bad(p.productId, `the "${o}" Web Purchase Link answered ${status ?? 'nothing (not read)'}, not 200`);
+      const info = linkInfo[url];
+      if (!info || info.status !== 200) bad(p.productId, `the "${o}" Web Purchase Link answered ${info?.status ?? 'nothing (not read)'}, not 200`);
+      else {
+        if (info.offering !== o) bad(p.productId, info.offering ? `the "${o}" Web Purchase Link opens offering "${info.offering}"` : `the "${o}" Web Purchase Link is not a live RevenueCat link (no link config behind it)`);
+        if (returnUrl && info.redirect !== returnUrl) bad(p.productId, `the "${o}" Web Purchase Link returns the buyer to ${info.redirect ?? 'nowhere'}, not ${returnUrl}`);
+      }
       if (bundle) {
         if (bundle.error) bad(p.productId, `the live bundle was not read (${bundle.error})`);
         else if (!bundle.text.includes(url)) bad(p.productId, `the live bundle does not contain the "${o}" Web Purchase Link`);
@@ -68,6 +76,15 @@ export function checkoutHealth({ products, links, linkStatus = {}, bundle = null
   const status = products.length > 0 && broken.length === 0 ? 'OK' : 'BROKEN';
   if (!products.length) reasons['(policy)'] = ['packages/policy lists no web products (nothing to check)'];
   return { status, checked: products.length, broken, reasons };
+}
+
+/** What RevenueCat's own link page loads for a token: { status, offering, redirect } (offering is undefined for a token that is not a link). */
+export async function readLink(url, fetchFn = globalThis.fetch, wait = 4000) {
+  const token = new URL(url).pathname.split('/').filter(Boolean)[0];
+  const res = await getText(fetchFn, `https://pay.rev.cat/v1/checkoutportal/config/${token}`, 3, wait);
+  let config;
+  try { config = JSON.parse(res.text)?.config; } catch { /* the app shell, not JSON: not a link */ }
+  return { status: res.status, offering: config?.offering_identifier, redirect: config?.redirect?.success_redirect_url };
 }
 
 async function getText(fetchFn, url, tries = 3, wait = 4000) {
@@ -126,8 +143,8 @@ export async function run({ bundleOrigin, env = process.env, fetchFn = globalThi
     const set = webBillingEnv(config, env);
     links = { default: set[LINK_ENV.default], founding: set[LINK_ENV.founding] };
   } catch (error) { links = { default: '', founding: '' }; env = { ...env, _linkError: String(error.message) }; }
-  const linkStatus = {};
-  for (const url of new Set(Object.values(links).filter(Boolean))) linkStatus[url] = (await getText(fetchFn, url, 3, wait)).status;
+  const linkInfo = {};
+  for (const url of new Set(Object.values(links).filter(Boolean))) linkInfo[url] = await readLink(url, fetchFn, wait);
   // The new version takes a moment to reach every edge: read the live bundle up to 3 times until it holds every configured link.
   let bundle = null;
   if (bundleOrigin) {
@@ -139,7 +156,7 @@ export async function run({ bundleOrigin, env = process.env, fetchFn = globalThi
   }
   const key = env.REVENUECAT_V2_SECRET_KEY;
   const rc = key ? await readRevenueCat(key, fetchFn) : null;
-  const verdict = checkoutHealth({ products, links, linkStatus, bundle, rc });
+  const verdict = checkoutHealth({ products, links, linkInfo, returnUrl: policy.WEB_BILLING_CONFIG?.returnUrl, bundle, rc });
   if (env._linkError) for (const id of verdict.broken) verdict.reasons[id].push(env._linkError);
   return { ...verdict, revenuecat: key ? 'checked' : 'not checked (no REVENUECAT_V2_SECRET_KEY in this shell)' };
 }
