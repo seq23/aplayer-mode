@@ -335,7 +335,11 @@ const coachProduct = (
   };
 };
 
-/** The Virtual AI Coach store + web products on sale (12 rows; seeded by migrations 0110 and 0117). */
+/**
+ * The Virtual AI Coach products on sale: App Store and Google Play only (8 rows; seeded by migrations 0110 and 0117).
+ * The coach is an app feature only, never sold on the web (her ruling 18 Dec 2026: "i think the coach shoudl be an
+ * app feature only for APM"); the web rows are in RETIRED_COACH_BILLING_PRODUCTS.
+ */
 export const COACH_BILLING_PRODUCTS: ReadonlyArray<CoachBillingProduct> = [
   coachProduct('apm_autopilot_coach_monthly', 'app_store', 'autopilot_coach', 'monthly'),
   coachProduct('apm_autopilot_coach_six_month', 'app_store', 'autopilot_coach', 'six_month'),
@@ -345,14 +349,11 @@ export const COACH_BILLING_PRODUCTS: ReadonlyArray<CoachBillingProduct> = [
   coachProduct('apm_autopilot_coach:six-month', 'google_play', 'autopilot_coach', 'six_month'),
   coachProduct('apm_coach:monthly', 'google_play', 'virtual_coach', 'monthly'),
   coachProduct('apm_coach:annual', 'google_play', 'virtual_coach', 'annual'),
-  coachProduct('apm_web_autopilot_coach_monthly', 'web', 'autopilot_coach', 'monthly'),
-  coachProduct('apm_web_autopilot_coach_six_month', 'web', 'autopilot_coach', 'six_month'),
-  coachProduct('apm_web_coach_monthly', 'web', 'virtual_coach', 'monthly'),
-  coachProduct('apm_web_coach_annual', 'web', 'virtual_coach', 'annual'),
 ];
 
 /**
- * The yearly bundle, no longer sold anywhere (her ruling 5 Dec 2026; the store products are deleted).
+ * Coach products no longer sold: the yearly bundle (her ruling 5 Dec 2026; the store products are deleted)
+ * and every web coach row (her ruling 18 Dec 2026: the coach is app-only).
  * Its server catalogue rows stay (migrations are additive), so an event for one is still applied:
  * whoever holds one keeps what they paid for. Never offered, never shown, never priced.
  */
@@ -360,6 +361,12 @@ export const RETIRED_COACH_BILLING_PRODUCTS: ReadonlyArray<CoachBillingProduct> 
   coachProduct('apm_autopilot_coach_annual', 'app_store', 'autopilot_coach', 'annual', 149999),
   coachProduct('apm_autopilot_coach:annual', 'google_play', 'autopilot_coach', 'annual', 149999),
   coachProduct('apm_web_autopilot_coach_annual', 'web', 'autopilot_coach', 'annual', 149999),
+  // Web coach rows, retired 18 Dec 2026 (coach is app-only). Never created in RevenueCat, never sold;
+  // kept so the server catalogue (migrations are additive) still maps any event for one.
+  coachProduct('apm_web_autopilot_coach_monthly', 'web', 'autopilot_coach', 'monthly'),
+  coachProduct('apm_web_autopilot_coach_six_month', 'web', 'autopilot_coach', 'six_month'),
+  coachProduct('apm_web_coach_monthly', 'web', 'virtual_coach', 'monthly'),
+  coachProduct('apm_web_coach_annual', 'web', 'virtual_coach', 'annual'),
 ];
 
 export function coachBillingProductFor(productId: string): CoachBillingProduct | undefined {
@@ -382,15 +389,8 @@ export const COACH_REVENUECAT_CONFIG = {
     monthly: 'coach_monthly',
     annual: 'coach_annual',
   },
-  webProductIds: [
-    'apm_web_autopilot_coach_monthly',
-    'apm_web_autopilot_coach_six_month',
-    'apm_web_coach_monthly',
-    'apm_web_coach_annual',
-  ] as const,
-  purchaseLinkEnv: {
-    coachAddon: 'EXPO_PUBLIC_RC_WEB_PURCHASE_URL_COACH',
-  },
+  /** None: the coach is sold in the app stores only (her ruling 18 Dec 2026). */
+  webProductIds: [] as const,
 } as const;
 
 /** The RevenueCat package for a coach plan: monthly, or the plan's one longer period. */

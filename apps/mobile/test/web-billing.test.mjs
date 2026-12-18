@@ -177,3 +177,17 @@ test('a missed webhook never strands a card buyer: /billing/return and "I alread
   assert.doesNotMatch(ios, /reconcile/);
   assert.match(ios, /alreadyPaid: '', notFound: ''/, 'the iOS stub carries the keys, empty');
 });
+
+test('the coach is an app feature only: never sold by card on the web or the sideload APK (her ruling 18 Dec 2026)', () => {
+  assert.equal(dist.coachSoldIn('store'), true);
+  assert.equal(dist.coachSoldIn('web'), false);
+  assert.equal(dist.coachSoldIn('sideload'), false);
+  for (const d of ['web', 'sideload', 'store']) {
+    assert.deepEqual(checkout.coachWebCheckoutFor(d, { coachAddon: LINK }), { kind: 'unavailable' }, `${d}: no coach card checkout even with a link`);
+  }
+});
+
+test('the plan screen offers coach plans only where the coach is sold', async () => {
+  const src = await readFile(join(appDir, 'src/billing/PlanChoice.tsx'), 'utf8');
+  assert.match(src, /coachPlanOffers = coachSoldIn\(distribution\) \?/);
+});

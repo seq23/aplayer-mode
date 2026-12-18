@@ -203,11 +203,15 @@ test('Virtual AI Coach prices (her ruling 5 Dec 2026): coach $99.99/mo or $899.9
   assert.equal(`${formatUsdCents(COACH_BUNDLE_PRICE.long.usdCents)}${coachPeriodSuffix('six_month')}`, '$749.99 every 6 months');
   assert.equal(`${formatUsdCents(VIRTUAL_COACH_ADDON_PRICE.long.usdCents)}${coachPeriodSuffix('annual')}`, '$899.99/year');
 
-  // On sale: each store sells each coach plan monthly and in its ONE longer period, nothing else.
-  assert.equal(COACH_BILLING_PRODUCTS.length, 12);
+  // On sale: each app store sells each coach plan monthly and in its ONE longer period, nothing else.
+  // The coach is an app feature only: nothing coach is sold on the web (her ruling 18 Dec 2026).
+  assert.equal(COACH_BILLING_PRODUCTS.length, 8);
+  assert.ok(!COACH_BILLING_PRODUCTS.some((p) => p.store === 'web'), 'no coach product is on sale on the web');
+  assert.deepEqual([...COACH_REVENUECAT_CONFIG.webProductIds], []);
+  assert.ok(!('purchaseLinkEnv' in COACH_REVENUECAT_CONFIG), 'no web purchase link for the coach');
   const allIds = [...BILLING_PRODUCTS, ...COACH_BILLING_PRODUCTS, ...RETIRED_COACH_BILLING_PRODUCTS].map((p) => p.productId);
   assert.equal(new Set(allIds).size, 36, 'all 36 catalogue product IDs are globally unique');
-  for (const store of BILLING_CHANNELS) {
+  for (const store of BILLING_CHANNELS.filter((c) => c !== 'web')) {
     for (const [plan, periods] of [['autopilot_coach', ['monthly', 'six_month']], ['virtual_coach', ['monthly', 'annual']]]) {
       assert.deepEqual(COACH_BILLING_PRODUCTS.filter((p) => p.store === store && p.plan === plan).map((p) => p.period).sort(), [...periods].sort(), `${store} ${plan}`);
       for (const period of periods) {
@@ -226,8 +230,9 @@ test('Virtual AI Coach prices (her ruling 5 Dec 2026): coach $99.99/mo or $899.9
   // The yearly bundle is never on sale or in a package, but an event for one still maps (whoever holds one keeps it).
   assert.ok(!COACH_BILLING_PRODUCTS.some((p) => p.plan === 'autopilot_coach' && p.period === 'annual'));
   assert.ok(!JSON.stringify(COACH_REVENUECAT_CONFIG).includes('autopilot_coach_annual'));
-  for (const retired of RETIRED_COACH_BILLING_PRODUCTS) assert.equal(coachBillingProductFor(retired.productId)?.plan, 'autopilot_coach');
-  assert.deepEqual([...COACH_REVENUECAT_CONFIG.webProductIds], COACH_BILLING_PRODUCTS.filter((p) => p.store === 'web').map((p) => p.productId));
+  // Retired rows still map (whoever holds one keeps it): the yearly bundle and the 4 web coach rows.
+  for (const retired of RETIRED_COACH_BILLING_PRODUCTS) assert.equal(coachBillingProductFor(retired.productId), retired);
+  assert.equal(RETIRED_COACH_BILLING_PRODUCTS.filter((p) => p.store === 'web').length, 5);
   assert.equal(COACH_REVENUECAT_CONFIG.coachOffering, 'coach_addon');
   assert.equal(COACH_REVENUECAT_CONFIG.entitlements.virtual_coach, 'virtual_coach');
 });
