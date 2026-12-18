@@ -22,5 +22,14 @@ export function webCheckoutAllowed(distribution: Distribution): boolean {
   return distribution === 'web' || distribution === 'sideload';
 }
 
+/**
+ * The Virtual AI Coach (the coach add-on and the Autopilot + Coach bundle) is an app feature ONLY:
+ * sold in App Store / Google Play builds, never by card in the web app or sideload APK
+ * (her ruling 18 Dec 2026: "i think the coach shoudl be an app feature only for APM").
+ */
+export function coachSoldIn(distribution: Distribution): boolean {
+  return distribution === 'store';
+}
+
 /** The build flag as inlined by Expo (static member access, so babel-preset-expo inlines it). */
 export const DISTRIBUTION_FLAG: string | undefined = process.env.EXPO_PUBLIC_APM_DISTRIBUTION;

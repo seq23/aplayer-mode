@@ -6,7 +6,7 @@
 // The link is per RevenueCat offering; the app appends the signed-in APM user id (the same id
 // identifyBillingUser gives the SDK, and the id the webhook maps back to the account) and
 // pre-selects the package. RevenueCat redirects to WEB_BILLING_CONFIG.returnUrl afterwards.
-import { webCheckoutAllowed, type Distribution } from './distribution';
+import { coachSoldIn, webCheckoutAllowed, type Distribution } from './distribution';
 
 export type WebCheckout =
   | { kind: 'unavailable' }
@@ -41,9 +41,9 @@ export function webCheckoutFor(distribution: Distribution, founding: boolean, li
   return { kind: 'ready', urlFor: (packageId, appUserId) => webPurchaseUrl(link, packageId, appUserId) };
 }
 
-/** Card checkout for Group 2 Virtual AI Coach offering (`coach_addon`). Web + sideload only. */
+/** The Virtual AI Coach is never sold by card (coachSoldIn: app stores only), so this is always 'unavailable'. */
 export function coachWebCheckoutFor(distribution: Distribution, links: { coachAddon?: string } = WEB_PURCHASE_LINKS): WebCheckout {
-  if (!webCheckoutAllowed(distribution)) return { kind: 'unavailable' };
+  if (!webCheckoutAllowed(distribution) || !coachSoldIn(distribution)) return { kind: 'unavailable' };
   const link = links.coachAddon;
   if (!link || !LINK.test(link)) return { kind: 'not_configured' };
   return { kind: 'ready', urlFor: (packageId, appUserId) => webPurchaseUrl(link, packageId, appUserId) };

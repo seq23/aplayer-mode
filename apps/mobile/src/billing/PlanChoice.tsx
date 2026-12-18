@@ -10,6 +10,7 @@ import { useSession } from '../state/session';
 import { hasAnyAppAccess, hasCoachAddonAccess, hasDailyLoopAccess } from './access';
 import { APPLE_STANDARD_EULA_URL, PAID_PLANS, PAY_AHEAD_LABEL, manageFailedCopy, manageOpeningCopy, periodChoiceOf, STORE_LABELS, buyBlockedReason, cardPrices, coachDuplicateBillingCopy, coachOffers, coachSubscriptionDisclosure, loadStoreOffering, storeManageUrl, storePrices, storeUnavailableCopy, subscriptionDisclosure, tierOffers, type CoachOffer, type StoreFault, type StoreLoad } from './catalog';
 import { UNAVAILABLE_COPY, appDistribution, billingAvailability, buyPackage, identifyBillingUser, legalUrls, loadCoachAddonPackages, loadOffering, managementUrl, restoreStorePurchases, type StoreOffering } from './purchases';
+import { coachSoldIn } from './distribution';
 // iOS resolves this to webCheckout.ios.ts (no card checkout in an iPhone build; App Store 3.1.1).
 import { WEB_CHECKOUT_COPY, coachWebCheckoutFor, webCheckoutFor } from './webCheckout';
 import { COACH_LIVE_OFF, PLAN_SCREEN, TIER_GRID_WHAT, offerBanner, virtualCoachCopy, recommendedTier, tierGridWho, type OfferBanner } from '../content/sell';
@@ -118,7 +119,8 @@ export function PlanChoice({ games = [], onboarding = false, onFinished, onProdu
   const offers = tierOffers(period, founding, prices);
   const coachLive = serverOffering?.coachLive ?? COACH_LIVE_OFF;
   const VIRTUAL_COACH_COPY = virtualCoachCopy(coachLive);
-  const coachPlanOffers = coachOffers(period, coachPrices, VIRTUAL_COACH_COPY.bundleSummary);
+  // The coach is an app feature only (coachSoldIn): the web app and sideload APK never offer it.
+  const coachPlanOffers = coachSoldIn(distribution) ? coachOffers(period, coachPrices, VIRTUAL_COACH_COPY.bundleSummary) : [];
   const banner = offerBanner({ founding, spotsLeft: serverOffering?.spotsLeft ?? null, prices });
   const gridWho = tierGridWho(prices);
   // Card checkout (RevenueCat Web Billing): web app and sideload APK only; 'unavailable' in every store build.
