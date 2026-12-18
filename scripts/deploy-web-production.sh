@@ -16,6 +16,9 @@ export EXPO_PUBLIC_APM_DISTRIBUTION="web"
 # apps/mobile/web-billing.json (an environment variable of the same name overrides); empty = the
 # app shows "Card payments open shortly".
 eval "$(node scripts/web-billing-env.mjs)"
+# Checkout health BEFORE building: every web-sold tier has its Web Purchase Link, the link answers 200, and (with a
+# RevenueCat key in this shell, e.g. via boss-os `npm run -s vault:run --`) the products sit in their offering.
+node ../../scripts/checkout-health.mjs || { echo "NAMED STOP [CHECKOUT_NOT_CONFIGURED] a web tier cannot open its card checkout (reasons above); nothing was deployed"; exit 1; }
 rm -rf dist
 npx expo export --platform web --output-dir dist --clear >/dev/null
 grep -rqF "$EXPO_PUBLIC_APM_API_URL" dist/_expo/static/js/web/ || { echo "the API URL is not in the bundle (env not inlined)"; exit 1; }
@@ -26,3 +29,6 @@ node scripts/seo-head.mjs dist/index.html
 grep -qF 'rel="canonical" href="https://app.aplayermode.com/"' dist/index.html || { echo "seo-head tags missing from dist/index.html"; exit 1; }
 for f in terms/index.html privacy/index.html delete-account/index.html privacy/consumer-health/index.html manifest.webmanifest icons/icon-512.png legal.css; do test -s "dist/$f" || { echo "missing dist/$f"; exit 1; }; done
 npx wrangler deploy --config wrangler.web.jsonc
+# Checkout health AFTER the deploy: the LIVE bundle must contain each Web Purchase Link (a deploy built without one
+# shows "Card payments open shortly"). Retried a few times while the new version propagates.
+node ../../scripts/checkout-health.mjs --bundle https://app.aplayermode.com || { echo "NAMED STOP [CHECKOUT_NOT_CONFIGURED] the deployed web app cannot open a card checkout for the tiers above; fix it and redeploy"; exit 1; }
