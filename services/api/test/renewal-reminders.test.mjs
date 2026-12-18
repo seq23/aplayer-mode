@@ -17,7 +17,9 @@ const migrationsDir = fileURLToPath(new URL('../migrations/', import.meta.url));
 const migration = async (name) => (await readFile(`${migrationsDir}/${name}`, 'utf8')).replace('create extension if not exists pgcrypto;', '');
 const U = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const DAY = 86_400_000;
-const NOW = Date.parse('2026-11-16T15:00:00Z'); // the daily 15:00 UTC tick
+// The daily 15:00 UTC tick, TODAY: the billing functions read the database's own clock (now()) for what is still
+// active, so a fixed date goes stale and the test fails on its own (it did from 16 Dec 2026, a month after 16 Nov).
+const NOW = (() => { const d = new Date(); d.setUTCHours(15, 0, 0, 0); return d.getTime(); })();
 
 const SUBSTRATE = `
   create role anon nologin;
