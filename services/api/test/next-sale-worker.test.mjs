@@ -280,6 +280,29 @@ function harness({
   return { store, calls, req, cleanup, today };
 }
 
+test('Worker: rejects oversized Next Sale writes before parsing JSON', async () => {
+  const h = harness({ salesEnabled: true });
+  try {
+    const body = ' '.repeat(16 * 1024) + '{}';
+    const routes = [
+      ['PUT', '/v1/apm/coach/next-sale/settings'],
+      ['POST', '/v1/apm/coach/next-sale/opportunities'],
+      ['PATCH', `/v1/apm/coach/next-sale/opportunities/${GOAL_1}`],
+    ];
+    for (const [method, path] of routes) {
+      const response = await h.req(path, {
+        method,
+        headers: { 'content-type': 'application/json' },
+        body,
+      });
+      assert.equal(response.status, 413, `${method} ${path} without Content-Length`);
+    }
+    assert.deepEqual(h.calls.rpc, []);
+  } finally {
+    h.cleanup();
+  }
+});
+
 test('Worker: off by default, opt-in required, conflicting signals, renewal vs new sale, revoked source, and numbers Q&A', async () => {
   const h = harness({
     connections: [

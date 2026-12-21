@@ -2119,6 +2119,11 @@ app.post('/v1/apm/coach/executive-review/tool', async (c) => {
 });
 
 // ---------------------------------------------------------------- Part 3: Where your next sale comes from
+const nextSaleBodyLimit = bodyLimit({
+  maxSize: 16 * 1024,
+  onError: (c) => c.json({ error: 'payload_too_large' }, 413),
+});
+
 const salesOpportunityBodySchema = z.object({
   requestId: z.string().uuid().optional(),
   expectedVersion: z.number().int().min(1).optional(),
@@ -2197,7 +2202,7 @@ app.get('/v1/apm/coach/next-sale', async (c) => {
   });
 });
 
-app.put('/v1/apm/coach/next-sale/settings', async (c) => {
+app.put('/v1/apm/coach/next-sale/settings', nextSaleBodyLimit, async (c) => {
   const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
   const parsed = z.object({ enabled: z.boolean() }).strict().safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: 'invalid_request' }, 400);
@@ -2217,7 +2222,7 @@ app.put('/v1/apm/coach/next-sale/settings', async (c) => {
   });
 });
 
-app.post('/v1/apm/coach/next-sale/opportunities', async (c) => {
+app.post('/v1/apm/coach/next-sale/opportunities', nextSaleBodyLimit, async (c) => {
   const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
   const parsed = salesOpportunityBodySchema.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success || !parsed.data.requestId) return c.json({ error: 'invalid_request' }, 400);
@@ -2270,7 +2275,7 @@ app.post('/v1/apm/coach/next-sale/opportunities', async (c) => {
   }, saved.replayed ? 200 : 201);
 });
 
-app.patch('/v1/apm/coach/next-sale/opportunities/:id', async (c) => {
+app.patch('/v1/apm/coach/next-sale/opportunities/:id', nextSaleBodyLimit, async (c) => {
   const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
   const opportunityId = c.req.param('id');
   if (!z.string().uuid().safeParse(opportunityId).success) return c.json({ error: 'invalid_request' }, 400);
