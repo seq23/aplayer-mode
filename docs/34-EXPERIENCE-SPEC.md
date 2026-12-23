@@ -4,7 +4,7 @@
 **Date:** 2026-10-07
 **Scope:** first open, sign-up, the full intake, the AI-generated profile reveal, the plan choice, the first Today. The question bank, gates and synthesis are code in `packages/planning/src/intake/` (ported from the approved prototype v2's DATA object); the app is `apps/mobile/app/{welcome,intake,account}.tsx`.
 **Clickable prototype:** `apm-experience-prototype.html` (shared for review, not committed). Every screen and every question in this document can be clicked through in order.
-**Sources:** `docs/reference/BHPC-v2.1/` (all of it), `apps/mobile/app/**`, `packages/planning`, docs/29, docs/32, ADR-0004, the live site that aplayermode.com redirects to, and the onboarding research in §11.
+**Sources:** the BHPC v2.1 manual (all of it; not in this repository), `apps/mobile/app/**`, `packages/planning`, docs/29, docs/32, ADR-0004, the live site that aplayermode.com redirects to, and the onboarding research in §11.
 
 > **Headline promise: A Player Mode reduces your cognitive load.**
 > Whatever game you're in, get into A Player Mode.

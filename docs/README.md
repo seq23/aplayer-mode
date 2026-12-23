@@ -53,7 +53,7 @@ This directory is the canonical source of product, privacy, methodology, AI, arc
 
 | Reference | Status | Purpose |
 |---|---|---|
-| [BHPC v2.1 Reference](./reference/BHPC-v2.1/README.md) | **CANONICAL SOURCE-OF-INTENT** | Full BHPC manual available to contributors |
+| [BHPC v2.1 Reference](./reference/BHPC-v2.1/README.md) | **CANONICAL SOURCE-OF-INTENT** | What the manual is for; its text is not in this repository |
 | [BHPC → APM Intent Mapping](./reference/BHPC-v2.1/APP-INTENT-MAPPING.md) | **REFERENCE TRANSLATION CONTRACT** | Translate methodology behavior across every game/persona |
 
 > **Whatever game you're in, get into A Player Mode.**
