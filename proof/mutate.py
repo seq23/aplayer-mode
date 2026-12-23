@@ -6,6 +6,7 @@ from pathlib import Path
 root = Path(__file__).resolve().parents[1] / 'apps/mobile'
 TEST = 'test/signed-out-plan.test.mjs'
 
+INTAKE = 'app/intake.tsx'
 PLAN, WELCOME, ACCOUNT = 'app/settings/plan.tsx', 'app/welcome.tsx', 'app/account.tsx'
 MUTATIONS = [
     ('no guard: the signed-out redirect line removed', PLAN,
@@ -17,6 +18,11 @@ MUTATIONS = [
     ('account ignores the marker', ACCOUNT, "next === 'plan' ? '/settings/plan' : '/'", "'/'"),
     ('account lands wherever the link says', ACCOUNT, "next === 'plan' ? '/settings/plan' : '/'", "next ? String(next) : '/'"),
     ('welcome forwards any marker', WELCOME, "router.push(next === 'plan' ?", "router.push(next ?"),
+    ('intake: a saved plan step is shown signed out', INTAKE,
+     "return status === 'signed_out' && target === 'plan' ? 'summary' : target;", 'return target;'),
+    ('intake: ?q=plan is not dropped signed out', INTAKE, 'planLinkRefused.current ? undefined : params.q', 'params.q'),
+    ('intake: the refusal is forgotten between renders', INTAKE, 'const planLinkRefused = useRef(false);', 'const planLinkRefused = { current: false };'),
+    ('intake: signed-in people are turned away too', INTAKE, "status === 'signed_out' && target === 'plan'", "target === 'plan'"),
 ]
 
 
