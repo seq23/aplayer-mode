@@ -24,6 +24,10 @@ import { WEB_CHECKOUT_COPY, WEB_PURCHASE_LINKS, webCheckoutFor } from '../src/bi
  * ?plan= (the higher cards on aplayermode.com, see src/billing/joinPlans.ts) says why that plan
  * is not sold from the link and opens nothing; an unknown name does the same. An account that
  * already holds a paid plan is never sent to a second checkout.
+ *
+ * The free web preview shows the phone app, so this page goes home there unless a walk stores
+ * PREVIEW_BUILD_KEY (src/preview/flag.ts) to see the website build of it; that build holds no
+ * checkout address.
  */
 export default function JoinScreen() {
   const { status, accessToken, user, isAnonymous } = useSession();
