@@ -163,5 +163,7 @@ test('a refused billed call says truthfully when it works again; the backstop is
       assert.doesNotMatch(message, /minute|month|backstop|limit/i, `${reason}: no false wait, and the hidden backstop is not named`);
     }
     assert.match(paidRefusal('rate_limited').message, /minute/);
+    // The API's one error handler sends these for every billed call (coaching and planning too), so none names inbox scanning.
+    for (const reason of ['user_daily_limit', 'user_monthly_backstop', 'global_daily_limit']) assert.doesNotMatch(paidRefusal(reason).message, /inbox/i, reason);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });

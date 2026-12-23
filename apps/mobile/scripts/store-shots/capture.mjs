@@ -65,7 +65,8 @@ await p.getByLabel(/code/i).last().fill('123456');
 await p.getByText('Verify and continue').first().click(); await p.waitForTimeout(4000);
 await step('today-first-hour', async () => { await p.getByText('Show my plan for today').first().click(); await shot(p, 'today-first-hour'); });
 const page = (name, route, then) => step(name, async () => { await p.goto(U + route); await p.waitForTimeout(2500); if (then) await then(); await shot(p, name); });
-await page('radar', '/radar');
+// Radar is shot with its cards at the top, the screen's intro sentence out of view (the picture live on Google Play).
+await page('radar', '/radar', () => scrollTo(p, 'NEEDS ATTENTION', 66));
 await page('goals', '/goals');
 await page('coach-session', '/apm', () => p.getByText('Start coaching').first().click());
 await page('life-areas', '/settings/life', () => scrollTo(p, 'RELATIONSHIPS', 40).then(() => scrollTo(p, 'Jordan (sample)', 60)));
