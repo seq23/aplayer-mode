@@ -25,6 +25,8 @@ export default function RootLayout() {
             <ConsentProvider>
               <ThemedStack />
             </ConsentProvider>
+            {/* Over everything above: the sign-in could not be checked, which is not the same as signed out. */}
+            <OfflineGate />
           </IntakeProvider>
         </LifeGraphProvider>
       </SessionProvider>
@@ -97,8 +99,6 @@ function ThemedStack() {
         {/* Top right of every signed-in page: email, plan, Sign out. Under the consent screens. */}
         <AccountMenu />
         <ConsentGate />
-        {/* Over everything: the sign-in could not be checked, which is not the same as signed out. */}
-        <OfflineGate />
     </>
   );
 }

@@ -148,11 +148,14 @@ export function Row({ children, gap = 'xs', wrap = false, justify, align = 'cent
 }
 /** A flexible cell inside a Row (takes the remaining width). */
 export function Fill({ children, weight = 1 }: { children: ReactNode; weight?: number }) { return <View style={[styles.fill, weight !== 1 ? { flex: weight } : null]}>{children}</View>; }
+/** A screen's own control in the navigation header: held off the edge, which the header does not do. */
+export function HeaderSlot({ children }: { children: ReactNode }) { return <View style={uiStyles.headerSlot}>{children}</View>; }
 
 export const uiStyles = StyleSheet.create({
   stack: { gap: spacing.md },
   stackSm: { gap: spacing.sm },
   row: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.xs },
+  headerSlot: { paddingHorizontal: spacing.md },
 });
 
 // ---------------------------------------------------------------- screen frame
