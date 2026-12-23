@@ -7,6 +7,7 @@ root = Path(__file__).resolve().parents[1] / 'apps/mobile'
 TEST = 'test/offline-sign-in.test.mjs'
 SESSION, CLIENT = 'src/state/session.tsx', 'src/auth/supabase.ts'
 GATE, LAYOUT, JOIN = 'src/components/OfflineGate.tsx', 'app/_layout.tsx', 'app/join.tsx'
+PATHS = 'src/content/offline.ts'
 MUTATIONS = [
     ('unreached server treated as an answer', SESSION, '      if (unreached) return;\n', ''),
     ('offline is never set', SESSION, 'setOffline(unreached);', 'setOffline(false);'),
@@ -16,12 +17,23 @@ MUTATIONS = [
     ('Try again keeps the old client', SESSION, '        await resetSupabaseClient();\n', ''),
     ('reset does not drop the client', CLIENT, '  client = null;\n', ''),
     ('reset does not stop the old client', CLIENT, '  await old?.auth.dispose();\n', ''),
-    ('the offline screen never draws', GATE, 'if (!offline) return null;', 'return null;'),
+    ('the offline screen never draws', GATE, 'if (!(offline || stillTrying) || !needsAccount(pathname, plan)) return null;', 'return null;'),
     ('the offline screen is not mounted', LAYOUT, '        <OfflineGate />\n', ''),
     ('join: no header', JOIN, '        <Stack.Screen options={{ headerShown: true', '        <Ignored options={{ headerShown: true'),
     ('join: Back always goes back', JOIN, "(router.canGoBack() ? router.back() : router.replace('/'))", 'router.back()'),
     ('join: full-bleed screen again', JOIN, '<Screen eyebrow={copy.eyebrow} title={copy.title}>', '<Screen fullBleed eyebrow={copy.eyebrow} title={copy.title}>'),
     ('join: Back flush against the edge', JOIN, '<View style={{ paddingHorizontal: spacing.md }}>', '<View>'),
+    ('never says it is still trying', SESSION, 'const patience = setTimeout(() => setStillTrying(true), RESTORE_PATIENCE_MS);', 'const patience = setTimeout(() => undefined, RESTORE_PATIENCE_MS);'),
+    ('says nothing until 30 s', SESSION, 'const RESTORE_PATIENCE_MS = 4_000;', 'const RESTORE_PATIENCE_MS = 30_000;'),
+    ('a late answer leaves "still trying" up', SESSION, 'const answered = () => { clearTimeout(patience); setStillTrying(false); };', 'const answered = () => { clearTimeout(patience); };'),
+    ('Try again cuts off a running check', SESSION, '        if (!(await restoring.current)) return;\n', ''),
+    ('Try again only waits, never asks again', SESSION, '        if (!(await restoring.current)) return;\n', '        await restoring.current; return;\n'),
+    ('every screen is covered, public ones too', PATHS, 'return !OPEN_SCREENS.has(path);', 'return true;'),
+    ('no screen is covered', PATHS, 'return !OPEN_SCREENS.has(path);', 'return false;'),
+    ('plain /join is open too', PATHS, "if (path === '/join') return !joinPlanLink(plan);", "if (path === '/join') return false;"),
+    ('the plan page waits on an unchecked sign-in', JOIN, 'const unchecked = offline || stillTrying;', 'const unchecked = false;'),
+    ('Start replaces a sign-in the library holds', SESSION, '        if (kept.data.session) return true;\n', ''),
+    ('Start replaces a sign-in not yet checked', SESSION, '        if (isAuthRetryableFetchError(kept.error)) return false;\n', ''),
 ]
 
 

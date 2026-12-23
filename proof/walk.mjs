@@ -11,6 +11,7 @@ const KEY = 'sb-apmproof-auth-token';
 const out = 'proof/shots';
 mkdirSync(out, { recursive: true });
 const failures = [];
+const STILL = 'Still trying to connect';
 const browser = await chromium.launch();
 const user = { id: '00000000-0000-4000-8000-000000000001', aud: 'authenticated', role: 'authenticated', email: 'member@example.test', app_metadata: {}, user_metadata: {}, created_at: '2026-01-01T00:00:00Z' };
 const expired = { access_token: 'old', refresh_token: 'old-refresh', token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) - 60, user };
@@ -32,6 +33,8 @@ async function visit(width, colorScheme, server, stored) {
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
     if (request.url().includes('/auth/v1/token')) net.tokens += 1;
     if (net.server === 'unreachable') return route.abort('internetdisconnected');
+    // A connection that works, slowly: the good answer arrives after 9 seconds.
+    if (net.server === 'slow') await new Promise((resolve) => setTimeout(resolve, 9000));
     const reply = (status, body) => route.fulfill({ status, headers: cors, contentType: 'application/json', body: JSON.stringify(body) });
     if (net.server === 'down') return reply(503, { message: 'unavailable' });
     if (net.server === 'refused') return reply(400, { error: 'invalid_grant', error_description: 'Invalid Refresh Token', code: 'refresh_token_not_found', msg: 'Invalid Refresh Token' });
@@ -76,9 +79,15 @@ for (const width of [320, 390]) for (const colorScheme of ['light', 'dark']) {
     const { context, page, net, noise } = await visit(width, colorScheme, 'unreachable', true);
     const since = Date.now();
     await page.goto(`${base}/`, { waitUntil: 'load' });
+    const loaded = Date.now();
+    await page.getByText(STILL, { exact: true }).waitFor();
+    console.log(`  "${STILL}" after ${seconds(since)} s from the address, ${seconds(loaded)} s from the page load`);
+    want(tag, Date.now() - loaded <= 5500, `said nothing for ${seconds(loaded)} s`);
+    let seen = await look(page, `${tag} still-trying`);
+    want(tag, seen.kept && !seen.text.includes('I already have an account'), 'still trying: sign-in gone or signed-out page');
     await page.getByText("You're offline", { exact: true }).waitFor();
     console.log(`  offline screen after ${seconds(since)} s`);
-    let seen = await look(page, `${tag} offline`);
+    seen = await look(page, `${tag} offline`);
     want(tag, seen.kept, 'the stored sign-in was removed');
     want(tag, !seen.text.includes('I already have an account'), 'the signed-out page is there too');
 
@@ -127,6 +136,49 @@ for (const width of [320, 390]) for (const colorScheme of ['light', 'dark']) {
     await page.getByText('I already have an account', { exact: true }).first().waitFor();
     const seen = await look(page, `${tag} join-after-back`);
     want(tag, !seen.at.startsWith('/join'), `Back stayed on ${seen.at}`);
+    report(tag, noise);
+    await context.close();
+  });
+}
+
+for (const [width, colorScheme] of [[320, 'dark'], [390, 'light']]) {
+  const tag = `${width} ${colorScheme}`;
+
+  // Slow but working: told within 5 s, then on by itself, on the page she asked for.
+  for (const press of [false, true]) await walk(`${tag} slow${press ? ' with Try again' : ''}`, async () => {
+    const { context, page, net, noise } = await visit(width, colorScheme, 'slow', true);
+    await page.goto(`${base}/settings`, { waitUntil: 'load' });
+    const loaded = Date.now();
+    await page.getByText(STILL, { exact: true }).waitFor();
+    console.log(`  "${STILL}" ${seconds(loaded)} s from the page load`);
+    if (press) await page.getByRole('button', { name: 'Try again' }).click();
+    else await look(page, `${tag} slow still-trying`);
+    await page.getByText(STILL, { exact: true }).waitFor({ state: 'detached', timeout: 20000 });
+    console.log(`  on by itself ${seconds(loaded)} s from the page load, ${net.tokens} sign-in calls`);
+    const seen = await look(page, `${tag} slow${press ? ' pressed' : ''} after`);
+    want(tag, seen.at === '/settings', `ended on ${seen.at}`);
+    want(tag, seen.kept && !seen.text.includes('I already have an account') && !seen.text.includes("You're offline"), 'not signed in on the page she was on');
+    want(tag, net.tokens === 1, `${net.tokens} sign-in calls`);
+    report(tag, noise);
+    await context.close();
+  });
+
+  // A stored sign-in and no server: pages that only show words stay readable.
+  await walk(`${tag} public pages`, async () => {
+    const { context, page, noise } = await visit(width, colorScheme, 'unreachable', true);
+    for (const [path, words] of [['/welcome', 'I already have an account'], ['/join?plan=autopilot', 'Not sold from this link yet'], ['/settings/privacy', 'Privacy'], ['/settings/privacy/how-ai-works', 'AI'], ['/privacy', 'Privacy'], ['/terms', 'Terms'], ['/support', 'Support']]) {
+      await page.goto(`${base}${path}`, { waitUntil: 'load' });
+      await page.waitForTimeout(4000);
+      // The two app pages are also read after the library has given up (about 26 s).
+      if (path === '/welcome' || path.startsWith('/join')) await page.waitForTimeout(28000);
+      const seen = await look(page, `${tag} public ${path}`);
+      want(tag, !seen.text.includes(STILL) && !seen.text.includes("You're offline"), `${path} is covered`);
+      want(tag, seen.at === path && seen.text.includes(words) && seen.kept, `${path} not readable (at ${seen.at})`);
+    }
+    // Plain /join opens a checkout, so it waits for the sign-in.
+    await page.goto(`${base}/join`, { waitUntil: 'load' });
+    await page.getByText(STILL, { exact: true }).waitFor();
+    await look(page, `${tag} plain-join waits`);
     report(tag, noise);
     await context.close();
   });
