@@ -15,7 +15,7 @@ Two Release `.app` builds are made per commit with **zero secrets**:
 - **Group E:** `delete-account`
 
 ## Schedule & Triggers
-- **On change:** When the app changes (a pull request or a merge to main that touches the workflow's `paths`: the build paths, the gate's own folder and the workflow file), by hand before each store build, or a push to a `device-gate/mutate*` branch; never on a timer (her ruling 10 Dec 2026: no daily rerun of unchanged code). The build paths hold every file the app's build reads (its imports, the testimonials, the config plugin, the coach engine the preview build bundles); `apps/mobile/test/device-gate-paths.test.mjs` walks the imports and fails when one is outside them or a trigger misses one.
+- **On change:** When the app changes (once on a finished pull request, started by `land`, which will not merge without a green result on that exact commit (by hand: `gh workflow run device-gate.yml --ref <branch>`), and on a merge to main, when the change touches the workflow's `paths`: the build paths, the gate's own folder and the workflow file; a push to a pull request starts no test and only cancels the older commit's unfinished one), by hand before each store build, or a push to a `device-gate/mutate*` branch; never on a timer (her ruling 10 Dec 2026: no daily rerun of unchanged code). The build paths hold every file the app's build reads (its imports, the testimonials, the config plugin, the coach engine the preview build bundles); `apps/mobile/test/device-gate-paths.test.mjs` walks the imports and fails when one is outside them or a trigger misses one.
 - **Manual:** `workflow_dispatch` (`group=all|A..E`, `mutate=none|all|<patch>`)
 - **Mutation proof:** push to `device-gate/mutate**`
 
