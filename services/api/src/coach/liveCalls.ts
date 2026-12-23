@@ -2,6 +2,7 @@ import type { LifeGraphSnapshot, OperatingModeKey } from '@apm/domain';
 import { COACH_AI_DISCLOSURE_LINE, COACH_LIVE_NOTICE_VERSION, COACH_MEDIA_LIMITS, liveCallGreeting, type CoachAccessTier, type CoachPersonaId, type LiveCallPurpose } from '@apm/policy';
 import type { ApiEnv } from '../env';
 import { coachProviderCapMicroUsd } from '../env';
+import { payingCoachMember } from './voiceCap';
 import { serviceRpc } from '../db';
 import { recordAudit } from '../audit';
 import { claimCoachMediaCall } from '../paidCalls';
@@ -239,6 +240,9 @@ async function openCall(env: ApiEnv, args: { callId: string; userId: string; pro
   // 0115: a call that also spends on a second vendor (video speaks through ElevenLabs) is held on
   // that vendor's cap too, and every open sees what other vendors' calls hold on its own.
   const draws = args.provider.draws;
+  // The voice limit depends on whether anyone pays for a coach: asked of our own records, never of the client.
+  // Only the next open reads it, so a call already running is never cut off when the limit drops.
+  const { paying } = args.provider.id === 'elevenlabs' || draws?.provider === 'elevenlabs' ? await payingCoachMember(env) : { paying: false };
   return serviceRpc<OpenResult>(env, 'apm_service_coach_open_live_call_drawing', {
     p_call_id: args.callId,
     p_user_id: args.userId,
@@ -249,12 +253,12 @@ async function openCall(env: ApiEnv, args: { callId: string; userId: string; pro
     p_max_seconds: args.maxSeconds,
     p_microusd_per_second: args.provider.microUsdPerSecond,
     p_min_billed_seconds: args.provider.minBilledSeconds,
-    p_cap_microusd: coachProviderCapMicroUsd(env, args.provider.id),
+    p_cap_microusd: coachProviderCapMicroUsd(env, args.provider.id, paying),
     p_window_days: COACH_MEDIA_LIMITS.liveCallCapWindowDays,
     p_max_open: COACH_MEDIA_LIMITS.liveCallMaxOpen[args.provider.id],
     p_draw_provider: draws?.provider ?? null,
     p_draw_microusd_per_second: draws?.microUsdPerSecond ?? null,
-    p_draw_cap_microusd: draws ? coachProviderCapMicroUsd(env, draws.provider) : null,
+    p_draw_cap_microusd: draws ? coachProviderCapMicroUsd(env, draws.provider, paying) : null,
     p_draw_floor_microusd: draws ? voiceFallbackFloorMicroUsd() : null,
   });
 }

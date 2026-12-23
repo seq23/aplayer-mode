@@ -9,6 +9,7 @@
 //   * the 988 safety stop rides in the per-call context on both vendors;
 //   * no vendor key ever reaches the app.
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -49,12 +50,13 @@ const env = (over = {}) => ({
   ELEVENLABS_AGENT_MAP: JSON.stringify(Object.fromEntries(PERSONAS.map((p) => [p, { voiceId: `voice_${p}`, agentId: `agent_${p}` }]))),
   TAVUS_API_KEY: TAVUS_KEY, TAVUS_WEBHOOK_SECRET: TAVUS_SECRET,
   TAVUS_PAL_MAP: JSON.stringify(Object.fromEntries(PERSONAS.map((p) => [p, { palId: `pal_${p}`, faceId: `face_${p}` }]))),
-  COACH_PROVIDER_CAPS_MICROUSD: '{"tavus":6000000,"elevenlabs":4000000}',
+  // No ElevenLabs number here, as in wrangler.jsonc: that limit is the policy's ($4, or $9 once a member pays).
+  COACH_PROVIDER_CAPS_MICROUSD: '{"tavus":6000000}',
   ...over,
 });
 
 /** In-memory stand-in for the 0112 RPCs (their SQL is proven in coach-live-calls-db.test.mjs) plus the vendors. */
-function backend({ coachingInterview, notice = true, entitled = true, tavusCreate = 200, tavusCreateMessage = '', tavusRead = 'ended', elRead = 'done', spentMicroUsd = 0, drawSpentMicroUsd = 0, balance = 3600, otherOpen = [] } = {}) {
+function backend({ coachingInterview, notice = true, entitled = true, tavusCreate = 200, tavusCreateMessage = '', tavusRead = 'ended', elRead = 'done', spentMicroUsd = 0, drawSpentMicroUsd = 0, balance = 3600, otherOpen = [], paying = false } = {}) {
   const calls = { notice: [], noticeAccept: [], reserve: [], closing: [], tavusCreate: [], tavusEnd: [], tavusGet: [], elSigned: [], elGet: [], open: [], settle: [], attach: [] };
   const rows = new Map();
   // Another member's call already open on a vendor (0114's account-wide limit counts it).
@@ -115,6 +117,7 @@ function backend({ coachingInterview, notice = true, entitled = true, tavusCreat
       notice = true;
       return json({ accepted: true, noticeVersion: body.p_notice_version, acceptedAt: '2026-12-04T19:00:00+00:00' });
     }
+    if (href.includes('/rpc/apm_service_coach_paying_member_exists')) return paying === 'down' ? json({ message: 'down' }, 503) : json(paying);
     if (href.includes('/rpc/apm_service_coach_open_live_call')) {
       calls.open.push(body);
       const existing = [...rows.values()].find((r) => r.userId === body.p_user_id && r.clientRequestId === body.p_client_request_id);
@@ -717,4 +720,33 @@ test('the existing live voice and video payloads exclude confirmed interview dat
       assert.ok(!JSON.stringify(payload).includes(field));
     } finally { m.restore(); }
   }
+});
+
+test('the voice limit sent to the database is $4, or $9 once a member pays for a coach, decided from our records and never from the client; unreadable is $4', async () => {
+  const raised = env({ COACH_PROVIDER_CAPS_MICROUSD: '{"tavus":6000000,"elevenlabs":20000000}' });
+  const unset = env({ COACH_PROVIDER_CAPS_MICROUSD: '{"tavus":6000000}' });
+  let n = 0;
+  for (const [paying, limit] of [[false, 4_000_000], [true, 9_000_000], ['down', 4_000_000], ['yes', 4_000_000]]) {
+    for (const e of [unset, raised]) {
+      for (const mode of ['voice', 'video']) {
+        const m = backend({ paying });
+        try {
+          n += 1;
+          const body = { mode, personaId: 'cindy_mercer', clientRequestId: `tap-limit-${String(n).padStart(4, '0')}` };
+          // A client that says it pays, or names its own limit, is refused before anything is asked for.
+          for (const lie of [{ paying: true }, { plan: 'virtual_coach' }, { tier: 'full_coach' }, { capMicroUsd: 99_000_000 }]) {
+            assert.equal((await start({ ...body, ...lie }, e)).status, 400);
+          }
+          assert.equal(m.calls.open.length, 0);
+          const res = await start(body, e);
+          assert.equal(res.status, 200, `${mode} with paying=${paying}`);
+          const open = m.calls.open[0];
+          assert.equal(mode === 'voice' ? open.p_cap_microusd : open.p_draw_cap_microusd, limit, `${mode} with paying=${paying}`);
+          if (mode === 'video') assert.equal(open.p_cap_microusd, 6_000_000, 'the video vendor limit is untouched');
+        } finally { m.restore(); }
+      }
+    }
+  }
+  const deployed = readFileSync(new URL('../wrangler.jsonc', import.meta.url), 'utf8').match(/"COACH_PROVIDER_CAPS_MICROUSD": "(.*)"/)[1];
+  assert.doesNotMatch(deployed, /elevenlabs/, 'a deployed number would pin the limit below $9 when a member pays');
 });

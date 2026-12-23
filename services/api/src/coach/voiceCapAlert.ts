@@ -1,12 +1,15 @@
 /**
- * Early warning before members' live voice calls run out. All members share ONE ElevenLabs
- * allowance per rolling window (COACH_PROVIDER_CAPS_MICROUSD), and the owner tops it up as members
- * arrive (her ruling, 4 Dec 2026), so she has to hear in time. Nothing here raises the cap or
- * spends anything: it reads the numbers and emails her, at most once per level per window.
+ * Early warning before members' live voice calls run out. All members share ONE limit of the app's
+ * own per rolling window on ElevenLabs live calls ($4, or $9 while a member pays for a coach; coach/voiceCap.ts).
+ * This emails the owner the facts about the limit in force and nothing else: it never changes it, never
+ * advises, never spends.
  *
- *  - use_50 / use_80: that share of the allowance is used.
- *  - oversold: the paid coach seconds sold per window are more than the allowance can cover.
+ *  - calls_full / calls_cindy: at most one more full-length call of that kind fits, so the one
+ *    after it would be refused.
+ *  - oversold: members were promised more minutes per window than the limit covers.
  *  - unreadable numbers: "couldn't check", at most once a day. Never "fine".
+ *
+ * A level is told once, and may be told again after it has fallen back.
  *
  * Email: POST https://api.resend.com/emails with an Idempotency-Key, which Resend keeps for 24 h
  * (https://resend.com/docs/dashboard/emails/idempotency-keys), as renewalReminders.ts sends.
@@ -17,17 +20,21 @@ import { serviceRpc } from '../db';
 import { coachLiveVoiceEnabled, coachProviderCapMicroUsd, type ApiEnv } from '../env';
 import { REMINDER_FROM } from '../renewalReminders';
 import { liveCallProviderById } from './avatarProvider';
+import { payingCoachMember } from './voiceCap';
 
 /** The owner's developer address (her ruling, 14 Dec 2026: it may be in a repo). */
 export const VOICE_CAP_ALERT_TO = 'seq.taylor@gmail.com';
 
-export type VoiceCapLevel = 'use_50' | 'use_80' | 'oversold';
+export type VoiceCapLevel = 'calls_full' | 'calls_cindy' | 'oversold';
 
 export interface VoiceCapStatus {
   usedMicroUsd: number;
-  paidSeconds: number;
+  promisedSeconds: number;
   members: number;
   sent: string[];
+  rearmed: number;
+  /** When recorded use leaves the rolling window, oldest first. */
+  drops: { at: string; microUsd: number }[];
 }
 
 export interface VoiceCapAlertResult {
@@ -37,62 +44,75 @@ export interface VoiceCapAlertResult {
   reason?: string;
 }
 
-/** Which warnings are due now. 80% covers 50%: a jump past both is one email, not two. */
-export function voiceCapLevelsDue(status: VoiceCapStatus, capMicroUsd: number, rate: number): VoiceCapLevel[] {
-  const due: VoiceCapLevel[] = [];
-  const sent = new Set(status.sent);
-  if (capMicroUsd > 0 && status.usedMicroUsd >= capMicroUsd * 0.8) {
-    if (!sent.has('use_80')) due.push('use_80');
-  } else if (capMicroUsd > 0 && status.usedMicroUsd >= capMicroUsd * 0.5 && !sent.has('use_50')) {
-    due.push('use_50');
-  }
-  if (status.paidSeconds * rate > capMicroUsd && !sent.has('oversold')) due.push('oversold');
-  return due;
+const KINDS = [
+  { level: 'calls_full', tier: 'full_coach', plan: 'Virtual AI Coach' },
+  { level: 'calls_cindy', tier: 'cindy_only', plan: 'Autopilot' },
+] as const;
+
+/** A call holds its longest length before it starts, so this is what one more needs. */
+const callHold = (kind: (typeof KINDS)[number], rate: number) => COACH_MEDIA_LIMITS.liveVoiceMaxCallSeconds[kind.tier] * rate;
+const callsThatFit = (used: number, cap: number, hold: number) => Math.floor(Math.max(0, cap - used) / hold);
+
+/** Every warning that is true now, told already or not. */
+export function voiceCapLevelsTrue(status: VoiceCapStatus, capMicroUsd: number, rate: number): VoiceCapLevel[] {
+  // Nobody who can call means nobody can be refused.
+  const low: VoiceCapLevel[] = status.members > 0
+    ? KINDS.filter((kind) => callsThatFit(status.usedMicroUsd, capMicroUsd, callHold(kind, rate)) <= 1).map((kind) => kind.level)
+    : [];
+  if (status.promisedSeconds * rate > capMicroUsd) low.push('oversold');
+  return low;
 }
 
 const dollars = (microUsd: number) => `$${(microUsd / 1_000_000).toFixed(microUsd % 1_000_000 === 0 ? 0 : 2)}`;
 const minutes = (seconds: number) => Math.floor(seconds / 60);
+const day = (at: string) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(at));
 
-const SUBJECTS: Record<VoiceCapLevel, string> = {
-  use_50: 'A Player Mode: half of the shared voice-call allowance is used',
-  use_80: 'A Player Mode: 80% of the shared voice-call allowance is used',
-  oversold: 'A Player Mode: more coach minutes are sold than the voice-call allowance covers',
-};
-
-/** Whole dollars to add: enough to give back what is used, and to cover every paid minute sold. */
-export function voiceCapDollarsToAdd(status: VoiceCapStatus, capMicroUsd: number, rate: number): number {
-  const longest = Math.max(...Object.values(COACH_MEDIA_LIMITS.liveVoiceMaxCallSeconds));
-  // A call holds its longest length before it starts, so the last paid call needs that much room.
-  const needed = status.paidSeconds > 0 ? (status.paidSeconds + longest) * rate : 0;
-  return Math.ceil(Math.max(status.usedMicroUsd, needed - capMicroUsd, 0) / 1_000_000);
+/** The first date recorded use has dropped off far enough for one such call, or null. */
+function reopensAt(status: VoiceCapStatus, capMicroUsd: number, hold: number): string | null {
+  let used = status.usedMicroUsd;
+  for (const drop of status.drops) {
+    used -= drop.microUsd;
+    if (used + hold <= capMicroUsd) return drop.at;
+  }
+  return null;
 }
 
-export function voiceCapEmail(level: VoiceCapLevel, status: VoiceCapStatus, capMicroUsd: number, rate: number) {
-  const left = Math.max(0, capMicroUsd - status.usedMicroUsd);
-  const add = voiceCapDollarsToAdd(status, capMicroUsd, rate);
-  const { full_coach: full, cindy_only: cindy } = COACH_MEDIA_LIMITS.liveVoiceMaxCallSeconds;
-  const answer = (seconds: number) => (left >= seconds * rate ? 'still accepted' : 'REFUSED now');
-  const percent = capMicroUsd > 0 ? Math.round((status.usedMicroUsd / capMicroUsd) * 100) : 100;
+export function voiceCapEmail(levels: VoiceCapLevel[], status: VoiceCapStatus, capMicroUsd: number, rate: number, checked = true) {
+  const window = COACH_MEDIA_LIMITS.liveCallCapWindowDays;
+  const calls = KINDS.map((kind) => {
+    const hold = callHold(kind, rate);
+    const fit = callsThatFit(status.usedMicroUsd, capMicroUsd, hold);
+    const name = `Full ${minutes(COACH_MEDIA_LIMITS.liveVoiceMaxCallSeconds[kind.tier])}-minute calls (${kind.plan}) left: ${fit}.`;
+    if (fit > 0) return { fit, line: name };
+    const reopens = reopensAt(status, capMicroUsd, hold);
+    const when = reopens ? `They reopen on ${day(reopens)} (UTC), as old use drops off.`
+      : hold > capMicroUsd ? 'The limit is smaller than one such call holds, so none reopen.'
+        : "No date on record: use that never drops off by itself (a call that did not close) is holding the limit.";
+    return { fit, line: `${name} Refused now. ${when}` };
+  });
+  const levelsOfCalls = levels.filter((level) => level !== 'oversold');
+  const subject = !levelsOfCalls.length
+    ? 'A Player Mode: members were promised more voice minutes than the limit covers'
+    : calls.some((call) => call.fit === 0) ? "A Player Mode: members' voice calls are being refused" : "A Player Mode: members' voice calls are nearly out";
   const text = [
-    `All members share one allowance for live voice calls with ElevenLabs: ${dollars(capMicroUsd)} per ${COACH_MEDIA_LIMITS.liveCallCapWindowDays} days, about ${minutes(capMicroUsd / rate)} minutes of calls in total. Video calls draw on it too.`,
+    `The app's own limit for members' live voice calls (ElevenLabs) is ${dollars(capMicroUsd)} per ${window} days, about ${minutes(capMicroUsd / rate)} minutes in total. ${dollars(status.usedMicroUsd)} is used.`,
+    ...(checked ? [] : ["Couldn't check whether anyone is paying for a Virtual AI Coach, so the lower limit is the one in force."]),
+    ...calls.map((call) => call.line),
+    'Video calls draw on the same limit and are refused sooner.',
+    status.drops[0] ? `The oldest use drops off on ${day(status.drops[0].at)} (UTC).` : `No use is on record in the last ${window} days.`,
+    `Members who can make live calls: ${status.members}. Minutes promised to them: ${minutes(status.promisedSeconds)}${status.promisedSeconds * rate > capMicroUsd ? ', more than the limit covers' : ''}.`,
     '',
-    `Used in the last ${COACH_MEDIA_LIMITS.liveCallCapWindowDays} days: ${dollars(status.usedMicroUsd)} (${percent}%).`,
-    `Minutes left: about ${minutes(left / rate)}.`,
-    `Each call holds its longest length before it starts, so new ${minutes(full)}-minute calls (Virtual AI Coach) are ${answer(full)} and new ${minutes(cindy)}-minute calls (Autopilot) are ${answer(cindy)}. Video calls are refused sooner.`,
-    `Members who can make live calls: ${status.members}.`,
-    `Paid coach minutes sold per ${COACH_MEDIA_LIMITS.liveCallCapWindowDays} days: ${minutes(status.paidSeconds)}.`,
-    '',
-    `What to add: $${add}. It takes both steps:`,
-    `1. Buy $${add} of ElevenLabs credit.`,
-    `2. Raise the cap from ${dollars(capMicroUsd)} to ${dollars(capMicroUsd + add * 1_000_000)}: COACH_PROVIDER_CAPS_MICROUSD ("elevenlabs") in services/api/wrangler.jsonc, then deploy the API. Buying credit alone does not raise the cap.`,
+    "Buying ElevenLabs credit does not reopen these calls; this is the app's own limit.",
+    'The limit stays as you set it.',
+    'Not counted here: coach voice notes, which also use ElevenLabs. The real ElevenLabs balance is not read.',
   ].join('\n');
-  return { subject: SUBJECTS[level], text };
+  return { subject, text };
 }
 
 /** Constant on purpose: the same Idempotency-Key with the same body is one email a day. */
 export const VOICE_CAP_UNREADABLE_EMAIL = {
   subject: "A Player Mode: couldn't check the voice-call allowance",
-  text: "The check on the shared voice-call allowance couldn't read its numbers, so it cannot say whether members' calls are running out. Look at the credit left in ElevenLabs, and in the Worker logs for NAMED STOP [VOICE_CAP_UNREADABLE].",
+  text: "The check on the shared voice-call allowance couldn't read its numbers, so it cannot say whether members' calls are running out. The Worker logs have the reason under NAMED STOP [VOICE_CAP_UNREADABLE].",
 };
 
 async function send(env: ApiEnv, key: string, email: { subject: string; text: string }, fetcher: typeof fetch): Promise<boolean> {
@@ -122,7 +142,9 @@ async function readStatus(env: ApiEnv): Promise<VoiceCapStatus> {
     p_cindy_seconds: seconds.cindy_only,
   });
   const count = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0;
-  if (!raw || !count(raw.usedMicroUsd) || !count(raw.paidSeconds) || !count(raw.members) || !Array.isArray(raw.sent)) {
+  if (!raw || !count(raw.usedMicroUsd) || !count(raw.promisedSeconds) || !count(raw.members)
+    || !count(raw.rearmed) || !Array.isArray(raw.sent) || !Array.isArray(raw.drops)
+    || !raw.drops.every((drop) => count(drop?.microUsd) && !Number.isNaN(Date.parse(drop?.at)))) {
     throw new Error('voice_cap_status_malformed');
   }
   return raw as VoiceCapStatus;
@@ -133,31 +155,41 @@ export async function runVoiceCapAlert(env: ApiEnv, now: Date, fetcher: typeof f
   const result: VoiceCapAlertResult = { status: 'checked', emailed: [], failed: [] };
   if (runtimeEnvironment() !== 'production') return { ...result, status: 'skipped', reason: 'not_production' };
   if (!coachLiveVoiceEnabled(env)) return { ...result, status: 'skipped', reason: 'live_voice_off' };
-  const day = now.toISOString().slice(0, 10);
+  const today = now.toISOString().slice(0, 10);
   let status: VoiceCapStatus;
   try {
     status = await readStatus(env);
   } catch (error) {
     console.error('NAMED STOP [VOICE_CAP_UNREADABLE]', { message: error instanceof Error ? error.message : String(error) });
     result.status = 'unreadable';
-    const sent = await send(env, `apm-voice-cap/unreadable/${day}`, VOICE_CAP_UNREADABLE_EMAIL, fetcher);
+    const sent = await send(env, `apm-voice-cap/unreadable/${today}`, VOICE_CAP_UNREADABLE_EMAIL, fetcher);
     (sent ? result.emailed : result.failed).push('unreadable');
     return result;
   }
-  const cap = coachProviderCapMicroUsd(env, 'elevenlabs');
+  // The limit in force now, the same answer a call opening now would get.
+  const { paying, checked } = await payingCoachMember(env);
+  const cap = coachProviderCapMicroUsd(env, 'elevenlabs', paying);
   const rate = liveCallProviderById('elevenlabs')!.microUsdPerSecond;
-  for (const level of voiceCapLevelsDue(status, cap, rate)) {
-    // Sent first, marked after: a failed send is tried again, never recorded as told.
-    if (!(await send(env, `apm-voice-cap/${level}/${day}`, voiceCapEmail(level, status, cap, rate), fetcher))) {
-      result.failed.push(level);
-      continue;
-    }
-    result.emailed.push(level);
+  const low = voiceCapLevelsTrue(status, cap, rate);
+  const mark = async (levels: string[], rearm: boolean) => {
     try {
-      await serviceRpc(env, 'apm_service_coach_voice_cap_mark', { p_levels: level === 'use_80' ? ['use_50', 'use_80'] : [level] });
+      await serviceRpc(env, 'apm_service_coach_voice_cap_mark', { p_levels: levels, p_rearm: rearm });
     } catch (error) {
-      console.error('NAMED STOP [VOICE_CAP_MARK_NOT_SAVED]', { level, message: error instanceof Error ? error.message : String(error) });
+      console.error('NAMED STOP [VOICE_CAP_MARK_NOT_SAVED]', { levels, rearm, message: error instanceof Error ? error.message : String(error) });
     }
+  };
+  // Told before and no longer true: armed again for the next time.
+  const fallen = status.sent.filter((level) => !(low as string[]).includes(level));
+  if (fallen.length) await mark(fallen, true);
+
+  const due = low.filter((level) => !status.sent.includes(level));
+  if (!due.length) return result;
+  // Sent first, marked after: a failed send is tried again, never recorded as told.
+  if (!(await send(env, `apm-voice-cap/${due.join('+')}/${today}/${status.rearmed}`, voiceCapEmail(low, status, cap, rate, checked), fetcher))) {
+    result.failed.push(...due);
+    return result;
   }
+  result.emailed.push(...due);
+  await mark(due, false);
   return result;
 }
