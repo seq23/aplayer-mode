@@ -13,6 +13,13 @@ export const PREVIEW_COPY = {
   sampleCall: 'Preview: a silent sample call. Nothing connects and no minutes are used. In the phone app you hear your coach.',
 } as const;
 
+/**
+ * A walk stores 'web' here to see the WEBSITE build of the preview (the web plan page, /join), which the
+ * phone build sends home. Read in preview builds only (src/billing/purchases.ts); written by the flow files
+ * (scripts/preview/join-walk.mjs). The website build holds no checkout address here.
+ */
+export const PREVIEW_BUILD_KEY = 'apm.preview.build.v1';
+
 /** The sample server's live-call token: the call view runs the silent sample call for it, never a vendor. */
 export const PREVIEW_CALL_TOKEN = 'preview-sample-call-no-vendor';
 

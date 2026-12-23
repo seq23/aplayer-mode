@@ -7,17 +7,22 @@
 // identifyBillingUser gives the SDK, and the id the webhook maps back to the account) and
 // pre-selects the package. RevenueCat redirects to WEB_BILLING_CONFIG.returnUrl afterwards.
 import { coachSoldIn, webCheckoutAllowed, type Distribution } from './distribution';
+import { PREVIEW } from '../preview/flag';
 
 export type WebCheckout =
   | { kind: 'unavailable' }
   | { kind: 'not_configured' }
   | { kind: 'ready'; urlFor: (packageId: string, appUserId: string) => string | undefined };
 
-/** The Web Purchase Links, inlined at build time (EXPO_PUBLIC_RC_WEB_PURCHASE_URL[_FOUNDING|_COACH]). */
+/**
+ * The Web Purchase Links, inlined at build time (EXPO_PUBLIC_RC_WEB_PURCHASE_URL[_FOUNDING|_COACH]).
+ * The free preview has none, whatever its build was given: a walk may open the website build of it
+ * (PREVIEW_BUILD_KEY), and nothing there may leave for a card page.
+ */
 export const WEB_PURCHASE_LINKS = {
-  default: process.env.EXPO_PUBLIC_RC_WEB_PURCHASE_URL || undefined,
-  founding: process.env.EXPO_PUBLIC_RC_WEB_PURCHASE_URL_FOUNDING || undefined,
-  coachAddon: process.env.EXPO_PUBLIC_RC_WEB_PURCHASE_URL_COACH || undefined,
+  default: (!PREVIEW && process.env.EXPO_PUBLIC_RC_WEB_PURCHASE_URL) || undefined,
+  founding: (!PREVIEW && process.env.EXPO_PUBLIC_RC_WEB_PURCHASE_URL_FOUNDING) || undefined,
+  coachAddon: (!PREVIEW && process.env.EXPO_PUBLIC_RC_WEB_PURCHASE_URL_COACH) || undefined,
 } as const;
 
 const LINK = /^https:\/\/[a-z0-9.-]+(\/[A-Za-z0-9_-]+)+\/?$/;
