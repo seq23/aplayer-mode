@@ -350,10 +350,10 @@ test('Try again while still trying, no connection: waits for that answer, then a
 test('screens that only show words stay readable; screens that need the account wait', async (t) => {
   const app = await start(t);
   const check = (title) => {
-    for (const [path, params] of [['/welcome'], ['/settings/privacy'], ['/settings/privacy/how-ai-works'], ['/join', { plan: 'autopilot' }]]) {
+    for (const [path, params] of [['/welcome'], ['/settings/privacy'], ['/settings/privacy/how-ai-works'], ['/join', { plan: 'autopilot' }], ['/join', { plan: 'nonsense' }]]) {
       assert.equal(app.screen(path, params), null, `${path} is readable`);
     }
-    for (const [path, params] of [['/'], ['/today'], ['/join'], ['/join', { plan: 'nonsense' }], ['/account'], ['/age'], ['/intake'], ['/settings'], ['/settings/privacy/data'], ['/settings/privacy/health-data']]) {
+    for (const [path, params] of [['/'], ['/today'], ['/join'], ['/account'], ['/age'], ['/intake'], ['/settings'], ['/settings/privacy/data'], ['/settings/privacy/health-data']]) {
       assert.equal(app.screen(path, params)?.title, title, `${path} waits`);
     }
   };
