@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
+import { View } from 'react-native';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { Body, Button, Card, LinkButton, LoadingState, Screen } from '../src/components/ui';
+import { spacing } from '../src/theme';
 import { fetchBillingOffering, fetchFoundingPlaces, fetchProductPlan } from '../src/api/apmApi';
 import { useSession } from '../src/state/session';
 import { useConsent } from '../src/state/consent';
@@ -83,7 +85,10 @@ export default function JoinScreen() {
     return (
       <Screen eyebrow={copy.eyebrow} title={copy.title}>
         {/* A visible way back. A link straight from the website has no history, so Back goes to the app's start. */}
-        <Stack.Screen options={{ headerShown: true, title: 'Plans', headerLeft: () => <LinkButton label="Back" onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} /> }} />
+        <Stack.Screen options={{ headerShown: true, title: 'Plans', headerLeft: () => (
+          // The padding keeps the word off the screen edge: the header gives a custom left control none.
+          <View style={{ paddingHorizontal: spacing.md }}><LinkButton label="Back" onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} /></View>
+        ) }} />
         <Card>{copy.lines.map((line) => <Body key={line}>{line}</Body>)}</Card>
         <Button label={JOIN_GUARD_COPY.roundtable} large onPress={() => router.push('/join')} />
       </Screen>
