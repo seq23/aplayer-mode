@@ -5,6 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -115,6 +116,39 @@ test('every flow file maps /join with the one shared storage', async () => {
   }
 });
 
+/** The real sample server, started with what a walk stores before it opens /join. */
+async function sampleServer(state) {
+  const stubs = {
+    'intake/storage': `const m = new Map([['apm.preview.state.v1', ${JSON.stringify(JSON.stringify(state))}]]); export const readSync = (k) => m.get(k) ?? null; export const writeSync = (k, v) => { m.set(k, v); }; export const removeSync = (k) => { m.delete(k); };`,
+    'react-native': "export const Platform = { OS: 'web' };",
+  };
+  const bundle = await build({
+    stdin: { contents: "export { previewRequest } from './src/preview/server'; export { heldPlanName } from './src/billing/joinPlans';", resolveDir: appDir, loader: 'ts' },
+    platform: 'node', format: 'cjs', bundle: true, write: false, logLevel: 'silent',
+    plugins: [{
+      name: 'stand-ins',
+      setup(b) {
+        b.onResolve({ filter: /(intake\/storage|^react-native)$/ }, (a) => ({ path: a.path.endsWith('storage') ? 'intake/storage' : a.path, namespace: 'stand-in' }));
+        b.onLoad({ filter: /.*/, namespace: 'stand-in' }, (a) => ({ contents: stubs[a.path], loader: 'js' }));
+      },
+    }],
+  });
+  const module = { exports: {} };
+  new Function('module', 'exports', 'require', bundle.outputFiles[0].text)(module, module.exports, createRequire(import.meta.url));
+  return module.exports;
+}
+
+test('the walk opens /join on a state with something to tap: the sample account already holds a plan', async () => {
+  const held = async (state) => {
+    const { previewRequest, heldPlanName } = await sampleServer(state);
+    return heldPlanName((await previewRequest('/v1/product/plan')).entitlement);
+  };
+  assert.equal(await held(JOIN_WALK['apm.preview.state.v1']), 'Autopilot');
+  // Without the walk's mark the sample account holds no plan, as before.
+  const { holdsSamplePlan: _, ...unmarked } = JOIN_WALK['apm.preview.state.v1'];
+  assert.equal(await held(unmarked), undefined);
+});
+
 test('both plan links have a journey that opens the website build', async () => {
   const flow = JSON.parse(await readFile(join(repoRoot, 'tap-through-join-plans.json'), 'utf8'));
   for (const plan of ['suite', 'autopilot']) {
@@ -122,6 +156,10 @@ test('both plan links have a journey that opens the website build', async () => 
     assert.ok(journey, `no journey opens /join?plan=${plan}`);
     assert.equal(journey.storage[JOIN_BUILD_KEY], 'web');
   }
+  // Every other screen this flow is made to open (a shared file changed) opens as in the other flows,
+  // not as the website build: without its own route_storage the runner takes the first journey's.
+  const main = JSON.parse(await readFile(join(repoRoot, 'tap-through.json'), 'utf8'));
+  assert.deepEqual(flow.route_storage, main.route_storage);
 });
 
 test('every flow file is walked on the pull request and on main, and the pull request walk holds no secret', async () => {
