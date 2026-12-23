@@ -9,7 +9,7 @@ SESSION, CLIENT = 'src/state/session.tsx', 'src/auth/supabase.ts'
 GATE, LAYOUT, JOIN = 'src/components/OfflineGate.tsx', 'app/_layout.tsx', 'app/join.tsx'
 PATHS = 'src/content/offline.ts'
 MUTATIONS = [
-    ('unreached server treated as an answer', SESSION, '      if (unreached) return;\n', ''),
+    ('unreached server treated as an answer', SESSION, '      if (unreached) return true;\n', ''),
     ('offline is never set', SESSION, 'setOffline(unreached);', 'setOffline(false);'),
     ('any sign-in error counts as offline', SESSION, 'const unreached = isAuthRetryableFetchError(sessionError);', 'const unreached = Boolean(sessionError);'),
     ('the empty first event signs her out', SESSION, "      if (event === 'INITIAL_SESSION' && !nextSession) return;\n", ''),
