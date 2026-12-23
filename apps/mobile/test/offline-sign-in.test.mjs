@@ -142,11 +142,18 @@ const answers = {
 };
 
 /** A fresh app on a device that holds an expired sign-in (or none), with the server answering as `server` says. */
-async function start(t, { server = 'no network', stored = true } = {}) {
+async function start(t, { server = 'no network', stored = true, goodForFirstRead = false } = {}) {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: Date.parse('2026-12-01T12:00:00Z') });
   const kept = new Map();
   if (stored) kept.set(STORAGE_KEY, JSON.stringify({ access_token: 'old-access', refresh_token: 'old-refresh', token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) - 60, user }));
-  const localStorage = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => { kept.set(k, String(v)); }, removeItem: (k) => { kept.delete(k); } };
+  // goodForFirstRead: the client finds a live sign-in as it starts, and a run-out one when asked for it.
+  let reads = 0;
+  const read = (k) => {
+    const value = kept.get(k) ?? null;
+    if (!goodForFirstRead || k !== STORAGE_KEY || !value || reads++ > 0) return value;
+    return JSON.stringify({ ...JSON.parse(value), expires_at: Math.floor(Date.now() / 1000) + 3600 });
+  };
+  const localStorage = { getItem: read,setItem: (k, v) => { kept.set(k, String(v)); }, removeItem: (k) => { kept.delete(k); } };
   const net = { server, calls: [] };
   const set = (name, value) => Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
   set('localStorage', localStorage);
@@ -211,7 +218,18 @@ test('a truly expired sign-in: signed out, no offline screen, and the dead sign-
   assert.equal(app.kept.has(STORAGE_KEY), false);
 });
 
-test('nobody signed in on the device, no network: signed out as before, no offline screen', async (t) => {
+// The one way the library hands a refusal back to us (at start-up it swallows it and just drops the
+// sign-in): the sign-in runs out between the client starting and the app asking for it.
+test('the sign-in runs out just after start-up and the server refuses it: signed out, not offline', async (t) => {
+  const app = await start(t, { server: 'refused', goodForFirstRead: true });
+  await app.until(() => app.context().status !== 'loading' || app.context().offline, 'an answer');
+  assert.equal(app.context().offline, false);
+  assert.equal(app.context().status, 'signed_out');
+  assert.equal(app.screen(), null);
+  assert.equal(app.kept.has(STORAGE_KEY), false);
+});
+
+test('nobody signed in on the device, no network:signed out as before, no offline screen', async (t) => {
   const app = await start(t, { stored: false });
   await app.until(() => app.context().status !== 'loading', 'an answer');
   assert.equal(app.context().status, 'signed_out');
