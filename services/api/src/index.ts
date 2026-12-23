@@ -2649,6 +2649,14 @@ app.post('/v1/connections/oauth/start', async (c) => {
     const live = graph.connections.filter((item) => item.kind === parsed.data.kind && item.provider !== 'device' && item.status !== 'disconnected' && !item.pausedAt);
     if (live.length > 0 && !hasMultiAccount(graph.entitlement)) return multiAccountRefusal(c);
   }
+  // Mail gives only subscription alerts today, on Executive Suite and Autopilot. Nobody else is
+  // asked for their mail; an inbox already connected can still be reconnected.
+  if (parsed.data.kind === 'email') {
+    const graph = await getLifeGraph(c.env, user.accessToken, user.id);
+    if (!suiteEntitled(graph.entitlement) && !graph.connections.some((item) => item.kind === 'email' && item.status !== 'disconnected')) {
+      return c.json({ error: 'mail_needs_executive_suite' }, 403);
+    }
+  }
   const { provider, kind, access, client } = parsed.data;
   return c.json(await startConnectorFlow(c.env, user.id, provider, kind, access, client), 200, { 'cache-control': 'no-store' });
 });

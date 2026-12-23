@@ -62,7 +62,8 @@ export function buildOAuthAuthorizationUrl(input: {
       code_challenge: input.codeChallenge,
       code_challenge_method: 'S256',
       access_type: 'offline',
-      prompt: 'consent',
+      // select_account: a second account of the same company can be chosen, not silently reused.
+      prompt: 'consent select_account',
       include_granted_scopes: 'true',
     });
     return `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
@@ -77,6 +78,8 @@ export function buildOAuthAuthorizationUrl(input: {
     redirect_uri: redirectUri,
     response_type: 'code',
     scope: scopes.join(' '),
+    // Without this Microsoft reuses the account already signed in, so a second one reconnects the first.
+    prompt: 'select_account',
     state: input.state,
     code_challenge: input.codeChallenge,
     code_challenge_method: 'S256',
@@ -235,10 +238,12 @@ export async function getValidConnectorToken(input: { env: ApiEnv; accessToken: 
       return handleConnectorFailure(input, row.provider, error);
     }
     const encrypted = await encryptConnectorCredential(input.env, tokens);
-    await supabaseRest(input.env, input.accessToken, `/rest/v1/integration_connections?id=eq.${encodeURIComponent(row.id)}`, {
-      method: 'PATCH', headers: { Prefer: 'return=minimal' },
+    // A disconnect that landed during the refresh stays a disconnect: no token goes back on it.
+    const kept = await supabaseRest<unknown[]>(input.env, input.accessToken, `/rest/v1/integration_connections?id=eq.${encodeURIComponent(row.id)}&user_id=eq.${encodeURIComponent(input.userId)}&status=neq.disconnected&select=id`, {
+      method: 'PATCH', headers: { Prefer: 'return=representation' },
       body: JSON.stringify({ encrypted_credentials: encrypted.ciphertext, credential_iv: encrypted.iv, status: 'connected', updated_at: new Date().toISOString() }),
     });
+    if (!kept.length) throw new Error('connection_credentials_missing');
   }
   return { provider: row.provider, kind: row.kind, accessToken: tokens.accessToken, status: row.status };
 }
@@ -264,7 +269,7 @@ export async function connectorCall<T>(
 export async function reconnectRequired(
   input: { env: ApiEnv; userId: string; connectionId: string }, provider: string, cause: string,
 ): Promise<never> {
-  await supabaseRest(input.env, SERVICE_ROLE_TOKEN, `/rest/v1/integration_connections?id=eq.${encodeURIComponent(input.connectionId)}&user_id=eq.${encodeURIComponent(input.userId)}&status=eq.connected`, {
+  await supabaseRest(input.env, SERVICE_ROLE_TOKEN, `/rest/v1/integration_connections?id=eq.${encodeURIComponent(input.connectionId)}&user_id=eq.${encodeURIComponent(input.userId)}&status=in.(connected,error)`, {
     method: 'PATCH', headers: { Prefer: 'return=minimal' },
     body: JSON.stringify({ status: 'needs_reauth', last_error_code: cause, updated_at: new Date().toISOString() }),
   });

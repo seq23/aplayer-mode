@@ -25,10 +25,9 @@ import {
   setConnectionLabel,
   setPrimaryConnection,
   syncCloudCalendar,
-  syncEmailConnection,
 } from '../../../src/api/apmApi';
 import { connectOAuthProvider, type OAuthKind, type OAuthProvider } from '../../../src/integrations/oauth';
-import { accountName, accountsOfKind, addAnotherAccount, connectHeading, hasMultiAccount, KIND_NOUN, pausedNote } from '../../../src/integrations/accounts';
+import { accountName, accountsOfKind, addAnotherAccount, calendarRefreshNote, connectHeading, hasMultiAccount, KIND_NOUN, mailAccountNote, mailSectionDetail, offerMail, pausedNote } from '../../../src/integrations/accounts';
 import { chooseCalendars, chosenCalendars, listPhoneCalendars, removePhoneCalendarEvents, syncChosenDeviceCalendars, type PhoneCalendar } from '../../../src/integrations/deviceCalendar';
 import { useLifeGraph } from '../../../src/state/lifeGraph';
 import { useSession } from '../../../src/state/session';
@@ -47,8 +46,8 @@ const PROVIDER_NAMES: Record<OAuthKind, Record<OAuthProvider, string>> = {
 };
 const KIND_TITLES: Record<OAuthKind, string> = { calendar: 'Calendars', email: 'Inboxes' };
 const KIND_DETAIL: Record<OAuthKind, string> = {
-  calendar: 'Direct cloud calendar sync of each account’s main calendar. Conflicts are checked across every calendar APM reads, so work never double-books personal.',
-  email: 'Connect Outlook Mail for subscription alerts on Executive Suite and Autopilot. Gmail can’t be connected yet; Google connects your calendar only.',
+  calendar: 'Direct cloud calendar sync of each account’s main calendar, refreshed through the day. Conflicts are checked across every calendar APM reads, so work never double-books personal.',
+  email: '',
 };
 
 export default function ConnectionsScreen() {
@@ -85,11 +84,9 @@ export default function ConnectionsScreen() {
     run(`${provider}:${kind}:${intent}:${access}`, async (token) => {
       const connection = await connectOAuthProvider({ provider, kind, accessToken: token, access, intent });
       if (kind === 'calendar') await syncCloudCalendar(connection.connectionId, token);
-      else await syncEmailConnection(connection.connectionId, token);
     }, 'Unable to connect this account.');
 
-  const sync = (account: IntegrationConnection) => run(`sync:${account.id}`, (token) =>
-    account.kind === 'calendar' ? syncCloudCalendar(account.id, token) : syncEmailConnection(account.id, token), 'Unable to sync this account.');
+  const sync = (account: IntegrationConnection) => run(`sync:${account.id}`, (token) => syncCloudCalendar(account.id, token), 'Unable to sync this account.');
 
   const accountCard = (account: IntegrationConnection) => {
     const kind = account.kind as OAuthKind;
@@ -106,7 +103,8 @@ export default function ConnectionsScreen() {
         </View>
         <KeyValue label="Provider" value={PROVIDER_NAMES[kind]?.[provider] ?? account.provider} />
         <KeyValue label="Account" value={account.accountLabel ?? 'Connected account'} />
-        <KeyValue label="Last sync" value={syncedWords(account.lastSyncAt)} />
+        {kind === 'email' ? <Body>{mailAccountNote(graph.entitlement)}</Body> : <KeyValue label="Last sync" value={syncedWords(account.lastSyncAt)} />}
+        {calendarRefreshNote(account) ? <Body>{calendarRefreshNote(account)}</Body> : null}
         <KeyValue label="Account write access" value={hasWriteScope(kind, account.scopes) ? 'Yes · write consent given' : 'No · read only'} />
         {supported && note ? <Body>{note}</Body> : null}
         <TextField label="Your name for this account" placeholder="Work, Personal…" value={draft} onChangeText={(value) => setLabels((current) => ({ ...current, [account.id]: value }))} />
@@ -127,7 +125,7 @@ export default function ConnectionsScreen() {
           onPress={() => void connect(provider, kind, 'reconnect', hasWriteScope(kind, account.scopes) ? 'act' : 'read')} /> : null}
         {!account.pausedAt && supported && account.status !== 'needs_reauth' ? (
           <>
-            <Button label={busy === `sync:${account.id}` ? 'Syncing…' : 'Sync now'} variant="secondary" onPress={() => void sync(account)} />
+            {kind === 'calendar' ? <Button label={busy === `sync:${account.id}` ? 'Syncing…' : 'Sync now'} variant="secondary" onPress={() => void sync(account)} /> : null}
             <Button
               label={hasWriteScope(kind, account.scopes) ? 'Refresh write consent' : 'Allow writes on this account'}
               variant="secondary"
@@ -148,9 +146,11 @@ export default function ConnectionsScreen() {
     return (
       <View key={kind} style={uiStyles.stack}>
         <SectionTitle>{KIND_TITLES[kind]}</SectionTitle>
-        <Body muted>{KIND_DETAIL[kind]}</Body>
+        <Body muted>{kind === 'email' ? mailSectionDetail(graph.entitlement) : KIND_DETAIL[kind]}</Body>
         {accounts.map(accountCard)}
-        {add.allowed ? (
+        {kind === 'email' && !offerMail(graph.entitlement, graph.connections) ? (
+          <Button label="See plans" variant="secondary" onPress={() => router.push('/settings/plan')} />
+        ) : add.allowed ? (
           <Card>
             <CardTitle>{accounts.length ? 'Add another account' : connectHeading(kind)}</CardTitle>
             {(['google', 'microsoft'] as const).filter((provider) => kind === 'calendar' || provider === 'microsoft').map((provider) => (

@@ -8,6 +8,7 @@ const CODE_COPY: Record<string, string> = {
   life_os_required: 'This part needs Executive Suite or Autopilot. See Settings → Your plan.',
   plan_autonomy_ceiling: 'Your plan does not allow that much autonomy. See Settings → Your plan.',
   install_in_progress: 'Your OS is already installing. Give it a moment.',
+  mail_needs_executive_suite: 'APM reads Outlook Mail only for subscription alerts, on Executive Suite and Autopilot, so it won’t ask for your mail on this plan.',
   outlook_mail_required: 'Mail works with Outlook Mail only for now; Gmail can’t be connected yet.',
   connection_needs_reauth: 'Reconnect this account in Connections, then try again.',
   google_oauth_client_secret_missing: 'Google Calendar can’t be connected yet. Try again later.',

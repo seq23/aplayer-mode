@@ -29,8 +29,11 @@ export const calendarMove = z.object({
 const MINUTE = 60_000;
 const overlaps = (a: EventTime, b: EventTime) => Date.parse(a.startsAt) < Date.parse(b.endsAt) && Date.parse(b.startsAt) < Date.parse(a.endsAt);
 const iso = (ms: number) => new Date(ms).toISOString();
+// A cloud calendar APM cannot currently read ('error', 'needs_reauth') still counts: it is read
+// live, and if that fails nothing is written. Leaving it out would book over it.
 export const activeCalendar = (connection: LifeGraphSnapshot['connections'][number]) =>
-  connection.kind === 'calendar' && connection.status === 'connected' && !connection.pausedAt;
+  connection.kind === 'calendar' && !connection.pausedAt && (connection.status === 'connected'
+    || (connection.status !== 'disconnected' && (connection.provider === 'google' || connection.provider === 'microsoft')));
 
 /** People invited besides her. Google's "attendees omitted" counts as someone else. */
 export function otherAttendees(event: Pick<NormalizedCalendarEventInput, 'attendees'>): number {
