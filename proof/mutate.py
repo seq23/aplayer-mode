@@ -21,6 +21,7 @@ MUTATIONS = [
     ('join: no header', JOIN, '        <Stack.Screen options={{ headerShown: true', '        <Ignored options={{ headerShown: true'),
     ('join: Back always goes back', JOIN, "(router.canGoBack() ? router.back() : router.replace('/'))", 'router.back()'),
     ('join: full-bleed screen again', JOIN, '<Screen eyebrow={copy.eyebrow} title={copy.title}>', '<Screen fullBleed eyebrow={copy.eyebrow} title={copy.title}>'),
+    ('join: Back flush against the edge', JOIN, '<View style={{ paddingHorizontal: spacing.md }}>', '<View>'),
 ]
 
 
