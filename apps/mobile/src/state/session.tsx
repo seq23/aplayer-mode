@@ -36,6 +36,8 @@ interface SessionContextValue {
   status: SessionStatus;
   /** The sign-in could not be checked because the server was not reached (status stays 'loading'). */
   offline: boolean;
+  /** The check has had no answer for RESTORE_PATIENCE_MS; it is still running, and nothing has been decided. */
+  stillTrying: boolean;
   /** Checks the sign-in again; resolves when the answer (or another failure) is in. */
   retrySession: () => Promise<void>;
   session: Session | null;
@@ -59,6 +61,10 @@ interface SessionContextValue {
 }
 
 const SessionContext = createContext<SessionContextValue | null>(null);
+
+// With no connection the library retries for about 26 s before it says so; she is told it is
+// still trying after this long. Only the words on screen change: nothing is decided or thrown away.
+const RESTORE_PATIENCE_MS = 4_000;
 
 const alreadyExists = (error: { code?: string; message?: string } | null | undefined) =>
   Boolean(error && (/identity_already_exists|email_exists|user_already_exists/.test(error.code ?? '') || /already (been )?(registered|exists|linked)/i.test(error.message ?? '')));
@@ -96,6 +102,7 @@ function PreviewSessionProvider({ children }: { children: ReactNode }) {
     return {
       status: account ? 'signed_in' : 'signed_out',
       offline: false,
+      stillTrying: false,
       retrySession: async () => undefined,
       session,
       user: session?.user ?? null,
@@ -138,8 +145,11 @@ function LiveSessionProvider({ children }: { children: ReactNode }) {
   // The sign-in could not be checked (the server was not reached). `status` stays 'loading', so
   // every guard waits: she is neither sent to the signed-out page nor let into anything.
   const [offline, setOffline] = useState(false);
+  const [stillTrying, setStillTrying] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const checked = useRef<() => void>(() => undefined);
+  // The check now running (or the last one): true when the server was not reached.
+  const restoring = useRef<Promise<boolean>>(Promise.resolve(false));
 
   useEffect(() => {
     if (!isSupabaseConfigured()) {
@@ -150,22 +160,27 @@ function LiveSessionProvider({ children }: { children: ReactNode }) {
     let active = true;
     // One refresh-and-retry when the API answers 401 (an expired token after a long background).
     setAccessTokenRefresher(async () => (await supabase.auth.refreshSession()).data.session?.access_token);
-    void supabase.auth.getSession().then(({ data, error: sessionError }) => {
-      if (!active) return;
+    const patience = setTimeout(() => setStillTrying(true), RESTORE_PATIENCE_MS);
+    const answered = () => { clearTimeout(patience); setStillTrying(false); };
+    restoring.current = supabase.auth.getSession().then(({ data, error: sessionError }) => {
+      if (!active) return false;
+      answered();
       checked.current();
       if (sessionError) console.warn('APM session restore failed', sessionError.message);
       // No answer from the server is not "signed out": the sign-in is still on the device.
       // A refused (expired or revoked) sign-in is a different error and still signs out.
       const unreached = isAuthRetryableFetchError(sessionError);
       setOffline(unreached);
-      if (unreached) return;
+      if (unreached) return true;
       setSession(data.session);
       setStatus(data.session ? 'signed_in' : 'signed_out');
+      return false;
     });
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, nextSession) => {
       if (!active) return;
       // The library also sends an empty first event when it could not reach the server; getSession above says which it was.
       if (event === 'INITIAL_SESSION' && !nextSession) return;
+      answered();
       setOffline(false);
       setError(undefined);
       setSession(nextSession);
@@ -173,6 +188,7 @@ function LiveSessionProvider({ children }: { children: ReactNode }) {
     });
     return () => {
       active = false;
+      clearTimeout(patience);
       setAccessTokenRefresher(undefined);
       subscription.unsubscribe();
     };
@@ -221,7 +237,11 @@ function LiveSessionProvider({ children }: { children: ReactNode }) {
     return {
       status,
       offline,
+      stillTrying,
       retrySession: async () => {
+        // A check still running is waited for, never cut off: a sign-in renewed by the server
+        // but not yet saved would be lost with the old client.
+        if (!(await restoring.current)) return;
         await resetSupabaseClient();
         await new Promise<void>((done) => { checked.current = done; setAttempt((n) => n + 1); });
       },
@@ -235,6 +255,10 @@ function LiveSessionProvider({ children }: { children: ReactNode }) {
       startAnonymous: async () => {
         if (!isSupabaseConfigured()) return false;
         if (session) return true;
+        // A sign-in kept on the device but not checked yet must never be replaced by an anonymous one.
+        const kept = await supabase().auth.getSession();
+        if (kept.data.session) return true;
+        if (isAuthRetryableFetchError(kept.error)) return false;
         const { error: anonError } = await supabase().auth.signInAnonymously();
         if (anonError) { console.warn('APM anonymous session unavailable', anonError.message); return false; }
         return true;
@@ -369,7 +393,7 @@ function LiveSessionProvider({ children }: { children: ReactNode }) {
         }
       },
     };
-  }, [error, firstName, isAnonymous, offline, session, status]);
+  }, [error, firstName, isAnonymous, offline, session, status, stillTrying]);
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }

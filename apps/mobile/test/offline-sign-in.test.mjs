@@ -1,6 +1,7 @@
 // "Could not reach the server" is not "signed out". The REAL session provider, Supabase client,
 // auth-js and offline screen run here; only React's renderer, the phone modules and the network are
-// stand-ins. Also: the plan-link screen on /join has a working Back.
+// stand-ins. A slow or missing connection is said within 5 seconds and costs nobody their sign-in;
+// screens that only show words stay readable. Also: the plan-link screen on /join has a working Back.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -29,7 +30,8 @@ const stubs = {
   'expo-apple-authentication': `export const AppleAuthenticationScope = {}; export const signInAsync = async () => ({});`,
   'expo-linking': `export const createURL = (path) => path;`,
   'expo-web-browser': `export const openAuthSessionAsync = async () => ({ type: 'cancel' }); export const maybeCompleteAuthSession = () => {};`,
-  'expo-router': `export const Redirect = 'Redirect'; export const usePathname = () => '/'; export const Stack = { Screen: 'StackScreen' };
+  'expo-router': `export const Redirect = 'Redirect'; export const usePathname = () => globalThis.__world?.path ?? '/'; export const Stack = { Screen: 'StackScreen' };
+    export const useGlobalSearchParams = () => globalThis.__world?.params ?? {};
     export const router = { replace: (to) => globalThis.__world.routes.push(['replace', to]), push: () => {},
       back: () => globalThis.__world.routes.push(['back']), canGoBack: () => globalThis.__world.history };
     export const useLocalSearchParams = () => globalThis.__world.params;`,
@@ -84,7 +86,7 @@ test.before(async () => {
         export { getSupabaseClient, resetSupabaseClient } from './src/auth/supabase';`,
       resolveDir: appDir, loader: 'js',
     },
-  }, /^(react|react\/jsx-runtime|react-native|expo-secure-store|expo-apple-authentication|expo-crypto|expo-linking|expo-web-browser)$|\/(billing\/purchases|integrations\/push|integrations\/authStart|api\/apmApi|intake\/storage|preview\/flag|auth\/signInOptions|theme)$|^\.\/ui$/);
+  }, /^(react|react\/jsx-runtime|react-native|expo-router|expo-secure-store|expo-apple-authentication|expo-crypto|expo-linking|expo-web-browser)$|\/(billing\/purchases|integrations\/push|integrations\/authStart|api\/apmApi|intake\/storage|preview\/flag|auth\/signInOptions|theme)$|^\.\/ui$/);
   joinFile = await bundle('join', { entryPoints: [join(appDir, 'app/join.tsx')] },
     /^(react|react\/jsx-runtime|react-native|expo-router)$|\/(components\/ui|api\/apmApi|state\/session|state\/consent|billing\/purchases|theme)$/);
   layoutFile = await bundle('layout', { entryPoints: [join(appDir, 'app/_layout.tsx')] }, /^(react|react\/jsx-runtime|react-native|expo-router|expo-web-browser)$|^\.\.\/src\//);
@@ -139,6 +141,8 @@ const answers = {
   'server down': () => json(503, { message: 'unavailable' }),
   refused: () => json(400, { error: 'invalid_grant', error_description: 'Invalid Refresh Token: Refresh Token Not Found', code: 'refresh_token_not_found', msg: 'Invalid Refresh Token' }),
   renewed: () => json(200, { access_token: 'new-access', refresh_token: 'new-refresh', token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, user }),
+  // A connection that works, slowly: the answer is good and arrives after 9 seconds.
+  slow: () => new Promise((resolve) => setTimeout(() => resolve(answers.renewed()), 9000)),
 };
 
 /** A fresh app on a device that holds an expired sign-in (or none), with the server answering as `server` says. */
@@ -169,8 +173,9 @@ async function start(t, { server = 'no network', stored = true, goodForFirstRead
   const provider = mount(outer.type, outer.props);
   const context = () => provider.out.props.value;
   /** What the offline screen draws over the app right now: its words, or nothing. */
-  const screen = () => {
+  const screen = (path = '/today', params = {}) => {
     provider.out.type.value = context();
+    globalThis.__world = { path, params };
     const tree = app.OfflineGate();
     if (!tree) return null;
     const all = elements(tree);
@@ -284,9 +289,112 @@ test('left alone, the offline screen goes away by itself once the network is bac
   assert.equal(app.screen(), null);
 });
 
+const STILL = 'Still trying to connect';
+const signups = (net) => net.calls.filter((url) => url.includes('/auth/v1/signup')).length;
+
+test('no connection: she is told within 5 seconds, then "You\'re offline"; nothing is decided', async (t) => {
+  const app = await start(t);
+  const began = Date.now();
+  await app.until(() => app.screen(), 'a screen about the connection', 5);
+  assert.ok(Date.now() - began <= 5000);
+  assert.equal(app.screen().title, STILL);
+  assert.equal(app.screen().retry.label, 'Try again');
+  assert.equal(app.context().status, 'loading');
+  await app.until(() => app.context().offline, 'the library gives up');
+  assert.equal(app.screen().title, "You're offline");
+  assert.ok(app.kept.has(STORAGE_KEY));
+});
+
+test('a slow connection that works: she is told, then signed in by itself, nobody signed out or sent elsewhere', async (t) => {
+  const app = await start(t, { server: 'slow' });
+  const seen = new Set();
+  await app.until(() => { seen.add(app.context().status); return app.screen(); }, 'a screen about the connection', 5);
+  assert.equal(app.screen().title, STILL);
+  await app.until(() => { seen.add(app.context().status); return app.context().status === 'signed_in'; }, 'the late answer', 12);
+  assert.equal(app.screen(), null, 'the screen underneath is the one she was on');
+  assert.deepEqual([...seen], ['loading', 'signed_in'], 'never signed_out on the way');
+  assert.equal(tokenCalls(app.net), 1, 'the one check was left to finish');
+  assert.match(app.kept.get(STORAGE_KEY), /new-refresh/);
+});
+
+test('Try again while still trying: the check is not cut off, so a renewed sign-in cannot be lost', async (t) => {
+  const app = await start(t, { server: 'slow' });
+  await app.until(() => app.screen(), 'a screen about the connection', 5);
+  const first = app.client();
+  let disposed = 0;
+  const dispose = first.auth.dispose.bind(first.auth);
+  first.auth.dispose = async () => { disposed += 1; await dispose(); };
+  let pressed = false;
+  void app.screen().retry.onPress().then(() => { pressed = true; });
+  await app.until(() => pressed, 'the button finishes', 12);
+  assert.equal(app.context().status, 'signed_in');
+  assert.equal(disposed, 0);
+  assert.equal(tokenCalls(app.net), 1);
+});
+
+test('Try again while still trying, no connection: waits for that answer, then asks again', async (t) => {
+  const app = await start(t);
+  await app.until(() => app.screen(), 'a screen about the connection', 5);
+  const first = app.client();
+  let disposed = 0;
+  const dispose = first.auth.dispose.bind(first.auth);
+  first.auth.dispose = async () => { disposed += 1; await dispose(); };
+  let pressed = false;
+  void app.screen().retry.onPress().then(() => { pressed = true; });
+  await app.until(() => pressed, 'the button finishes');
+  assert.equal(disposed, 1);
+  assert.equal(app.screen().title, "You're offline");
+  assert.equal(app.context().status, 'loading');
+});
+
+test('screens that only show words stay readable; screens that need the account wait', async (t) => {
+  const app = await start(t);
+  const check = (title) => {
+    for (const [path, params] of [['/welcome'], ['/settings/privacy'], ['/settings/privacy/how-ai-works'], ['/join', { plan: 'autopilot' }]]) {
+      assert.equal(app.screen(path, params), null, `${path} is readable`);
+    }
+    for (const [path, params] of [['/'], ['/today'], ['/join'], ['/join', { plan: 'nonsense' }], ['/account'], ['/age'], ['/intake'], ['/settings'], ['/settings/privacy/data'], ['/settings/privacy/health-data']]) {
+      assert.equal(app.screen(path, params)?.title, title, `${path} waits`);
+    }
+  };
+  await app.until(() => app.screen(), 'a screen about the connection', 5);
+  check(STILL);
+  await app.until(() => app.context().offline, 'the offline screen');
+  check("You're offline");
+});
+
+test('"Start" on the welcome page while offline never replaces the kept sign-in with a new anonymous one', async (t) => {
+  const app = await start(t);
+  await app.until(() => app.context().offline, 'the offline screen');
+  // The button she pressed was drawn while offline; the server is back by the time it runs.
+  const press = app.context().startAnonymous;
+  app.net.server = 'renewed';
+  let answer;
+  void press().then((value) => { answer = value; });
+  await app.until(() => answer !== undefined, 'an answer', 5);
+  assert.equal(signups(app.net), 0);
+  assert.equal(answer, false, 'not checked yet: nothing is created');
+  await app.until(() => app.context().status === 'signed_in', 'the library renews on its own', 180);
+  answer = undefined;
+  void press().then((value) => { answer = value; });
+  await app.until(() => answer !== undefined, 'an answer', 5);
+  assert.equal(signups(app.net), 0);
+  assert.equal(answer, true, 'her own sign-in');
+});
+
+test('"Start" for someone with no sign-in on the device still makes the anonymous one', async (t) => {
+  const app = await start(t, { server: 'renewed', stored: false });
+  await app.until(() => app.context().status === 'signed_out', 'signed out');
+  let answer;
+  void app.context().startAnonymous().then((value) => { answer = value; });
+  await app.until(() => answer !== undefined, 'an answer', 5);
+  assert.equal(signups(app.net), 1);
+  assert.equal(answer, true);
+});
+
 /** /join?plan=autopilot, run for real with stand-in router and UI. */
-async function joinScreen(history) {
-  globalThis.__world = { history, routes: [], params: { plan: 'autopilot' }, session: { status: 'signed_out' } };
+async function joinScreen(history, session = { status: 'signed_out' }) {
+  globalThis.__world = { history, routes: [], params: { plan: 'autopilot' }, session };
   globalThis.__react = { state: (initial) => [initial, () => {}], effect: () => {}, slot: (make) => make() };
   const Join = (await import(pathToFileURL(joinFile).href)).default;
   return { world: globalThis.__world, tree: Join({}) };
@@ -307,6 +415,13 @@ for (const [history, went] of [[true, ['back']], [false, ['replace', '/']]]) {
     assert.deepEqual(world.routes, [went]);
   });
 }
+
+test('the plan page shows its words while the sign-in cannot be checked, and waits while it is being checked', async () => {
+  const shows = async (session) => elements((await joinScreen(false, session)).tree).some((n) => n.type === 'LoadingState');
+  assert.equal(await shows({ status: 'loading' }), true, 'still the first seconds of the check');
+  assert.equal(await shows({ status: 'loading', stillTrying: true }), false);
+  assert.equal(await shows({ status: 'loading', offline: true }), false);
+});
 
 test('the offline screen is mounted at the root of the app, over every screen', async () => {
   globalThis.__react = { state: (initial) => [initial, () => {}], effect: () => {}, slot: (make) => make() };
