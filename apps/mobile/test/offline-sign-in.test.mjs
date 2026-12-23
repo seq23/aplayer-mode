@@ -153,7 +153,7 @@ async function start(t, { server = 'no network', stored = true, goodForFirstRead
     if (!goodForFirstRead || k !== STORAGE_KEY || !value || reads++ > 0) return value;
     return JSON.stringify({ ...JSON.parse(value), expires_at: Math.floor(Date.now() / 1000) + 3600 });
   };
-  const localStorage = { getItem: read,setItem: (k, v) => { kept.set(k, String(v)); }, removeItem: (k) => { kept.delete(k); } };
+  const localStorage = { getItem: read, setItem: (k, v) => { kept.set(k, String(v)); }, removeItem: (k) => { kept.delete(k); } };
   const net = { server, calls: [] };
   const set = (name, value) => Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
   set('localStorage', localStorage);
@@ -229,7 +229,7 @@ test('the sign-in runs out just after start-up and the server refuses it: signed
   assert.equal(app.kept.has(STORAGE_KEY), false);
 });
 
-test('nobody signed in on the device, no network:signed out as before, no offline screen', async (t) => {
+test('nobody signed in on the device, no network: signed out as before, no offline screen', async (t) => {
   const app = await start(t, { stored: false });
   await app.until(() => app.context().status !== 'loading', 'an answer');
   assert.equal(app.context().status, 'signed_out');
