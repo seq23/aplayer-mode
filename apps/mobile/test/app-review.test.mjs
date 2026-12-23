@@ -286,7 +286,8 @@ test('U1/U4/U5: APM fills in the area, the Drafting Room reads as words, Day 90 
   assert.deepEqual([3, 9, 14, 20].map(greet.greeting), ['Hello', 'Good morning', 'Good afternoon', 'Good evening']);
 });
 
-// App Review 1.4.1 / 2.3.1: the coach role is the "Mindset Coach" to people; a clinical-sounding
+// App Review 1.4.1 / 2.3.1: the coach role is the "Cognitive Mindset Coach" to people (the owner's
+// words, 23 Dec 2026), always with "Not therapy" on the same line; a clinical-sounding
 // "Cognitive Behavioral" name never shows in the app, the store listing or the web pages. (The Terms
 // disclaimer "is not cognitive behavioural therapy" stays: that is the safety line, not a name.)
 test('no user-facing text names a "Cognitive Behavioral" coach', async () => {
@@ -304,5 +305,19 @@ test('no user-facing text names a "Cognitive Behavioral" coach', async () => {
   const hits = [];
   for (const rel of files) if (/cognitive[\s-]+behavioral/i.test(await readFile(join(appDir, rel), 'utf8'))) hits.push(rel);
   assert.deepEqual(hits, []);
-  assert.match(await readFile(join(appDir, 'src/content/sell.ts'), 'utf8'), /title: 'Mindset Coach'/);
+  // The role's marketing name, with the safety words beside it wherever it is sold.
+  for (const rel of ['src/content/sell.ts', 'store/app-store.json', 'store/google-play.json']) {
+    // A JSON listing keeps its line breaks as \n inside one string.
+    const named = (await readFile(join(appDir, rel), 'utf8')).split(/\\n|\n/).filter((line) => line.includes('Cognitive Mindset Coach'));
+    assert.equal(named.length, 1, `${rel} names the role once`);
+    assert.match(named[0], /not therapy/i, `${rel} says not therapy beside the name`);
+  }
+});
+
+// Modes are only ever chosen by the member (services/api/src/coach/modes.ts), so the welcome page
+// must not sell the opposite.
+test('the welcome page does not say APM picks the coaching mode', async () => {
+  const sell = await readFile(join(appDir, 'src/content/sell.ts'), 'utf8');
+  const lead = sell.slice(sell.indexOf('export const MODES')).match(/lead: '([^']*)'/)[1];
+  assert.doesNotMatch(lead, /APM picks/i);
 });

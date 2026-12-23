@@ -68,7 +68,7 @@ export const FIVE_ROLES = {
     { title: 'Executive Assistant', body: 'Puts the day in order and shows you where to start.' },
     { title: 'Chief of Staff', body: 'Keeps projects, priorities and long-term goals lined up, so you are not holding the whole map.' },
     { title: 'Accountability Partner', body: 'Holds your plan between days: after a miss, the next day shrinks instead of starting over.' },
-    { title: 'Mindset Coach', body: 'After a miss, points you back to one small action.' },
+    { title: 'Cognitive Mindset Coach', body: 'After a miss, points you back to one small action. Not therapy.' },
   ] as readonly Card[],
 } as const;
 
@@ -99,7 +99,7 @@ export const INSIDE = {
 
 export const MODES = {
   title: 'Coaching modes, one tap away',
-  lead: 'APM picks the right one for your game. Switch any time from Today.',
+  lead: 'You pick the mode that fits your game, and change it when your day changes.',
   modes: [
     { key: 'high_pressure', title: 'High-Pressure Coaching', body: 'When you are stuck or avoiding: cuts through the noise and ends with one stabilizing directive.' },
     { key: 'executive_review', title: 'Executive Review', body: 'When your head is full: no new ideas, no re-diagnosis. Organizes the 3 to 7 things you already know.' },
