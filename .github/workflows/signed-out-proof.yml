@@ -1,0 +1,34 @@
+name: Signed-out proof (throwaway branch)
+
+on:
+  push:
+    branches: [work/signed-out-proof]
+
+permissions:
+  contents: read
+
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.13.0'
+      - name: Install dependencies
+        run: npm install --legacy-peer-deps --no-audit --no-fund
+      - name: Mutations of the new test
+        run: python3 proof/mutate.py
+      - name: Signed-out visits to the live app (read-only, clicks nothing)
+        if: always()
+        run: |
+          npm install --prefix /tmp/pw --no-audit --no-fund playwright@1
+          /tmp/pw/node_modules/.bin/playwright install --with-deps chromium
+          node proof/probe.mjs proof/shots https://app.aplayermode.com/settings/plan "https://app.aplayermode.com/intake?q=plan" "https://app.aplayermode.com/intake?q=summary"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: signed-out-shots
+          path: proof/shots
+          retention-days: 3
