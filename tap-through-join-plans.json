@@ -1,0 +1,107 @@
+{
+  "app": "A Player Mode",
+  "brand": "a-player-mode",
+  "about": "The web plan page: aplayermode.com's two higher cards open /join?plan=suite and /join?plan=autopilot. The preview shows the phone app, so these journeys store apm.preview.build.v1 = web to open the website build of it. Signed out: nothing is bought, no checkout address exists in the preview.",
+  "journeys": [
+    {
+      "name": "suite-link",
+      "start": "/join?plan=suite",
+      "storage": {
+        "apm.preview.build.v1": "web"
+      },
+      "steps": [
+        {
+          "see": "Are you 18 or older?",
+          "id": "suite-age"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "I'm 18 or older"
+          },
+          "then": "Not sold from this link yet"
+        },
+        {
+          "see": "/Executive Suite: \\$[0-9.,]+ a month/",
+          "id": "suite-price"
+        },
+        {
+          "see": "We have not opened a checkout and nothing has been charged.",
+          "id": "suite-not-charged"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Continue with Executive Roundtable"
+          },
+          "then": "Checkout not opened"
+        }
+      ]
+    },
+    {
+      "name": "autopilot-link",
+      "start": "/join?plan=autopilot",
+      "storage": {
+        "apm.preview.build.v1": "web"
+      },
+      "steps": [
+        {
+          "see": "Are you 18 or older?",
+          "id": "autopilot-age"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "I'm 18 or older"
+          },
+          "then": "Not sold from this link yet"
+        },
+        {
+          "see": "/Autopilot: \\$[0-9.,]+ a month/",
+          "id": "autopilot-price"
+        },
+        {
+          "see": "We have not opened a checkout and nothing has been charged.",
+          "id": "autopilot-not-charged"
+        },
+        {
+          "sweep": true
+        }
+      ]
+    }
+  ],
+  "route_storage": {
+    "apm.preview.session.v1": {
+      "kind": "account"
+    },
+    "apm.preview.state.v1": {
+      "consents": {
+        "ageConfirmedAt": "2026-11-27T12:00:00.000Z",
+        "healthData": {
+          "decision": "declined",
+          "recordedAt": "2026-11-27T12:00:00.000Z",
+          "policyVersion": "2026-10-08"
+        }
+      }
+    }
+  },
+  "route_storage_for": {
+    "/join": {
+      "apm.preview.build.v1": "web",
+      "apm.preview.session.v1": {
+        "kind": "account"
+      },
+      "apm.preview.state.v1": {
+        "holdsSamplePlan": true,
+        "consents": {
+          "ageConfirmedAt": "2026-11-27T12:00:00.000Z",
+          "healthData": {
+            "decision": "declined",
+            "recordedAt": "2026-11-27T12:00:00.000Z",
+            "policyVersion": "2026-10-08"
+          }
+        }
+      }
+    }
+  }
+}

@@ -17,6 +17,11 @@ export function resolveDistribution(platformOS: string, flag: string | undefined
   return 'store';
 }
 
+/** The free preview shows the phone app unless a walk asks for the website build; anything else is the phone app. */
+export function previewDistribution(platformOS: string, asked: string | null): Distribution {
+  return platformOS === 'web' && asked === 'web' ? 'web' : 'store';
+}
+
 /** Card checkout (RevenueCat Web Billing) exists ONLY in the web app and the sideload APK. */
 export function webCheckoutAllowed(distribution: Distribution): boolean {
   return distribution === 'web' || distribution === 'sideload';

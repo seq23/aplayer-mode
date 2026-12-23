@@ -41,9 +41,11 @@ if (stage === 'export') {
     ['a signed token', /eyJhbGciOi[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/],
     ['a store billing key', /\b(appl|goog|rcb|strp)_[A-Za-z0-9]{20,}/],
     ['a model provider key', /sk-(or|ant|proj)-[A-Za-z0-9_-]{16,}/],
+    // A walk opens the website build of the preview (/join): it must have nowhere to pay.
+    ['a card checkout address', /pay\.rev\.cat\/[A-Za-z0-9]{12,}/],
   ].filter(([, pattern]) => pattern.test(everything)).map(([label]) => label);
   if (forbidden.length) stop('PREVIEW_HOLDS_LIVE_CONFIG', `the export contains ${forbidden.join(', ')}`);
-  console.log(`OUTPUT preview export: ${exported.length} of ${wanted.length} screens, sample data only, no live endpoint or key`);
+  console.log(`OUTPUT preview export: ${exported.length} of ${wanted.length} screens, sample data only, no live endpoint, key or checkout address`);
 } else if (stage === 'served') {
   const url = (first ?? '').replace(/\/$/, '');
   const entry = scripts(resolve(second ?? 'dist')).at(-1);

@@ -50,13 +50,15 @@ for all three.
 
 Every build of the phone app gets a free web preview: `.github/workflows/app-preview.yml` exports
 `apps/mobile` in preview mode (`EXPO_PUBLIC_APM_PREVIEW=1`: sample data from
-`apps/mobile/src/preview/server.ts`, no real sign-in, no purchase, no call to the production API)
-and publishes it to the Pages project `aplayer-mode-app-preview`. Main is always at
-https://aplayer-mode-app-preview.pages.dev; a pull request gets its own link in a comment. That
-project is a preview, not the product. Appetize is only her final look before a store submission:
-start `.github/workflows/preview.yml` by hand with "appetize" ticked. Agents never spend Appetize
-minutes.
-After the preview is up, the `tap-through` job (boss-os `tap-through.yml`, driven by
-`tap-through.json` at the repo root) taps through it like a person at 390 px, light and dark, with a
-video per journey (ship-ready app-review.md: required for any PR that changes a screen). A PR that adds
-a screen, button or plan line adds it to `tap-through.json`.
+`apps/mobile/src/preview/server.ts`, no real sign-in, no purchase, no call to the production API).
+Main is published to the Pages project `aplayer-mode-app-preview`, always at
+https://aplayer-mode-app-preview.pages.dev. A pull request publishes nothing (Cloudflare secrets stay
+on reviewed main): it serves its own export on the runner and walks it there. That project is a
+preview, not the product. Appetize is only her final look before a store submission: start
+`.github/workflows/preview.yml` by hand with "appetize" ticked. Agents never spend Appetize minutes.
+The walk (boss-os `tap-through.mjs`, one flow per `tap-through*.json` at the repo root) taps through
+the preview like a person at 390 px, light and dark, with a video per journey (ship-ready
+app-review.md: required for any PR that changes a screen). On a pull request the `pr-walk` job runs
+every flow file before the merge; on main the `tap-through*` jobs run them against the published
+preview. A PR that adds a screen, button or plan line adds it to a flow file, and a new flow file gets
+its own `tap-through*` job and a `paths` entry.
