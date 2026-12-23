@@ -40,7 +40,7 @@ const stubs = {
   Interstitials: `export const Interstitial = 'Interstitial';`,
   Reveal: `export const BuildingScreen = 'BuildingScreen'; export const DetailScreen = 'DetailScreen'; export const SummaryScreen = 'SummaryScreen';`,
   primitives: `export const OptionButton = 'OptionButton'; export const intakeStyles = {};`,
-  errors: `export const plainError = (error, fallback) => fallback;`,
+  errors: `export const plainError = (error, fallback) => fallback; export const errorDiagnostic = () => ({});`,
   push: `export class PushBlockedError extends Error {} export const PUSH_BLOCKED_COPY = {};
     export const enableApmPush = async () => {}; export const openPhoneSettings = async () => {};`,
 };
