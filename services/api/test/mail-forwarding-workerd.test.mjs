@@ -170,10 +170,10 @@ async function member({ plan = 'life_os', on = true } = {}) {
 const stamp = (from = 'gmail.com', result = 'pass') => `Authentication-Results: mx.cloudflare.net;\r\n\tdkim=pass header.d=${from} header.s=x header.b=abc;\r\n\tdmarc=${result} header.from=${from} policy.dmarc=none;\r\n\tspf=pass (mx.cloudflare.net: domain of x@${from} designates 192.0.2.1 as permitted sender) smtp.mailfrom=x@${from}`;
 let messageNumber = 0;
 /** A hand forward as the Gmail app or iPhone Mail sends it: the client's words are quoted in the body. */
-function forward(user, body, { headers = [stamp()], from = user.email, subject = 'Fwd: Proposal', html, id } = {}) {
+function forward(user, body, { headers = [stamp()], from = user.email, subject = 'Fwd: Proposal', html, id, dated = true } = {}) {
   messageNumber += 1;
   const head = [...headers, `From: Invented Founder <${from}>`, `To: ${user.address}`, `Subject: ${subject}`,
-    'Date: Fri, 30 Oct 2026 16:10:00 -0500', `Message-ID: ${id ?? `<m${messageNumber}@mail.example.com>`}`, 'MIME-Version: 1.0'];
+    ...(dated ? ['Date: Fri, 30 Oct 2026 16:10:00 -0500'] : []), `Message-ID: ${id ?? `<m${messageNumber}@mail.example.com>`}`, 'MIME-Version: 1.0'];
   const content = html === undefined
     ? ['Content-Type: text/plain; charset=utf-8', '', body]
     : ['Content-Type: multipart/alternative; boundary=b1', '', '--b1', 'Content-Type: text/plain; charset=utf-8', '', body, '--b1', 'Content-Type: text/html; charset=utf-8', '', html, '--b1--'];
@@ -265,6 +265,16 @@ test('codes, reset links, security alerts and magic links are dropped before sto
   assert.deepEqual(await outcomes(user.id), cases.map(() => 'dropped_safety'));
   assert.equal(world.modelCalls.length, 0);
   assert.equal(await count('message_signals', user.id) + await count('commitments', user.id), 0);
+});
+
+test('an HTML-only iPhone forward with no date, in another language, is read', async () => {
+  const user = await member();
+  const line = '¿Puedes enviar la propuesta firmada antes del viernes?';
+  reset({ signals: [ask({ summary: 'Enviar la propuesta firmada', quote: line })], subscriptions: [] });
+  const raw = forward(user, '', { dated: false }).replace(/Content-Type: text\/plain[\s\S]*$/, ['Content-Type: text/html; charset=utf-8', '', `<div>Begin forwarded message:</div><blockquote>From: Cliente &lt;cliente@example.com&gt;<br><p>${line}</p></blockquote>`, ''].join('\r\n'));
+  const out = await send(user, raw);
+  assert.deepEqual([out.rejected, out.threw], [null, null], out.logs.join('\n'));
+  assert.equal(await count('message_signals', user.id), 1, out.logs.join('\n'));
 });
 
 test('mail text cannot invent an ask, carry a link onto the screen or ask for money', async () => {
