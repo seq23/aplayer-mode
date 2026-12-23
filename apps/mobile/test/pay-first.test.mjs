@@ -128,8 +128,8 @@ test('web app only: never the sideload APK, never a store build', async () => {
   const join = await src('app/join.tsx');
   assert.match(join, /if \(!payFirstAllowed\(appDistribution\(\)\)\) \{ router\.replace\('\/'\); return; \}/);
   // 18+ comes before the checkout, and returns to it.
-  assert.match(join, /if \(!ageConfirmed\) \{ router\.replace\(\{ pathname: '\/age', params: \{ next: 'join' \} \}\); return; \}/);
-  assert.match(await src('app/age.tsx'), /next === 'join' \? router\.replace\('\/join'\) : router\.replace\('\/health-consent'\)/);
+  assert.match(join, /if \(!ageConfirmed\) \{ router\.replace\(\{ pathname: '\/age', params: [^\n]*next: 'join'[^\n]*\); return; \}/);
+  assert.match(await src('app/age.tsx'), /next === 'join' \? join\(\) : router\.replace\('\/health-consent'\)/);
   // The iOS stub stays free of any checkout (App Store 3.1.1).
   assert.doesNotMatch(await src('src/billing/webCheckout.ios.ts'), /precheckout|pay\.rev\.cat/);
 });
