@@ -72,12 +72,17 @@ export default function IntakeScreenRoute() {
   latest.current = answers;
   const advanceFrom = (id: string, nextMode: IntakeMode | undefined = mode) => go(stepScreen(latest.current, id, 1, nextMode));
 
+  // The plan cards are for an account (the tabs' rule). A link to them opened signed out is dropped
+  // for this visit: the answers stay, and the summary's save box leads there the ordinary way.
+  const planLinkRefused = useRef(false);
+  if (status === 'signed_out' && params.q === 'plan') planLinkRefused.current = true;
   // Resume: a deep link to a hidden question goes to the cursor; a cursor that no longer exists goes to the first open question.
   const cursor = useMemo(() => {
     const stored = draft.cursor;
     const known = all.some((s) => s.id === stored) ? stored : resumeCursor(answers, mode);
-    return resolveDeepLink(answers, params.q, known, mode);
-  }, [all, answers, draft.cursor, mode, params.q]);
+    const target = resolveDeepLink(answers, planLinkRefused.current ? undefined : params.q, known, mode);
+    return status === 'signed_out' && target === 'plan' ? 'summary' : target;
+  }, [all, answers, draft.cursor, mode, params.q, status]);
   const needsInterview = !draft.installedVersion && cursor !== 'games' && Array.isArray(answers.games)
     && answers.games.length > 0 && !confirmedInterview(answers);
   const screen: IntakeScreen = all.find((s) => s.id === cursor) ?? onPath[0]!;
