@@ -423,12 +423,31 @@ test('turning off removes what forwarding made and nothing else; a new address k
   assert.equal(await count('commitments', user.id), 1, 'what is already on their list stays');
 });
 
+test('ten refused messages in an hour pause the address, and turning on again lifts it', async () => {
+  const user = await member();
+  reset({ signals: [ask()], subscriptions: [] });
+  for (let i = 0; i < 10; i += 1) await send(user, forward(user, BODY, { from: 'stranger@example.com', headers: [stamp('example.com')] }));
+  // Past the ten-minute rate window, so only the pause can refuse the next one.
+  await h.admin(`update public.mail_forwarding_receipts set created_at = created_at - interval '11 minutes' where user_id = $1`, [user.id]);
+  const closed = await send(user, forward(user, BODY));
+  assert.deepEqual([closed.rejected, closed.read, world.modelCalls.length], ['This address does not accept mail.', false, 0]);
+  assert.equal((await route(user, 'GET', '/v1/mail-forwarding')).body.paused, true);
+  assert.equal((await route(user, 'POST', '/v1/mail-forwarding')).status, 200);
+  const open = await send(user, forward(user, BODY));
+  assert.deepEqual([open.rejected, await count('message_signals', user.id)], [null, 1], open.logs.join('\n'));
+});
+
 test('account deletion takes every forwarding table with it; old rows are swept', async () => {
   const user = await member();
   reset({ signals: [], subscriptions: [{ service: 'Streamly', amount: 10, currency: 'USD', date: '2026-10-30', cadence: 'monthly', finding: 'none', quote: 'Streamly monthly plan: $10', confidence: 0.95 }] });
   await send(user, forward(user, 'Streamly monthly plan: $10'));
   const tables = ['mail_forwarding_addresses', 'mail_forwarding_mailboxes', 'mail_forwarding_receipts', 'mail_forwarding_subscription_facts'];
   for (const table of tables) assert.equal(await count(table, user.id), 1, table);
+  const exported = (await h.as(user.id, 'select public.apm_data_rights_export() e')).rows[0].e;
+  for (const table of tables) assert.equal(exported[table].length, 1, `${table} is in the member's export`);
+  assert.equal(exported.mail_forwarding_addresses[0].lookup_hash, undefined);
+  assert.equal(exported.mail_forwarding_addresses[0].address_ciphertext, undefined);
+  assert.equal(exported.mail_forwarding_mailboxes[0].mailbox_hash, undefined);
   await h.admin(`update public.mail_forwarding_receipts set created_at = now() - interval '31 days' where user_id = $1`, [user.id]);
   await h.admin(`update public.mail_forwarding_subscription_facts set charged_on = current_date - 500, created_at = now() - interval '14 months' where user_id = $1`, [user.id]);
   await call({ op: 'sweep', env: OFF });
