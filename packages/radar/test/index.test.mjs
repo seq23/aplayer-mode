@@ -206,3 +206,35 @@ test('calendar conflicts are found across connected accounts and name each accou
   assert.equal(conflicts.length, 1, 'work vs personal is a conflict; the same invite on both is not');
   assert.deepEqual(conflicts[0].sourceRefs.map((ref) => ref.label).sort(), ['Personal', 'Work']);
 });
+
+// Gmail by forwarding (docs/42): the same signals Outlook mail writes, read from a hand-forwarded email.
+function forwardedAsk({ sourceRef, dueAt, status = 'understood' }) {
+  const base = graph([], []);
+  base.commitments = [{
+    id: 'c-fwd', userId: 'user-1', title: 'Send the signed proposal', owner: 'user', status, dueAt,
+    provenance: { kind: 'observed', sourceType: 'gmail', sourceRef, createdAt: now.toISOString(), confidence: 0.9 },
+  }];
+  return buildRadarItems(base, { now }).filter((item) => item.relatedCommitmentId === 'c-fwd');
+}
+
+test('an untouched ask from a forwarded email leaves Radar more than 7 days after its date', () => {
+  const eightDaysAgo = '2026-09-28T12:00:00.000Z';
+  const sevenDaysAgo = '2026-09-29T12:00:00.000Z';
+  assert.equal(forwardedAsk({ sourceRef: 'fwd:abc', dueAt: sevenDaysAgo }).length, 1);
+  assert.equal(forwardedAsk({ sourceRef: 'fwd:abc', dueAt: eightDaysAgo }).length, 0);
+  assert.equal(forwardedAsk({ sourceRef: 'fwd:abc', dueAt: eightDaysAgo, status: 'scheduled' }).length, 1, 'one the member touched stays');
+  assert.equal(forwardedAsk({ sourceRef: 'AAMk-outlook', dueAt: eightDaysAgo }).length, 1, 'Outlook asks are unchanged');
+});
+
+test('a subscription flag from a forwarded email is named as Gmail, not Outlook', () => {
+  const base = graph([], []);
+  base.entitlement = { plan: 'life_os', status: 'active' };
+  base.messageSignals = [{
+    id: 's-fwd', userId: 'user-1', connectionId: null, provider: 'google', externalMessageId: 'fwd:abc',
+    signalType: 'subscription_price_rise', summary: 'Streamly', confidence: 0.95,
+    dueAt: '2026-11-06T12:00:00.000Z', observedAt: now.toISOString(),
+  }];
+  const [item] = buildRadarItems(base, { now }).filter((entry) => entry.id === 'radar:subscription:s-fwd');
+  assert.equal(item.summary, 'Check the email you forwarded for details.');
+  assert.deepEqual(item.sourceRefs, [{ sourceType: 'gmail', sourceRef: 'fwd:abc' }]);
+});

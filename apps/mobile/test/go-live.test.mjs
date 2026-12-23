@@ -36,7 +36,7 @@ test('store and web builds point at the same API and the hosted Terms and Privac
 });
 
 test('the legal pages are real, dated, and name the entity and contact', async () => {
-  const dated = { 'public/terms/index.html': '2026-12-22', 'public/privacy/index.html': '2026-12-04', 'public/privacy/consumer-health/index.html': '2026-10-08' };
+  const dated = { 'public/terms/index.html': '2026-12-22', 'public/privacy/index.html': '2026-12-23', 'public/privacy/consumer-health/index.html': '2026-10-08' };
   for (const [page, date] of Object.entries(dated)) {
     const html = await read(page);
     assert.match(html, new RegExp(`Last updated ${date}`));
@@ -147,4 +147,17 @@ test('the calendar guard fails on every mismatch between the policy, the prompt 
   assert.ok(calendarClaimsAgree({ policy, code, prompt: 'Allow A Player Mode to read your calendars.', appVersion: app.version }).some((p) => /permission prompt/.test(p)));
   // Old builds that read every calendar stay matched: policy, prompt and code agree.
   assert.deepEqual(calendarClaimsAgree({ policy: noChoicePolicy, code: readsAllCode, prompt: 'A Player Mode reads the events in all calendars on this phone.', appVersion: '1.0' }), []);
+});
+
+// The page says APM does not ask for Gmail, so the line about how long email is kept must say whose
+// email it means: the Outlook mail a person connects (app walk, 23 Dec 2026).
+test('every privacy line about keeping email names Outlook, and the code asks Google for no mail', async () => {
+  const privacy = await read('public/privacy/index.html');
+  const kept = [...privacy.matchAll(/<li>([^<]*[Ee]mail content[^<]*?only as long[^<]*)<\/li>/g)].map((m) => m[1]);
+  assert.equal(kept.length, 1, 'one retention line for email content');
+  assert.match(kept[0], /Outlook mail/);
+  assert.match(kept[0], /does not ask for Gmail access/);
+  const oauth = await readFile(new URL('../../../services/api/src/connectors/oauth.ts', import.meta.url), 'utf8');
+  assert.match(oauth, /if \(kind === 'email'\) throw new Error\('outlook_mail_required'\)/);
+  assert.doesNotMatch(oauth, /auth\/gmail/);
 });

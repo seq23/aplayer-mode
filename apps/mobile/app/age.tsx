@@ -7,6 +7,7 @@ import { AgeGateView } from '../src/components/consent/ConsentViews';
  * payment, before the setup questions.
  */
 export default function AgeScreen() {
-  const { next } = useLocalSearchParams<{ next?: string }>();
-  return <AgeGateView onConfirmed={() => (next === 'join' ? router.replace('/join') : router.replace('/health-consent'))} />;
+  const { next, plan } = useLocalSearchParams<{ next?: string; plan?: string }>();
+  const join = () => router.replace(plan === undefined ? '/join' : { pathname: '/join', params: { plan } });
+  return <AgeGateView onConfirmed={() => (next === 'join' ? join() : router.replace('/health-consent'))} />;
 }

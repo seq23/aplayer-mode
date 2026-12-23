@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { Body, Button, Card, LoadingState, Screen } from '../src/components/ui';
-import { fetchBillingOffering, fetchFoundingPlaces } from '../src/api/apmApi';
+import { fetchBillingOffering, fetchFoundingPlaces, fetchProductPlan } from '../src/api/apmApi';
 import { useSession } from '../src/state/session';
 import { useConsent } from '../src/state/consent';
 import { appDistribution } from '../src/billing/purchases';
+import { JOIN_GUARD_COPY, PLAN_LINK_COPY, heldPlanName, joinPlanLink } from '../src/billing/joinPlans';
 import { FOUNDING_PACKAGE_ID, JOIN_COPY, STANDARD_PACKAGE_ID, foundingCheckoutUrl, joinOfferFor, payFirstAllowed, pendingCheckout, standardCheckoutUrl, type JoinOffer } from '../src/billing/precheckout';
 import { WEB_CHECKOUT_COPY, WEB_PURCHASE_LINKS, webCheckoutFor } from '../src/billing/webCheckout';
 
@@ -19,6 +20,14 @@ import { WEB_CHECKOUT_COPY, WEB_PURCHASE_LINKS, webCheckoutFor } from '../src/bi
  * the server's offering decides; otherwise the public count (GET /v1/billing/founding). Once the
  * Founding 100 is full the page says so and offers the standard Executive Roundtable checkout at
  * its normal price; when the count cannot be read it opens no checkout and offers Try again.
+ *
+ * ?plan= (the higher cards on aplayermode.com, see src/billing/joinPlans.ts) says why that plan
+ * is not sold from the link and opens nothing; an unknown name does the same. An account that
+ * already holds a paid plan is never sent to a second checkout.
+ *
+ * The free web preview shows the phone app, so this page goes home there unless a walk stores
+ * PREVIEW_BUILD_KEY (src/preview/flag.ts) to see the website build of it; that build holds no
+ * checkout address.
  */
 export default function JoinScreen() {
   const { status, accessToken, user, isAnonymous } = useSession();
@@ -27,17 +36,25 @@ export default function JoinScreen() {
   const [offer, setOffer] = useState<JoinOffer>();
   const [standardUrl, setStandardUrl] = useState<string>();
   const [round, setRound] = useState(0);
+  const [held, setHeld] = useState<string>();
+  const { plan } = useLocalSearchParams<{ plan?: string }>();
+  const planLink = joinPlanLink(plan);
 
   useEffect(() => {
     if (!payFirstAllowed(appDistribution())) { router.replace('/'); return; }
     if (status === 'loading') return;
-    if (!ageConfirmed) { router.replace({ pathname: '/age', params: { next: 'join' } }); return; }
+    if (!ageConfirmed) { router.replace({ pathname: '/age', params: plan === undefined ? { next: 'join' } : { next: 'join', plan: String(plan) } }); return; }
+    if (planLink) return;
     let active = true;
-    setOffer(undefined); setMessage(undefined); setStandardUrl(undefined);
+    setOffer(undefined); setMessage(undefined); setStandardUrl(undefined); setHeld(undefined);
     (async () => {
       let decided: JoinOffer;
       let url: string | undefined;
       if (accessToken && user?.id && !isAnonymous) {
+        const owned = await fetchProductPlan(accessToken).then((p) => ({ name: heldPlanName(p.entitlement) })).catch(() => undefined);
+        if (!active) return;
+        if (!owned) { setOffer('unknown'); setMessage(JOIN_GUARD_COPY.unread); return; }
+        if (owned.name) { setHeld(owned.name); return; }
         const offering = await fetchBillingOffering(accessToken).catch(() => undefined);
         decided = !offering ? 'unknown' : offering.offering === 'founding' ? 'founding' : 'standard';
         const checkout = webCheckoutFor('web', decided === 'founding');
@@ -58,8 +75,26 @@ export default function JoinScreen() {
       setStandardUrl(url);
     })();
     return () => { active = false; };
-  }, [status, accessToken, user?.id, isAnonymous, ageConfirmed, round]);
+  }, [status, accessToken, user?.id, isAnonymous, ageConfirmed, round, plan]);
 
+  if (planLink) {
+    if (!payFirstAllowed(appDistribution()) || status === 'loading' || !ageConfirmed) return <Screen fullBleed title="Plans"><LoadingState label="One moment" /></Screen>;
+    const copy = PLAN_LINK_COPY[planLink];
+    return (
+      <Screen fullBleed eyebrow={copy.eyebrow} title={copy.title}>
+        <Card>{copy.lines.map((line) => <Body key={line}>{line}</Body>)}</Card>
+        <Button label={JOIN_GUARD_COPY.roundtable} large onPress={() => router.push('/join')} />
+      </Screen>
+    );
+  }
+  if (held) {
+    return (
+      <Screen fullBleed eyebrow="Plans" title={JOIN_GUARD_COPY.heldTitle}>
+        <Card><Body>{JOIN_GUARD_COPY.held(held)}</Body></Card>
+        <Button label={JOIN_GUARD_COPY.heldButton} large onPress={() => router.replace('/settings/plan')} />
+      </Screen>
+    );
+  }
   if (offer === 'standard') {
     return (
       <Screen fullBleed eyebrow={JOIN_COPY.fullEyebrow} title={JOIN_COPY.fullTitle}>
@@ -71,7 +106,7 @@ export default function JoinScreen() {
     );
   }
   return (
-    <Screen fullBleed eyebrow="Founding 100" title={JOIN_COPY.foundingTitle}>
+    <Screen fullBleed eyebrow="Founding 100" title={offer === 'unknown' ? JOIN_GUARD_COPY.unopenedTitle : JOIN_COPY.foundingTitle}>
       {message ? <Card tone="muted"><Body>{message}</Body></Card> : <LoadingState label="Opening the card checkout" />}
       {offer === 'unknown' ? <Button label={JOIN_COPY.tryAgain} icon="refresh-cw" onPress={() => setRound((n) => n + 1)} /> : null}
     </Screen>

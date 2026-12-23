@@ -6,8 +6,9 @@ import { Platform } from 'react-native';
 import Constants, { ExecutionEnvironment } from 'expo-constants';
 import Purchases, { type PurchasesPackage } from 'react-native-purchases';
 import { REVENUECAT_CONFIG, type StoreChannel } from '@apm/policy';
-import { DISTRIBUTION_FLAG, resolveDistribution, type Distribution } from './distribution';
-import { PREVIEW, PREVIEW_COPY } from '../preview/flag';
+import { DISTRIBUTION_FLAG, previewDistribution, resolveDistribution, type Distribution } from './distribution';
+import { PREVIEW, PREVIEW_BUILD_KEY, PREVIEW_COPY } from '../preview/flag';
+import { readSync } from '../intake/storage';
 
 export type BillingAvailability =
   | { available: true; store: StoreChannel }
@@ -16,7 +17,8 @@ export type BillingAvailability =
 /** This build's distribution (store / sideload / web), from EXPO_PUBLIC_APM_DISTRIBUTION; fail closed to store. */
 export function appDistribution(): Distribution {
   // The free web preview shows the PHONE app (a store build): no card checkout, no pay-first door.
-  if (PREVIEW) return 'store';
+  // A walk may ask for the website build of it to open /join; a real build never reads the key.
+  if (PREVIEW) return previewDistribution(Platform.OS, readSync(PREVIEW_BUILD_KEY));
   return resolveDistribution(Platform.OS, DISTRIBUTION_FLAG);
 }
 

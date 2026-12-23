@@ -81,6 +81,7 @@ import { applyModeToPlan, modeView, reconcileModeState, transitionMode, type Mod
 import { personaRosterPayload, resolvePersonaForUser } from './coach/personas';
 import { ACTIVE_TRACK_KEYS } from './coach/tracks';
 import { getModeState, saveModeState } from './modeRepository';
+import { deleteForwardedSubscription, getForwarding, MailForwardingError, turnOffForwarding, turnOnForwarding } from './mailForwarding';
 import { actionErrorResponse, authorizeAction, approveAndMaybeExecuteAction, prepareAction } from './actionEngine';
 import {
   autopilotErrorResponse,
@@ -683,6 +684,37 @@ app.get('/v1/health', (c) => {
   return c.json({ ok: true, service: 'aplayer-mode-api', dataPlatform: 'supabase', time: new Date().toISOString() });
 });
 
+// ---------------------------------------------------------------- Gmail by forwarding (docs/42, migration 0123)
+app.get('/v1/mail-forwarding', async (c) => {
+  const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
+  return c.json(await getForwarding(c.env as ApiEnv, user.id));
+});
+
+// Turn on, or { "newAddress": true } to kill the old address and issue another.
+app.post('/v1/mail-forwarding', async (c) => {
+  const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
+  const body = await c.req.json().catch(() => ({}));
+  try {
+    return c.json(await turnOnForwarding(c.env as ApiEnv, user, body?.newAddress === true));
+  } catch (error) {
+    if (error instanceof MailForwardingError) return c.json({ error: error.code }, error.status);
+    throw error;
+  }
+});
+
+app.delete('/v1/mail-forwarding', async (c) => {
+  const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
+  await turnOffForwarding(c.env as ApiEnv, user.id);
+  return c.json({ on: false });
+});
+
+app.delete('/v1/mail-forwarding/facts/:id', async (c) => {
+  const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
+  const id = z.uuid().safeParse(c.req.param('id'));
+  if (!id.success || !(await deleteForwardedSubscription(c.env as ApiEnv, user.id, id.data))) return c.json({ error: 'not_found' }, 404);
+  return c.json({ deleted: true });
+});
+
 // ---------------------------------------------------------------- consents (migration 0093)
 app.get('/v1/consents', async (c) => {
   const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
@@ -805,7 +837,8 @@ app.post('/v1/billing/reconcile', async (c) => {
 // buyer then signs in with the usual email code. Rate-limited per checkout id.
 app.post('/v1/billing/precheckout/claim', async (c) => {
   // No session: the per-checkout limit alone lets one caller walk new ids into RevenueCat's quota.
-  if (!(await limiterAllows(c.env.RECONCILE_LIMITER, `precheckout-claim:${c.req.header('cf-connecting-ip') ?? 'unknown'}`, 6))) return c.json({ error: 'rate_limited' }, 429);
+  // 'local': the caller has already paid, so a broken counter must not stop them collecting it.
+  if (!(await limiterAllows(c.env.RECONCILE_LIMITER, `precheckout-claim:${c.req.header('cf-connecting-ip') ?? 'unknown'}`, 6, Date.now(), 'local'))) return c.json({ error: 'rate_limited' }, 429);
   const result = await claimPrecheckout(c.env as ApiEnv, await c.req.json().catch(() => null));
   return c.json(result.body, result.status);
 });
@@ -822,10 +855,7 @@ app.post('/v1/billing/precheckout/attach', async (c) => {
 // "Get launch updates" on aplayermode.com (migration 0095): no session; rate-limited per IP.
 app.post('/v1/launch-updates', async (c) => {
   const ip = c.req.header('cf-connecting-ip') ?? 'unknown';
-  const allowed = async () => {
-    if (!c.env.RECONCILE_LIMITER) return true;
-    try { return (await c.env.RECONCILE_LIMITER.limit({ key: `launch-updates:${ip}` })).success; } catch { return true; }
-  };
+  const allowed = () => limiterAllows(c.env.RECONCILE_LIMITER, `launch-updates:${ip}`, 6);
   const result = await launchUpdatesSignup(c.env as ApiEnv, await c.req.json().catch(() => null), allowed);
   return c.json(result.body, result.status);
 });
