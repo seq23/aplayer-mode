@@ -105,7 +105,7 @@ Screens are built only from the primitives in `apps/mobile/src/components/ui.tsx
 - Check every new screen at 390 px in light and dark (the tap-through job, `CLAUDE.md` "Her look at a build").
 - Let text scale: Dynamic Type stays on (lint rule 6).
 - Write in the brand voice: calm, direct, specific ("You said Thursday. Your team remembered.").
-- Frame the product as "your five-person executive team" (Executive Coach, Executive Assistant, Chief of Staff, Accountability Partner, Cognitive Behavioral Mindset Coach).
+- Frame the product as "your five-person executive team" (Executive Coach, Executive Assistant, Chief of Staff, Accountability Partner, Cognitive Mindset Coach, never "Cognitive Behavioral").
 - Show a price only with its terms; show Founding 100 scarcity only as the true live count from the server (`apps/mobile/src/api/apmApi.ts:267`), never invented.
 
 **Don't**
