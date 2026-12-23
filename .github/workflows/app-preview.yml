@@ -138,6 +138,13 @@ jobs:
           git ls-files > "$RUNNER_TEMP/files.txt"
           git diff --name-only "$BASE...HEAD" > "$RUNNER_TEMP/changed.txt"
           node ../boss/scripts/ops/tap-through.mjs --flow "$FLOW" --target http://127.0.0.1:8788/ --out "$RUNNER_TEMP/tap" --changed "$RUNNER_TEMP/changed.txt" --files "$RUNNER_TEMP/files.txt"
+      # A screen that fails to open again looks like an app fault in the walk's report; this is the other side of it.
+      - name: What the preview server said
+        if: always()
+        run: |
+          [ -f "$RUNNER_TEMP/serve.log" ] || exit 0
+          mkdir -p "$RUNNER_TEMP/tap" && cp "$RUNNER_TEMP/serve.log" "$RUNNER_TEMP/tap/serve.log"
+          grep -vE ' (200 OK|304 Not Modified) ' "$RUNNER_TEMP/serve.log" | tail -n 60 || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
