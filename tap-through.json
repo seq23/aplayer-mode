@@ -48,13 +48,22 @@
     {
       "name": "paywall",
       "start": "/",
-      "steps": [
-        {
-          "tap": {
-            "role": "button",
-            "name": "Start: reduce my load"
-          }
+      "storage": {
+        "apm.preview.session.v1": {
+          "kind": "account"
         },
+        "apm.preview.state.v1": {
+          "consents": {
+            "ageConfirmedAt": "2026-11-27T12:00:00.000Z",
+            "healthData": {
+              "decision": "declined",
+              "recordedAt": "2026-11-27T12:00:00.000Z",
+              "policyVersion": "2026-10-08"
+            }
+          }
+        }
+      },
+      "steps": [
         {
           "goto": "/settings/plan"
         },
