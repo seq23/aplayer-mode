@@ -81,6 +81,7 @@ import { applyModeToPlan, modeView, reconcileModeState, transitionMode, type Mod
 import { personaRosterPayload, resolvePersonaForUser } from './coach/personas';
 import { ACTIVE_TRACK_KEYS } from './coach/tracks';
 import { getModeState, saveModeState } from './modeRepository';
+import { deleteForwardedSubscription, getForwarding, MailForwardingError, turnOffForwarding, turnOnForwarding } from './mailForwarding';
 import { actionErrorResponse, authorizeAction, approveAndMaybeExecuteAction, prepareAction } from './actionEngine';
 import {
   autopilotErrorResponse,
@@ -681,6 +682,37 @@ app.get('/v1/health', (c) => {
     return c.json({ ok: false, service: 'aplayer-mode-api', error: 'dev_auth_bypass_configured', message: 'AUTH_DEV_BYPASS_USER_ID must never be set on a deployed Worker; it is ignored, remove it.' }, 503);
   }
   return c.json({ ok: true, service: 'aplayer-mode-api', dataPlatform: 'supabase', time: new Date().toISOString() });
+});
+
+// ---------------------------------------------------------------- Gmail by forwarding (docs/42, migration 0123)
+app.get('/v1/mail-forwarding', async (c) => {
+  const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
+  return c.json(await getForwarding(c.env as ApiEnv, user.id));
+});
+
+// Turn on, or { "newAddress": true } to kill the old address and issue another.
+app.post('/v1/mail-forwarding', async (c) => {
+  const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
+  const body = await c.req.json().catch(() => ({}));
+  try {
+    return c.json(await turnOnForwarding(c.env as ApiEnv, user, body?.newAddress === true));
+  } catch (error) {
+    if (error instanceof MailForwardingError) return c.json({ error: error.code }, error.status);
+    throw error;
+  }
+});
+
+app.delete('/v1/mail-forwarding', async (c) => {
+  const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
+  await turnOffForwarding(c.env as ApiEnv, user.id);
+  return c.json({ on: false });
+});
+
+app.delete('/v1/mail-forwarding/facts/:id', async (c) => {
+  const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
+  const id = z.uuid().safeParse(c.req.param('id'));
+  if (!id.success || !(await deleteForwardedSubscription(c.env as ApiEnv, user.id, id.data))) return c.json({ error: 'not_found' }, 404);
+  return c.json({ deleted: true });
 });
 
 // ---------------------------------------------------------------- consents (migration 0093)

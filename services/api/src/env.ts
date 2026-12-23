@@ -25,6 +25,8 @@ export interface CoachMediaR2Bucket {
 }
 
 export interface ApiEnv {
+  /** 'true' turns on Gmail by forwarding (mailForwarding.ts). Anything else refuses at the door and keeps nothing. */
+  MAIL_FORWARDING_INGEST?: string;
   SUPABASE_URL?: string;
   SUPABASE_PUBLISHABLE_KEY?: string;
   /** Server-only Supabase secret key: agenda-locking writes (0028) and the scheduled Morning Trigger. Never in the mobile bundle. */

@@ -50,6 +50,9 @@ function commitmentItem(commitment: Commitment, graph: LifeGraphSnapshot, now: D
   if (['verified','closed','dismissed','corrected'].includes(commitment.status) || !commitment.dueAt) return null;
   const days = daysUntilDate(commitment.dueAt, now);
   if (days === undefined || days > 7) return null;
+  // An ask read from a hand-forwarded email that the member never touched leaves Radar a week after its
+  // date: nothing tells the app it was answered (docs/42). The commitment itself stays on their list.
+  if (commitment.provenance.sourceRef?.startsWith('fwd:') && commitment.status === 'understood' && days < -7) return null;
   const goal = commitment.goalId ? graph.goals.find((candidate) => candidate.id === commitment.goalId) : undefined;
   const overdue = days < 0;
   const soon = days <= 1;
@@ -427,10 +430,11 @@ export function buildRadarItems(graph: LifeGraphSnapshot, options: RadarBuildOpt
       items.push({
         id: `radar:subscription:${signal.id}`, userId: graph.identity.userId, type: 'recurring',
         headline: signal.signalType === 'subscription_price_rise' ? `${signal.summary} may cost more now` : `${signal.summary} may be unused`,
-        summary: cancel ? 'Review the cancellation email on Today if you want to end the subscription.' : 'Check the notice in Outlook Mail for details.',
+        summary: cancel ? 'Review the cancellation email on Today if you want to end the subscription.'
+          : signal.provider === 'google' ? 'Check the email you forwarded for details.' : 'Check the notice in Outlook Mail for details.',
         status: 'open', severity: 'medium', confidence: signal.confidence,
         importance: 0.65, urgency: 0.5, goalAlignment: 0.5, consequence: 0.65,
-        sourceRefs: [{ sourceType: 'outlook', sourceRef: signal.externalMessageId }],
+        sourceRefs: [{ sourceType: signal.provider === 'google' ? 'gmail' : 'outlook', sourceRef: signal.externalMessageId }],
         reasonCodes: [signal.signalType === 'subscription_price_rise' ? 'subscription.price_rise' : 'subscription.unused'],
         createdAt: signal.observedAt, firstRelevantAt: signal.observedAt, expiresAt: signal.dueAt,
       });

@@ -17,6 +17,8 @@
     "@apm/privacy": "0.1.0",
     "@apm/radar": "0.1.0",
     "hono": "^4.9.0",
+    "mailauth": "^8.2.3",
+    "postal-mime": "^4.3.0",
     "zod": "^4.0.0"
   },
   "devDependencies": {
