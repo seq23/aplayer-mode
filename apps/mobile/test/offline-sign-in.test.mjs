@@ -44,7 +44,7 @@ const stubs = {
   flag: `export const PREVIEW = false; export const PREVIEW_DEAD_NETWORK_CODE = '000000';`,
   signInOptions: `export const friendlyAuthError = (message) => message;`,
   ui: names('Body Button Card CardTitle LinkButton LoadingState Screen'),
-  theme: `export const ThemeProvider = 'ThemeProvider'; export const useTheme = () => ({ colors: { bg: 'bg' }, scheme: 'light', type: { cardTitle: {} } });`,
+  theme: `export const ThemeProvider = 'ThemeProvider'; export const spacing = { md: 16 };export const useTheme = () => ({ colors: { bg: 'bg' }, scheme: 'light', type: { cardTitle: {} } });`,
   session: `export const SessionProvider = 'SessionProvider'; export const useSession = () => globalThis.__world.session;`,
   consent: `export const ConsentProvider = 'ConsentProvider'; export const useConsent = () => ({ ageConfirmed: true });`,
   robots: `export const applyRobots = () => {};`, askForRating: `export const noteAppOpened = async () => {};`,
@@ -86,7 +86,7 @@ test.before(async () => {
     },
   }, /^(react|react\/jsx-runtime|react-native|expo-secure-store|expo-apple-authentication|expo-crypto|expo-linking|expo-web-browser)$|\/(billing\/purchases|integrations\/push|integrations\/authStart|api\/apmApi|intake\/storage|preview\/flag|auth\/signInOptions|theme)$|^\.\/ui$/);
   joinFile = await bundle('join', { entryPoints: [join(appDir, 'app/join.tsx')] },
-    /^(react|react\/jsx-runtime|expo-router)$|\/(components\/ui|api\/apmApi|state\/session|state\/consent|billing\/purchases)$/);
+    /^(react|react\/jsx-runtime|react-native|expo-router)$|\/(components\/ui|api\/apmApi|state\/session|state\/consent|billing\/purchases|theme)$/);
   layoutFile = await bundle('layout', { entryPoints: [join(appDir, 'app/_layout.tsx')] }, /^(react|react\/jsx-runtime|react-native|expo-router|expo-web-browser)$|^\.\.\/src\//);
 });
 test.after(async () => { if (outDir) await rm(outDir, { recursive: true, force: true }); });
@@ -281,7 +281,9 @@ for (const [history, went] of [[true, ['back']], [false, ['replace', '/']]]) {
     assert.equal(screen.props.fullBleed, undefined, 'the normal screen, not the full-bleed one');
     const header = elements(tree).find((n) => n.type === 'StackScreen').props.options;
     assert.equal(header.headerShown, true);
-    const back = header.headerLeft();
+    const corner = header.headerLeft();
+    assert.equal(corner.props.style.paddingHorizontal, 16, 'Back is not flush against the screen edge');
+    const back = corner.props.children;
     assert.equal(back.props.label, 'Back');
     back.props.onPress();
     assert.deepEqual(world.routes, [went]);
