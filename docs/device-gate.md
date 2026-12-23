@@ -23,3 +23,9 @@ Two Release `.app` builds are made per commit with **zero secrets**:
 ```sh
 npx tsx node_modules/@seq23/device-gate/src/cli.ts lint --dir "$PWD/apps/mobile/scripts/device-gate"
 ```
+
+## Store builds
+
+`ios-store-build.yml` first runs `scripts/store-gate.sh` on Linux. It refuses, naming the files, when any file in the gate's
+`paths` differs from the last commit on main whose `gate / merge` was green, and when it cannot read that answer. To clear a
+refusal: `gh workflow run device-gate.yml --ref main`, wait for green, start the store build again. It covers iOS only.

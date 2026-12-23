@@ -53,3 +53,5 @@ jobs:
       - name: Bundle the app (Metro must resolve workspace sources)
         run: npx expo export --platform web --output-dir "$RUNNER_TEMP/web-export"
         working-directory: apps/mobile
+      - name: The store build refuses an app the iPhone test has not seen
+        run: bash scripts/store-gate.test.sh
