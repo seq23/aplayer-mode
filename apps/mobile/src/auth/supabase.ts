@@ -112,3 +112,13 @@ export function getSupabaseClient(): SupabaseClient {
 
   return client;
 }
+
+/**
+ * For "Try again" on the offline screen. After a refresh fails, auth-js answers from memory for
+ * 60 s without calling the server, so a second try needs a new client. The stored sign-in is kept.
+ */
+export async function resetSupabaseClient(): Promise<void> {
+  const old = client;
+  client = null;
+  await old?.auth.dispose();
+}

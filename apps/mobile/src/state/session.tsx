@@ -1,10 +1,10 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Platform } from 'react-native';
-import type { Session, User } from '@supabase/supabase-js';
+import { isAuthRetryableFetchError, type Session, type User } from '@supabase/supabase-js';
 import * as Crypto from 'expo-crypto';
 import * as Linking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
-import { getSupabaseClient, isSupabaseConfigured } from '../auth/supabase';
+import { getSupabaseClient, isSupabaseConfigured, resetSupabaseClient } from '../auth/supabase';
 import { forgetBillingUser, identifyBillingUser } from '../billing/purchases';
 import { disableApmPushForSignOut } from '../integrations/push';
 import { apiBaseUrl, mergeAnonymousIntakeDraft, previewSample, reviewerSignIn, saveDisplayName, setAccessTokenRefresher } from '../api/apmApi';
@@ -34,6 +34,10 @@ export interface AccountResult {
 
 interface SessionContextValue {
   status: SessionStatus;
+  /** The sign-in could not be checked because the server was not reached (status stays 'loading'). */
+  offline: boolean;
+  /** Checks the sign-in again; resolves when the answer (or another failure) is in. */
+  retrySession: () => Promise<void>;
   session: Session | null;
   user: User | null;
   accessToken?: string;
@@ -91,6 +95,8 @@ function PreviewSessionProvider({ children }: { children: ReactNode }) {
     } as unknown as Session) : null;
     return {
       status: account ? 'signed_in' : 'signed_out',
+      offline: false,
+      retrySession: async () => undefined,
       session,
       user: session?.user ?? null,
       ...(session ? { accessToken: session.access_token } : {}),
@@ -129,6 +135,11 @@ function LiveSessionProvider({ children }: { children: ReactNode }) {
   const emailMode = useRef<'link' | 'signin' | 'existing' | 'review'>('signin');
   // The anonymous session's token, kept while signing in to an existing account (merge proof).
   const anonymousToken = useRef<string | undefined>(undefined);
+  // The sign-in could not be checked (the server was not reached). `status` stays 'loading', so
+  // every guard waits: she is neither sent to the signed-out page nor let into anything.
+  const [offline, setOffline] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const checked = useRef<() => void>(() => undefined);
 
   useEffect(() => {
     if (!isSupabaseConfigured()) {
@@ -141,17 +152,21 @@ function LiveSessionProvider({ children }: { children: ReactNode }) {
     setAccessTokenRefresher(async () => (await supabase.auth.refreshSession()).data.session?.access_token);
     void supabase.auth.getSession().then(({ data, error: sessionError }) => {
       if (!active) return;
-      if (sessionError) {
-        console.warn('APM session restore failed', sessionError.message);
-        setSession(null);
-        setStatus('signed_out');
-        return;
-      }
+      checked.current();
+      if (sessionError) console.warn('APM session restore failed', sessionError.message);
+      // No answer from the server is not "signed out": the sign-in is still on the device.
+      // A refused (expired or revoked) sign-in is a different error and still signs out.
+      const unreached = isAuthRetryableFetchError(sessionError);
+      setOffline(unreached);
+      if (unreached) return;
       setSession(data.session);
       setStatus(data.session ? 'signed_in' : 'signed_out');
     });
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, nextSession) => {
       if (!active) return;
+      // The library also sends an empty first event when it could not reach the server; getSession above says which it was.
+      if (event === 'INITIAL_SESSION' && !nextSession) return;
+      setOffline(false);
       setError(undefined);
       setSession(nextSession);
       setStatus(nextSession ? 'signed_in' : 'signed_out');
@@ -161,7 +176,7 @@ function LiveSessionProvider({ children }: { children: ReactNode }) {
       setAccessTokenRefresher(undefined);
       subscription.unsubscribe();
     };
-  }, []);
+  }, [attempt]);
 
   // RevenueCat app user id = Supabase user id (docs/33); forgotten on sign-out.
   const userId = session?.user?.id;
@@ -205,6 +220,11 @@ function LiveSessionProvider({ children }: { children: ReactNode }) {
 
     return {
       status,
+      offline,
+      retrySession: async () => {
+        await resetSupabaseClient();
+        await new Promise<void>((done) => { checked.current = done; setAttempt((n) => n + 1); });
+      },
       session,
       user: session?.user ?? null,
       accessToken: session?.access_token,
@@ -349,7 +369,7 @@ function LiveSessionProvider({ children }: { children: ReactNode }) {
         }
       },
     };
-  }, [error, firstName, isAnonymous, session, status]);
+  }, [error, firstName, isAnonymous, offline, session, status]);
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }

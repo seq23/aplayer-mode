@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { router, useLocalSearchParams } from 'expo-router';
-import { Body, Button, Card, LoadingState, Screen } from '../src/components/ui';
+import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { Body, Button, Card, LinkButton, LoadingState, Screen } from '../src/components/ui';
 import { fetchBillingOffering, fetchFoundingPlaces, fetchProductPlan } from '../src/api/apmApi';
 import { useSession } from '../src/state/session';
 import { useConsent } from '../src/state/consent';
@@ -81,7 +81,9 @@ export default function JoinScreen() {
     if (!payFirstAllowed(appDistribution()) || status === 'loading' || !ageConfirmed) return <Screen fullBleed title="Plans"><LoadingState label="One moment" /></Screen>;
     const copy = PLAN_LINK_COPY[planLink];
     return (
-      <Screen fullBleed eyebrow={copy.eyebrow} title={copy.title}>
+      <Screen eyebrow={copy.eyebrow} title={copy.title}>
+        {/* A visible way back. A link straight from the website has no history, so Back goes to the app's start. */}
+        <Stack.Screen options={{ headerShown: true, title: 'Plans', headerLeft: () => <LinkButton label="Back" onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} /> }} />
         <Card>{copy.lines.map((line) => <Body key={line}>{line}</Body>)}</Card>
         <Button label={JOIN_GUARD_COPY.roundtable} large onPress={() => router.push('/join')} />
       </Screen>

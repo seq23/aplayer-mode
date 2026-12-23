@@ -1,0 +1,278 @@
+// "Could not reach the server" is not "signed out". The REAL session provider, Supabase client,
+// auth-js and offline screen run here; only React's renderer, the phone modules and the network are
+// stand-ins. Also: the plan-link screen on /join has a working Back.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { build } from 'esbuild';
+
+const appDir = fileURLToPath(new URL('../', import.meta.url));
+const STORAGE_KEY = 'sb-apmtest-auth-token';
+let outDir; let copies = 0;
+
+const names = (list) => list.split(' ').map((n) => `export const ${n} = '${n}';`).join('\n');
+const stubs = {
+  react: `export const createContext = (value) => { const context = { value }; context.Provider = context; return context; };
+    export const useContext = (context) => context.value;
+    export const useState = (initial) => globalThis.__react.state(initial);
+    export const useRef = (initial) => globalThis.__react.slot(() => ({ current: initial }));
+    export const useMemo = (fn) => fn(); export const useCallback = (fn) => fn;
+    export const useEffect = (fn, deps) => globalThis.__react.effect(fn, deps);`,
+  'react/jsx-runtime': `export const jsx = (type, props) => ({ type, props }); export const jsxs = jsx; export const Fragment = 'Fragment';`,
+  'react-native': `export const Platform = { OS: 'web' }; export const View = 'View'; export const StyleSheet = { absoluteFill: {} };
+    export const AppState = { addEventListener: () => ({ remove() {} }) };`,
+  'expo-secure-store': `export const getItemAsync = async () => null; export const setItemAsync = async () => {}; export const deleteItemAsync = async () => {};`,
+  'expo-crypto': `export const randomUUID = () => 'id';`,
+  'expo-linking': `export const createURL = (path) => path;`,
+  'expo-web-browser': `export const openAuthSessionAsync = async () => ({ type: 'cancel' });`,
+  'expo-router': `export const Redirect = 'Redirect'; export const Stack = { Screen: 'StackScreen' };
+    export const router = { replace: (to) => globalThis.__world.routes.push(['replace', to]), push: () => {},
+      back: () => globalThis.__world.routes.push(['back']), canGoBack: () => globalThis.__world.history };
+    export const useLocalSearchParams = () => globalThis.__world.params;`,
+  purchases: `export const forgetBillingUser = async () => {}; export const identifyBillingUser = async () => {};
+    export const appDistribution = () => 'web';`,
+  push: `export const disableApmPushForSignOut = async () => {};`,
+  apmApi: `export const apiBaseUrl = () => ''; export const mergeAnonymousIntakeDraft = async () => ({}); export const previewSample = () => undefined;
+    export const reviewerSignIn = async () => ({}); export const saveDisplayName = async () => {}; export const setAccessTokenRefresher = () => {};
+    export const fetchBillingOffering = async () => ({}); export const fetchFoundingPlaces = async () => ({}); export const fetchProductPlan = async () => ({});`,
+  authStart: `export const authStartUrl = () => ''; export const openAuthSheet = async () => ({ type: 'cancel' });`,
+  storage: `export const readSync = () => undefined; export const writeSync = () => {}; export const removeSync = () => {};`,
+  flag: `export const PREVIEW = false; export const PREVIEW_DEAD_NETWORK_CODE = '000000';`,
+  signInOptions: `export const friendlyAuthError = (message) => message;`,
+  ui: names('Body Button Card CardTitle LinkButton LoadingState Screen'),
+  theme: `export const useTheme = () => ({ colors: { bg: 'bg' } });`,
+  session: `export const useSession = () => globalThis.__world.session;`,
+  consent: `export const useConsent = () => ({ ageConfirmed: true });`,
+};
+
+async function bundle(name, options, stubbed) {
+  const outfile = join(outDir, `${name}.mjs`);
+  await build({
+    ...options, outfile, bundle: true, format: 'esm', platform: 'browser', jsx: 'automatic', logLevel: 'silent',
+    define: {
+      'process.env.EXPO_PUBLIC_SUPABASE_URL': '"https://apmtest.supabase.co"',
+      'process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY': '"sb_publishable_test"',
+      'process.env.EXPO_PUBLIC_RC_WEB_PURCHASE_URL': '""', 'process.env.EXPO_PUBLIC_RC_WEB_PURCHASE_URL_FOUNDING': '""', 'process.env.EXPO_PUBLIC_RC_WEB_PURCHASE_URL_COACH': '""',
+    },
+    plugins: [{
+      name: 'stand-ins',
+      setup(b) {
+        b.onResolve({ filter: stubbed }, (a) => ({ path: a.path in stubs ? a.path : a.path.split('/').pop(), namespace: 'stand-in' }));
+        b.onLoad({ filter: /.*/, namespace: 'stand-in' }, (a) => ({ contents: stubs[a.path], loader: 'js' }));
+      },
+    }],
+  });
+  return outfile;
+}
+
+let appFile; let joinFile;
+test.before(async () => {
+  outDir = await mkdtemp(join(tmpdir(), 'apm-offline-'));
+  await writeFile(join(outDir, 'package.json'), '{"type":"module"}');
+  appFile = await bundle('app', {
+    stdin: {
+      contents: `export { SessionProvider, useSession } from './src/state/session';
+        export { OfflineGate } from './src/components/OfflineGate';
+        export { resetSupabaseClient } from './src/auth/supabase';`,
+      resolveDir: appDir, loader: 'js',
+    },
+  }, /^(react|react\/jsx-runtime|react-native|expo-secure-store|expo-crypto|expo-linking|expo-web-browser)$|\/(billing\/purchases|integrations\/push|integrations\/authStart|api\/apmApi|intake\/storage|preview\/flag|auth\/signInOptions|theme)$|^\.\/ui$/);
+  joinFile = await bundle('join', { entryPoints: [join(appDir, 'app/join.tsx')] },
+    /^(react|react\/jsx-runtime|expo-router)$|\/(components\/ui|api\/apmApi|state\/session|state\/consent|billing\/purchases)$/);
+});
+test.after(async () => { if (outDir) await rm(outDir, { recursive: true, force: true }); });
+
+/** Enough of React for one component: state re-renders, effects run when their deps change. */
+function mount(type, props) {
+  const view = { out: undefined, slots: [], dead: false, queued: false };
+  let index = 0; let pending = [];
+  const react = {
+    slot(make) { const i = index++; return (view.slots[i] ??= make()); },
+    state(initial) {
+      const box = react.slot(() => {
+        const made = { value: typeof initial === 'function' ? initial() : initial };
+        made.set = (next) => {
+          const value = typeof next === 'function' ? next(made.value) : next;
+          if (Object.is(value, made.value)) return;
+          made.value = value;
+          if (!view.queued && !view.dead) { view.queued = true; queueMicrotask(() => { view.queued = false; if (!view.dead) render(); }); }
+        };
+        return made;
+      });
+      return [box.value, box.set];
+    },
+    effect(fn, deps) {
+      const box = react.slot(() => ({}));
+      if (!box.deps || !deps || deps.some((d, i) => !Object.is(d, box.deps[i]))) pending.push(() => { box.cleanup?.(); box.cleanup = fn(); box.deps = deps ?? []; });
+    },
+  };
+  function render() {
+    index = 0; pending = [];
+    globalThis.__react = react;
+    view.out = type(props);
+    for (const run of pending) run();
+  }
+  view.unmount = () => { view.dead = true; for (const box of view.slots) box?.cleanup?.(); };
+  render();
+  return view;
+}
+
+const elements = (node, seen = []) => {
+  if (Array.isArray(node)) node.forEach((n) => elements(n, seen));
+  else if (node && typeof node === 'object' && node.props) { seen.push(node); Object.values(node.props).forEach((v) => elements(v, seen)); }
+  return seen;
+};
+
+const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+const user = { id: '00000000-0000-4000-8000-000000000001', aud: 'authenticated', role: 'authenticated', email: 'member@example.test', app_metadata: {}, user_metadata: {}, created_at: '2026-01-01T00:00:00Z' };
+const answers = {
+  'no network': () => { throw new TypeError('Failed to fetch'); },
+  'server down': () => json(503, { message: 'unavailable' }),
+  refused: () => json(400, { error: 'invalid_grant', error_description: 'Invalid Refresh Token: Refresh Token Not Found', code: 'refresh_token_not_found', msg: 'Invalid Refresh Token' }),
+  renewed: () => json(200, { access_token: 'new-access', refresh_token: 'new-refresh', token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, user }),
+};
+
+/** A fresh app on a device that holds an expired sign-in (or none), with the server answering as `server` says. */
+async function start(t, { server = 'no network', stored = true } = {}) {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: Date.parse('2026-12-01T12:00:00Z') });
+  const kept = new Map();
+  if (stored) kept.set(STORAGE_KEY, JSON.stringify({ access_token: 'old-access', refresh_token: 'old-refresh', token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) - 60, user }));
+  const localStorage = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => { kept.set(k, String(v)); }, removeItem: (k) => { kept.delete(k); } };
+  const net = { server, calls: [] };
+  const set = (name, value) => Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
+  set('localStorage', localStorage);
+  set('window', { localStorage, addEventListener() {}, removeEventListener() {}, location: { href: 'https://app.example.test/' } });
+  set('document', { visibilityState: 'visible' });
+  set('BroadcastChannel', undefined);
+  t.mock.method(globalThis, 'fetch', async (input) => { net.calls.push(String(input)); return answers[net.server](); });
+  t.mock.method(console, 'warn', () => {});
+  t.mock.method(console, 'error', () => {});
+
+  const app = await import(`${pathToFileURL(appFile).href}?copy=${++copies}`);
+  const outer = app.SessionProvider({ children: null });
+  const provider = mount(outer.type, outer.props);
+  const context = () => provider.out.props.value;
+  /** What the offline screen draws over the app right now: its words, or nothing. */
+  const screen = () => {
+    provider.out.type.value = context();
+    const tree = app.OfflineGate();
+    if (!tree) return null;
+    const all = elements(tree);
+    return {
+      title: all.find((n) => n.type === 'Screen').props.title,
+      retry: all.find((n) => n.type === 'Button').props,
+    };
+  };
+  t.after(async () => {
+    provider.unmount();
+    await app.resetSupabaseClient();
+    delete globalThis.window; delete globalThis.document;
+  });
+  /** Let the library retry and back off on the fake clock until `done`. */
+  const until = async (done, what, seconds = 240) => {
+    for (let i = 0; i < seconds * 4; i += 1) {
+      for (let j = 0; j < 5; j += 1) await new Promise((r) => setImmediate(r));
+      if (done()) return;
+      t.mock.timers.tick(250);
+    }
+    assert.fail(`never happened: ${what} (status ${context().status}, offline ${context().offline})`);
+  };
+  return { net, kept, context, until, screen };
+}
+
+const tokenCalls = (net) => net.calls.filter((url) => url.includes('/auth/v1/token')).length;
+
+for (const server of ['no network', 'server down']) {
+  test(`${server} on a refresh: the offline screen, not signed out, and the sign-in is kept`, async (t) => {
+    const app = await start(t, { server });
+    await app.until(() => app.context().offline, 'the offline screen');
+    assert.equal(app.screen().title, "You're offline");
+    assert.equal(app.screen().retry.label, 'Try again');
+    assert.equal(app.context().status, 'loading', 'every guard waits: not signed_out, not signed_in');
+    assert.ok(app.kept.has(STORAGE_KEY), 'the sign-in is still on the device');
+  });
+}
+
+test('a truly expired sign-in: signed out, no offline screen, and the dead sign-in is removed', async (t) => {
+  const app = await start(t, { server: 'refused' });
+  await app.until(() => app.context().status !== 'loading', 'an answer');
+  assert.equal(app.context().status, 'signed_out');
+  assert.equal(app.context().offline, false);
+  assert.equal(app.screen(), null);
+  assert.equal(app.kept.has(STORAGE_KEY), false);
+});
+
+test('nobody signed in on the device, no network: signed out as before, no offline screen', async (t) => {
+  const app = await start(t, { stored: false });
+  await app.until(() => app.context().status !== 'loading', 'an answer');
+  assert.equal(app.context().status, 'signed_out');
+  assert.equal(app.screen(), null);
+});
+
+test('Try again at once, with the network back, asks the server again and signs her in', async (t) => {
+  const app = await start(t);
+  await app.until(() => app.context().offline, 'the offline screen');
+  const before = tokenCalls(app.net);
+  app.net.server = 'renewed';
+  let pressed = false;
+  void app.screen().retry.onPress().then(() => { pressed = true; });
+  await app.until(() => app.context().status === 'signed_in', 'signed in', 5);
+  assert.ok(tokenCalls(app.net) > before, 'the server was asked again');
+  assert.equal(app.screen(), null);
+  await app.until(() => pressed, 'the button finishes', 5);
+});
+
+test('Try again while still offline: stays on the offline screen, sign-in kept', async (t) => {
+  const app = await start(t);
+  await app.until(() => app.context().offline, 'the offline screen');
+  const before = tokenCalls(app.net);
+  let pressed = false;
+  void app.screen().retry.onPress().then(() => { pressed = true; });
+  await app.until(() => pressed, 'the button finishes');
+  assert.ok(tokenCalls(app.net) > before, 'the server was asked again');
+  assert.equal(app.context().offline, true);
+  assert.equal(app.context().status, 'loading');
+  assert.ok(app.kept.has(STORAGE_KEY));
+});
+
+test('Try again when the server now refuses the sign-in: signed out', async (t) => {
+  const app = await start(t);
+  await app.until(() => app.context().offline, 'the offline screen');
+  app.net.server = 'refused';
+  void app.screen().retry.onPress();
+  await app.until(() => app.context().status === 'signed_out', 'signed out');
+  assert.equal(app.screen(), null);
+});
+
+test('left alone, the offline screen goes away by itself once the network is back', async (t) => {
+  const app = await start(t);
+  await app.until(() => app.context().offline, 'the offline screen');
+  app.net.server = 'renewed';
+  await app.until(() => app.context().status === 'signed_in', 'the library renews on its own', 180);
+  assert.equal(app.screen(), null);
+});
+
+/** /join?plan=autopilot, run for real with stand-in router and UI. */
+async function joinScreen(history) {
+  globalThis.__world = { history, routes: [], params: { plan: 'autopilot' }, session: { status: 'signed_out' } };
+  globalThis.__react = { state: (initial) => [initial, () => {}], effect: () => {}, slot: (make) => make() };
+  const Join = (await import(pathToFileURL(joinFile).href)).default;
+  return { world: globalThis.__world, tree: Join({}) };
+}
+
+for (const [history, went] of [[true, ['back']], [false, ['replace', '/']]]) {
+  test(`/join "Not sold from this link yet": a header with Back, ${history ? 'back a screen' : 'to the start when the link was opened directly'}`, async () => {
+    const { world, tree } = await joinScreen(history);
+    const screen = elements(tree).find((n) => n.type === 'Screen');
+    assert.equal(screen.props.fullBleed, undefined, 'the normal screen, not the full-bleed one');
+    const header = elements(tree).find((n) => n.type === 'StackScreen').props.options;
+    assert.equal(header.headerShown, true);
+    const back = header.headerLeft();
+    assert.equal(back.props.label, 'Back');
+    back.props.onPress();
+    assert.deepEqual(world.routes, [went]);
+  });
+}
