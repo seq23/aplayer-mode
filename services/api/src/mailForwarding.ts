@@ -89,16 +89,36 @@ async function readBounded(stream: ReadableStream<Uint8Array>): Promise<Uint8Arr
 type Parsed = Awaited<ReturnType<typeof PostalMime.parse>>;
 
 /**
+ * The raw header block, read strictly: every line is a header with a plain name directly before its colon
+ * (or a folded continuation), with no stray CR or NUL, and exactly one of them is From. Anything else is
+ * refused, because two mail tools may not read it alike.
+ */
+function plainHeadersWithOneFrom(raw: Uint8Array): boolean {
+  const message = new TextDecoder().decode(raw);
+  const end = message.search(/\n\r?\n/);
+  let from = 0;
+  for (const [index, ended] of (end < 0 ? message : message.slice(0, end)).split('\n').entries()) {
+    const line = ended.endsWith('\r') ? ended.slice(0, -1) : ended;
+    if (line.includes('\r') || line.includes('\0')) return false;
+    if (index > 0 && (line.startsWith(' ') || line.startsWith('\t'))) continue;
+    if (!/^[!-9;-~]+:/.test(line)) return false;
+    if (/^from:/i.test(line)) from += 1;
+  }
+  return from === 1;
+}
+
+/**
  * The visible From, only when Cloudflare's own stamp says DMARC passed for its domain. Only the FIRST
  * Authentication-Results field in the raw message counts (RFC 8601): later ones are the sender's words.
  */
-export function provenSender(email: Parsed): string | null {
+export function provenSender(email: Parsed, raw: Uint8Array): string | null {
+  if (!plainHeadersWithOneFrom(raw)) return null;
   const stamp = email.headerLines.find((header) => header.key === 'authentication-results')?.line;
   // Two dmarc results cannot both be trusted (the parser keeps the last). policy.dmarc= is not a result.
   if (!stamp || (stamp.match(/(?<![.\w-])dmarc\s*=/gi)?.length ?? 0) !== 1) return null;
-  const from = email.headers.filter((header) => header.key === 'from');
-  if (from.length !== 1) return null;
-  const addresses = addressParser(from[0]!.value);
+  const from = email.headers.find((header) => header.key === 'from');
+  if (!from) return null;
+  const addresses = addressParser(from.value);
   const address = addresses.length === 1 ? (addresses[0] as { address?: string }).address?.toLowerCase() : undefined;
   if (!address || address.split('@').length !== 2) return null;
   let result: any;
@@ -123,13 +143,17 @@ const subscription = z.object({
 });
 type Subscription = z.infer<typeof subscription>;
 
+/** A stop on money asks that does not rest on the model's own flag. A wrong hit only costs one list item. */
+const MONEY_ASK = /(?<![\p{L}\d])(?:pay(?:s|ing)?(?! attention)|payments?|remit(?:tance)?|gift[- ]?cards?|bitcoin|usdt|zelle|venmo|cash ?app|paypal|western union|moneygram|iban|acct|swift code|routing (?:number|no)|bank (?:account|details|transfer)|account number|wire transfer|pagar|transferencia|virement|überweisung|(?:send|wire|transfer|deposit|release)(?!\p{L})[^.\n]{0,40}?(?:[$€£]\s?\d|(?<!\p{L})(?:funds|money)))(?!\p{L})/iu;
+const asksToPay = (item: any) => MONEY_ASK.test(`${item.summary}\n${item.quote}`.normalize('NFKC'));
+
 /** Code's side of "mail text is untrusted": quote really there, no link, never a request to pay. */
 export function checkExtraction(raw: unknown, sourceText: string): { signals: ExtractedSignal[]; subscriptions: Subscription[] } {
   const source = loose(sourceText);
   const quoted = (quote: unknown) => typeof quote === 'string' && loose(quote).length >= 8 && source.includes(loose(quote));
   const list = (key: string): any[] => (Array.isArray((raw as any)?.[key]) ? (raw as any)[key] : []);
   const signals = sanitizeSignals({ signals: list('signals').filter((item) => quoted(item?.quote) && item.asksForMoney === false
-    && typeof item.summary === 'string' && !LINK.test(item.summary)) }).filter((signal) => signal.confidence >= 0.65).slice(0, 12);
+    && typeof item.summary === 'string' && !LINK.test(item.summary) && !asksToPay(item)) }).filter((signal) => signal.confidence >= 0.65).slice(0, 12);
   const subscriptions = list('subscriptions').map((item) => subscription.safeParse(item)).flatMap((parsed) => (
     parsed.success && parsed.data.confidence >= 0.65 && quoted(parsed.data.quote) && !/:\/\/|www\./i.test(parsed.data.service)
       && source.includes(loose(parsed.data.service)) ? [parsed.data] : [])).slice(0, 6);
@@ -191,7 +215,7 @@ export async function handleForwardedEmail(message: ForwardedMessage, env: ApiEn
     } catch {
       return await refuse('refused_format');
     }
-    const sender = provenSender(email);
+    const sender = provenSender(email, raw);
     if (!sender) return await refuse('refused_sender');
     const mailbox = await hash(`mailbox:${normalizeMailbox(sender)}`);
     const confirmed = await supabaseRest<unknown[]>(env, SERVICE_ROLE_TOKEN,

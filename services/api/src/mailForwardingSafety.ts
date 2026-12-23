@@ -18,24 +18,33 @@ const PHRASES: Array<[string, RegExp]> = [
   ['other_language', /验证码|驗證碼|校验码|密码|密碼|安全提醒|安全警报|登录链接|認証コード|確認コード|パスワード|ワンタイム|인증 ?번호|인증 ?코드|비밀 ?번호|보안 알림/],
 ];
 
+/** Longest link that is token-matched. A crafted mail cannot make a pattern rescan a longer one. */
+const MAX_LINK_CHARS = 2048;
+/** Longest unbroken value handed to the secret patterns: well over every shape's shortest match. */
+const MAX_VALUE_CHARS = 128;
+/** A code printed on its own line. Tested one line at a time, so blank lines cost nothing. */
+const CODE_LINE = /^[>\s*]*\d{3}[ -]?\d{1,5}[*\s]*$/;
+
 const URL_IN_TEXT = /https?:\/\/[^\s<>"'`)\]]+/g;
 const SIGN_IN_PATH = /reset|recover|magic|passwordless|password|verify|verification|signin|sign-in|sign_in|login|log-in|\botp\b|activate|confirm|auth/;
 /** A long opaque value: 20+ token characters with at least one digit and one letter. */
-const TOKEN = /(?=[A-Za-z0-9_\-.~%]*\d)(?=[A-Za-z0-9_\-.~%]*[A-Za-z])[A-Za-z0-9_\-.~%]{20,}/;
+const hasToken = (value: string) => value.split(/[^A-Za-z0-9_\-.~%]+/).some((run) => run.length >= 20 && /\d/.test(run) && /[A-Za-z]/.test(run));
 
 /** Why this text must not be kept, or null. Returns a reason code, never any of the text. */
 export function sensitiveReason(parts: string[]): string | null {
   const raw = parts.join('\n').normalize('NFKC').replace(/[\u00ad\u200b-\u200f\u2060\ufeff]/g, '').replace(/&amp;/g, '&');
-  const text = raw.toLowerCase().replace(/\s+/g, ' ');
+  const flat = raw.replace(/\s+/g, ' ');
+  const text = flat.toLowerCase();
   for (const [reason, pattern] of PHRASES) if (pattern.test(text)) return reason;
-  if (findSecrets(raw).length) return 'secret';
+  if (findSecrets(flat.replace(/[A-Za-z0-9_-]+/g, (run) => run.slice(0, MAX_VALUE_CHARS))).length) return 'secret';
   // A code printed on its own line, in mail that talks about a code.
-  if (/(^|\n)[>\s*]*\d{3}[ -]?\d{1,5}[*\s]*(\r?\n|$)/.test(raw) && /\bcode\b|c[oó]digo|codice/.test(text)) return 'code';
+  if (/\bcode\b|c[oó]digo|codice/.test(text) && raw.split('\n').some((line) => CODE_LINE.test(line))) return 'code';
   for (const found of raw.match(URL_IN_TEXT) ?? []) {
     let url: URL;
     try { url = new URL(found); } catch { return 'link'; }
     const rest = `${url.pathname}${url.search}${url.hash}`;
-    if (SIGN_IN_PATH.test(`${url.hostname}${rest}`.toLowerCase()) && TOKEN.test(rest)) return 'link';
+    // A sign-in link too long to read whole is dropped: unsure means drop.
+    if (SIGN_IN_PATH.test(`${url.hostname}${rest}`.toLowerCase()) && (found.length > MAX_LINK_CHARS || hasToken(rest))) return 'link';
   }
   return null;
 }

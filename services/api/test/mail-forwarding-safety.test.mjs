@@ -30,3 +30,25 @@ test('an ordinary ask, receipt or document link is read, not dropped', () => {
     'Order 481920 ships next week.',
   ]) assert.equal(sensitiveReason(['Fwd: note', sample]), null, sample);
 });
+
+test('a crafted mail near the size limit is judged quickly, not by rescanning it', () => {
+  const cases = {
+    'blank lines': ['the code', '\n'.repeat(80_000), 'x'],
+    'blank space': ['the code', `1${' \n\t'.repeat(40_000)}x`],
+    'one very long link': [`https://example.com/login/${'a'.repeat(80_000)}`],
+    'many long links': [`https://example.com/login/${'a'.repeat(1_900)} `.repeat(400)],
+    'one very long token-shaped value': ['-eyJ'.repeat(100_000)],
+    'many long token-shaped values': [`${'-eyJ'.repeat(512)} `.repeat(510)],
+  };
+  for (const [name, parts] of Object.entries(cases)) {
+    const started = performance.now();
+    sensitiveReason(parts);
+    // Each takes well under a second; the margin is for a slow, busy machine.
+    assert.ok(performance.now() - started < 2_000, `${name} took ${Math.round(performance.now() - started)} ms`);
+  }
+});
+
+test('a sign-in link too long to read whole is dropped, a long ordinary link is not', () => {
+  assert.equal(sensitiveReason([`https://example.com/login/${'a'.repeat(3_000)}`]), 'link');
+  assert.equal(sensitiveReason([`https://docs.example.com/d/${'a'.repeat(3_000)}`]), null);
+});
