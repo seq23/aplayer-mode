@@ -1,0 +1,52 @@
+name: Offline proof (throwaway branch)
+
+on:
+  push:
+    branches: [work/offline-screen-proof]
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.13.0'
+      - run: npm install --legacy-peer-deps --no-audit --no-fund
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Mutations of the new test
+        run: python3 proof/mutate.py
+  walk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.13.0'
+      - run: npm install --legacy-peer-deps --no-audit --no-fund
+      - name: Export the live web build with a fake account server
+        working-directory: apps/mobile
+        env:
+          EXPO_PUBLIC_SUPABASE_URL: https://apmproof.supabase.co
+          EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_proof
+          EXPO_PUBLIC_APM_API_URL: https://api.apmproof.invalid
+        run: npx expo export --platform web --output-dir /tmp/web
+      - name: Walk it
+        run: |
+          npm install --prefix /tmp/pw --no-audit --no-fund playwright@1
+          /tmp/pw/node_modules/.bin/playwright install --with-deps chromium
+          node proof/serve.mjs /tmp/web &
+          sleep 2
+          node proof/walk.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: offline-shots
+          path: proof/shots
+          retention-days: 3
