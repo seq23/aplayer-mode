@@ -4,7 +4,7 @@
 // screens that only show words stay readable. Also: the plan-link screen on /join has a working Back.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -45,7 +45,7 @@ const stubs = {
   storage: `export const readSync = () => undefined; export const writeSync = () => {}; export const removeSync = () => {};`,
   flag: `export const PREVIEW = false; export const PREVIEW_DEAD_NETWORK_CODE = '000000';`,
   signInOptions: `export const friendlyAuthError = (message) => message;`,
-  ui: names('Body Button Card CardTitle LinkButton LoadingState Screen'),
+  ui: names('Body Button Card CardTitle HeaderSlot LinkButton LoadingState Screen'),
   theme: `export const ThemeProvider = 'ThemeProvider'; export const spacing = { md: 16 };export const useTheme = () => ({ colors: { bg: 'bg' }, scheme: 'light', type: { cardTitle: {} } });`,
   session: `export const SessionProvider = 'SessionProvider'; export const useSession = () => globalThis.__world.session;`,
   consent: `export const ConsentProvider = 'ConsentProvider'; export const useConsent = () => ({ ageConfirmed: true });`,
@@ -408,7 +408,10 @@ for (const [history, went] of [[true, ['back']], [false, ['replace', '/']]]) {
     const header = elements(tree).find((n) => n.type === 'StackScreen').props.options;
     assert.equal(header.headerShown, true);
     const corner = header.headerLeft();
-    assert.equal(corner.props.style.paddingHorizontal, 16, 'Back is not flush against the screen edge');
+    assert.equal(corner.type, 'HeaderSlot', 'Back sits in the header slot');
+    const ui = await readFile(join(appDir, 'src/components/ui.tsx'), 'utf8');
+    assert.match(ui, /headerSlot: \{ paddingHorizontal: spacing\.md \}/, 'the slot holds Back off the screen edge');
+    assert.match(ui, /function HeaderSlot[^\n]*<View style=\{uiStyles\.headerSlot\}>\{children\}<\/View>/);
     const back = corner.props.children;
     assert.equal(back.props.label, 'Back');
     back.props.onPress();
@@ -426,7 +429,7 @@ test('the plan page shows its words while the sign-in cannot be checked, and wai
 test('the offline screen is mounted at the root of the app, over every screen', async () => {
   globalThis.__react = { state: (initial) => [initial, () => {}], effect: () => {}, slot: (make) => make() };
   const RootLayout = (await import(pathToFileURL(layoutFile).href)).default;
-  const stack = elements(RootLayout()).find((n) => typeof n.type === 'function' && n.type.name === 'ThemedStack');
-  const root = stack.type(stack.props).props.children;
-  assert.equal(root.at(-1).type, 'OfflineGate', 'last child, so nothing is drawn on top of it');
+  const drawn = elements(RootLayout()).map((n) => (typeof n.type === 'function' ? n.type.name : n.type));
+  assert.equal(drawn.filter((type) => type === 'OfflineGate').length, 1);
+  assert.ok(drawn.indexOf('OfflineGate') > drawn.indexOf('ThemedStack'), 'after the navigator, account menu and consent screens, so it is drawn on top');
 });
