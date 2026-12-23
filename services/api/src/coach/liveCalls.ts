@@ -148,10 +148,10 @@ export type StartLiveCallResult =
 function mapStartRefusal(mode: LiveCallMode, error: 'provider_not_configured' | 'provider_unavailable' | 'provider_out_of_minutes'): Refusal {
   const fallback = mode === 'video' ? { fallback: 'voice' as const } : {};
   if (error === 'provider_not_configured') {
-    return { ok: false, status: 503, error: mode === 'video' ? 'live_video_not_configured' : 'live_voice_not_configured', message: mode === 'video' ? 'Video calls are not switched on yet. A voice call works now.' : 'Live voice coaching is not configured yet. Text coaching keeps working.', ...fallback };
+    return { ok: false, status: 503, error: mode === 'video' ? 'live_video_not_configured' : 'live_voice_not_configured', message: mode === 'video' ? 'Video calls are not switched on yet. Try a voice call.' : 'Live voice coaching is not configured yet. Text coaching keeps working.', ...fallback };
   }
   if (error === 'provider_out_of_minutes') {
-    return { ok: false, status: 503, error: 'live_video_capacity', message: 'Video calls are full right now. A voice call works now, and no minutes were used.', ...fallback };
+    return { ok: false, status: 503, error: 'live_video_capacity', message: 'Video calls are full right now, and no minutes were used. Try a voice call, or use text coaching.', ...fallback };
   }
   return { ok: false, status: 502, error: mode === 'video' ? 'live_video_provider_unavailable' : 'live_voice_provider_unavailable', message: mode === 'video' ? 'Could not start video right now. No minutes were used. Try a voice call.' : 'Could not connect live voice right now. No minutes were deducted.', ...fallback };
 }
@@ -379,7 +379,7 @@ export async function startLiveCall(input: {
         ok: false,
         status: 429,
         error: input.callMode === 'video' ? 'live_video_capacity' : 'live_voice_capacity',
-        message: input.callMode === 'video' ? 'Video calls are full right now. A voice call works now, and no minutes were used.' : 'Live calls are full right now. Text coaching keeps working, and no minutes were used.',
+        message: input.callMode === 'video' ? 'Video calls are full right now, and no minutes were used. Try a voice call, or use text coaching.' : 'Live calls are full right now. Text coaching keeps working, and no minutes were used.',
         ...(input.callMode === 'video' ? { fallback: 'voice' as const } : {}),
       };
     }

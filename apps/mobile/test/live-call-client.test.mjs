@@ -316,6 +316,12 @@ test('a video refusal WITHOUT the voice offer (the member\'s own minutes, the no
   assert.equal(p.calls.start.length, 0);
 });
 
+test('a full video line never promises that a voice call works: all members share one allowance', () => {
+  const { message } = new ApiError(429, { error: 'live_video_capacity' });
+  assert.match(message, /no minutes were used/);
+  assert.match(message, /Try a voice call, or use text coaching/);
+});
+
 test('a voice call is never "fallen back" from: a voice refusal with a stray fallback flag stays an error', async () => {
   const v = rig();
   v.deps.start = async () => { throw new ApiError(429, { error: 'live_voice_capacity', message: 'Live calls are full right now.', fallback: 'voice' }); };

@@ -508,6 +508,8 @@ test('Tavus Starter runs one stream: a second member tapping video gets voice, a
     assert.equal(body.error, 'live_video_capacity');
     assert.equal(body.fallback, 'voice');
     assert.match(body.message, /no minutes were used/);
+    // Members share one allowance, so a voice call may be full too: offer it as a try, and text coaching.
+    assert.match(body.message, /Try a voice call, or use text coaching/);
     assert.equal(m.calls.tavusCreate.length, 0, 'no second Tavus conversation is ever created');
     assert.equal(m.calls.reserve.length, 0, 'nothing reserved from the member');
     assert.equal(m.calls.open[0].p_max_open, 1);
