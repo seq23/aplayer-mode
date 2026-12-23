@@ -124,17 +124,20 @@ test('unauthenticated secret/quota routes are limited per IP: review sign-in and
   } finally { h.restore(); }
 });
 
-test('a limiter that errors refuses: a paid route and the unauthenticated secret routes answer 429, the model is never called', async () => {
+test('a limiter that errors: paid routes and review login refuse, the paid-buyer claim stays open but bounded', async () => {
   const h = harness();
   try {
     const broken = { limit: async () => { throw new Error('limiter down'); } };
     assert.equal((await synth(auth, { ...env, PAID_CALL_LIMITER: broken })).status, 429);
     assert.equal(h.calls.openrouter, 0);
     const down = { ...env, RECONCILE_LIMITER: broken, APP_REVIEW_EMAIL: 'appreview@aplayermode.com', APP_REVIEW_CODE: '12345678' };
-    for (const [path, body] of [['/v1/auth/review-login', { email: 'appreview@aplayermode.com', code: '12345678' }], ['/v1/billing/precheckout/claim', { appUserId: 'x' }]]) {
-      const res = await entry.fetch(new Request(`https://api.example.com${path}`, { method: 'POST', headers: { 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.7' }, body: JSON.stringify(body) }), down);
-      assert.equal(res.status, 429, path);
-    }
+    const post = (path, body) => entry.fetch(new Request(`https://api.example.com${path}`, { method: 'POST', headers: { 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.7' }, body: JSON.stringify(body) }), down);
+    assert.equal((await post('/v1/auth/review-login', { email: 'appreview@aplayermode.com', code: '12345678' })).status, 429);
+    // The claim route is for someone who has already paid: a broken counter must not stop them, so it
+    // drops to the per-server window, which still stops the seventh try in a minute.
+    const claims = [];
+    for (let i = 0; i < 7; i += 1) claims.push((await post('/v1/billing/precheckout/claim', { appUserId: 'x' })).status);
+    assert.deepEqual(claims, [400, 400, 400, 400, 400, 400, 429]);
   } finally { h.restore(); }
 });
 

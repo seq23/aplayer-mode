@@ -805,7 +805,8 @@ app.post('/v1/billing/reconcile', async (c) => {
 // buyer then signs in with the usual email code. Rate-limited per checkout id.
 app.post('/v1/billing/precheckout/claim', async (c) => {
   // No session: the per-checkout limit alone lets one caller walk new ids into RevenueCat's quota.
-  if (!(await limiterAllows(c.env.RECONCILE_LIMITER, `precheckout-claim:${c.req.header('cf-connecting-ip') ?? 'unknown'}`, 6))) return c.json({ error: 'rate_limited' }, 429);
+  // 'local': the caller has already paid, so a broken counter must not stop them collecting it.
+  if (!(await limiterAllows(c.env.RECONCILE_LIMITER, `precheckout-claim:${c.req.header('cf-connecting-ip') ?? 'unknown'}`, 6, Date.now(), 'local'))) return c.json({ error: 'rate_limited' }, 429);
   const result = await claimPrecheckout(c.env as ApiEnv, await c.req.json().catch(() => null));
   return c.json(result.body, result.status);
 });
