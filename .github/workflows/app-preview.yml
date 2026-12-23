@@ -89,7 +89,9 @@ jobs:
           echo "[Open the phone app preview](https://aplayer-mode-app-preview.pages.dev)" >> "$GITHUB_STEP_SUMMARY"
   # BEFORE THE MERGE: every flow file, walked against this pull request's own export by the same boss-os
   # runner as main (its steps mirror boss-os tap-through.yml, which only takes a published address). The
-  # export is served here the way Cloudflare Pages serves it. No secrets, no environment.
+  # export is served here by a static server: a file that exists is served as it is, any other address gets
+  # the app shell, as Cloudflare Pages does without a 404.html. Pages' _headers are not applied here; main
+  # walks the published address. No secrets, no environment.
   pr-walk:
     needs: export
     if: github.event_name == 'pull_request'
@@ -123,9 +125,12 @@ jobs:
           npm i --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/pw" @playwright/test@1.62.1
           ln -s "$RUNNER_TEMP/pw/node_modules" boss/node_modules
           cd boss && npx playwright install --with-deps chromium
+      # Not `wrangler pages dev`: it held the app script for 70 s on about one open in a walk, and the walk
+      # then reported a button that "was not there when the screen was opened again" (PR 196).
+      # The `-P ...?` line is http-server's own "catch-all redirect" recipe.
       - name: Serve the export on the runner
         run: |
-          WRANGLER_SEND_METRICS=false nohup npx --yes wrangler@4.110.0 pages dev "$RUNNER_TEMP/dist" --compatibility-date 2026-07-01 --ip 127.0.0.1 --port 8788 > "$RUNNER_TEMP/serve.log" 2>&1 &
+          nohup npx --yes http-server@14.1.1 "$RUNNER_TEMP/dist" -a 127.0.0.1 -p 8788 -c-1 -d false -P "http://127.0.0.1:8788?" > "$RUNNER_TEMP/serve.log" 2>&1 &
           for _ in $(seq 1 90); do curl -fsS -o /dev/null http://127.0.0.1:8788/ && exit 0; sleep 2; done
           echo "NAMED STOP [PREVIEW_NOT_SERVED] the export never answered"; tail -20 "$RUNNER_TEMP/serve.log"; exit 1
       - name: Tap through
@@ -144,7 +149,7 @@ jobs:
         run: |
           [ -f "$RUNNER_TEMP/serve.log" ] || exit 0
           mkdir -p "$RUNNER_TEMP/tap" && cp "$RUNNER_TEMP/serve.log" "$RUNNER_TEMP/tap/serve.log"
-          grep -vE ' (200 OK|304 Not Modified) ' "$RUNNER_TEMP/serve.log" | tail -n 60 || true
+          grep -F 'Error (' "$RUNNER_TEMP/serve.log" | tail -n 40 || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
