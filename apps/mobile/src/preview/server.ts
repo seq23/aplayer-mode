@@ -52,6 +52,8 @@ interface State {
   coachPersonaId?: CoachPersonaId;
   /** Which coach tier the sample Autopilot plan shows: 'cindy' = Tier 3 (default), 'all' = the full coach tier. */
   previewCoach?: 'all' | 'cindy';
+  /** Walks only (scripts/preview/join-walk.mjs): the sample account already holds the sample plan. */
+  holdsSamplePlan?: boolean;
   coachVoiceAutoplay?: boolean;
   /** The one-tap live-call notice version accepted in this browser (the server stores it in the app). */
   liveNoticeVersion?: string;
@@ -255,6 +257,7 @@ function sampleSurroundings(graph: LifeGraphSnapshot): LifeGraphSnapshot {
 }
 
 const SAMPLE_PLAN: SubscriptionEntitlement = { userId: USER, plan: 'autopilot', status: 'active', provider: 'app_store', billingPeriod: 'monthly', offer: 'standard', storeProductId: 'preview.sample' };
+if (s.holdsSamplePlan && !s.graph.entitlement) s.graph = { ...s.graph, entitlement: SAMPLE_PLAN };
 
 /** PUT /v1/methodology/intake: the answers become the Personal OS (the real server does this in SQL). */
 function install(input: IntakeInstallPayload) {

@@ -1,9 +1,12 @@
 # THE FREE PHONE-APP PREVIEW: the phone app (apps/mobile) exported for the web in PREVIEW mode
-# (sample data only: no real sign-in, no purchase, no call to the production API) and published
-# to the Cloudflare Pages project aplayer-mode-app-preview. The owner clicks through every build
-# in a browser (her standing rule, 6 Nov 2026; pattern from seq23/dream-wedding-builder).
-#   main          -> https://aplayer-mode-app-preview.pages.dev (always the latest main build)
-#   pull request  -> its own link, commented on the pull request
+# (sample data only: no real sign-in, no purchase, no call to the production API), walked by a robot
+# and published to the Cloudflare Pages project aplayer-mode-app-preview. The owner clicks through
+# every main build in a browser (her standing rule, 6 Nov 2026; pattern from seq23/dream-wedding-builder).
+#   main          -> https://aplayer-mode-app-preview.pages.dev (always the latest main build),
+#                    published from reviewed main only (the Cloudflare secrets never reach PR code, #106)
+#   pull request  -> no published link: the same export is served on the runner and walked there with
+#                    no secrets, so an unmapped or broken screen is red BEFORE the merge, not after it
+#                    (PR 189 reached main with every walk skipped on the pull request, 23 Dec 2026)
 # Its own workflow, so it never slows the CI merge gate. This is not the product: the live web
 # app and the API deploy only through .github/workflows/deploy-cloudflare.yml. No Appetize minutes.
 name: App preview
@@ -11,31 +14,28 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['apps/mobile/**', 'packages/**', 'services/api/src/coach/**', 'package.json', '.github/workflows/app-preview.yml', 'tap-through.json', 'tap-through-live-call.json', 'tap-through-review.json', 'tap-through-plan-year.json', 'tap-through-disclose.json', 'tap-through-executive-review-tools.json', 'tap-through-weekly-debrief.json', 'tap-through-coaching-interview.json', 'tap-through-next-sale.json']
+    paths: ['apps/mobile/**', 'packages/**', 'services/api/src/coach/**', 'package.json', '.github/workflows/app-preview.yml', 'tap-through.json', 'tap-through-live-call.json', 'tap-through-review.json', 'tap-through-plan-year.json', 'tap-through-disclose.json', 'tap-through-executive-review-tools.json', 'tap-through-weekly-debrief.json', 'tap-through-coaching-interview.json', 'tap-through-next-sale.json', 'tap-through-join-plans.json']
   pull_request:
-    paths: ['apps/mobile/**', 'packages/**', 'services/api/src/coach/**', 'package.json', '.github/workflows/app-preview.yml', 'tap-through.json', 'tap-through-live-call.json', 'tap-through-review.json', 'tap-through-plan-year.json', 'tap-through-disclose.json', 'tap-through-executive-review-tools.json', 'tap-through-weekly-debrief.json', 'tap-through-coaching-interview.json', 'tap-through-next-sale.json']
+    paths: ['apps/mobile/**', 'packages/**', 'services/api/src/coach/**', 'package.json', '.github/workflows/app-preview.yml', 'tap-through.json', 'tap-through-live-call.json', 'tap-through-review.json', 'tap-through-plan-year.json', 'tap-through-disclose.json', 'tap-through-executive-review-tools.json', 'tap-through-weekly-debrief.json', 'tap-through-coaching-interview.json', 'tap-through-next-sale.json', 'tap-through-join-plans.json']
 permissions:
   contents: read
-  pull-requests: write
 concurrency:
   group: app-preview-${{ github.ref }}
   cancel-in-progress: true
+env:
+  CI: '1'
+  EXPO_NO_TELEMETRY: '1'
+  # Sample data only. No API address, database address or checkout link is given to this build on purpose.
+  EXPO_PUBLIC_APM_PREVIEW: '1'
+  EXPO_PUBLIC_APM_DISTRIBUTION: store
+  EXPO_PUBLIC_TERMS_URL: https://app.aplayermode.com/terms
+  EXPO_PUBLIC_PRIVACY_POLICY_URL: https://app.aplayermode.com/privacy
 jobs:
-  preview:
-    if: github.ref == 'refs/heads/main'
-    environment: reviewed-main
+  export:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
-      url: ${{ (github.head_ref || github.ref_name) == 'main' && 'https://aplayer-mode-app-preview.pages.dev' || steps.hosted.outputs.url }}
-    env:
-      CI: '1'
-      EXPO_NO_TELEMETRY: '1'
-      # Sample data only. No API address and no database address are given to this build on purpose.
-      EXPO_PUBLIC_APM_PREVIEW: '1'
-      EXPO_PUBLIC_APM_DISTRIBUTION: store
-      EXPO_PUBLIC_TERMS_URL: https://app.aplayermode.com/terms
-      EXPO_PUBLIC_PRIVACY_POLICY_URL: https://app.aplayermode.com/privacy
+      flows: ${{ steps.flows.outputs.flows }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -45,44 +45,125 @@ jobs:
       - run: node --test apps/mobile/scripts/preview/host.unit.mjs
       - name: Export the phone app for the web (preview mode)
         run: npm run preview:web -w @apm/mobile
-      - name: Every screen is in the export, sample data only, no live endpoint or key
+      - name: Every screen is in the export, sample data only, no live endpoint, key or checkout
         run: node apps/mobile/scripts/preview/check.mjs export apps/mobile/dist
+      - name: Bundled fonts and pictures move where a static host serves them
+        run: node --input-type=module -e "const { moveBundledAssets } = await import('./apps/mobile/scripts/preview/host.mjs'); console.log(moveBundledAssets('apps/mobile/dist'));"
+      - name: Every flow file at the repo root
+        id: flows
+        run: echo "flows=$(printf '%s\n' tap-through*.json | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
           name: phone-web-preview
           path: apps/mobile/dist
           if-no-files-found: error
           retention-days: 14
+  preview:
+    needs: export
+    if: github.ref == 'refs/heads/main'
+    environment: reviewed-main
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      url: https://aplayer-mode-app-preview.pages.dev
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.13.0'
+      - uses: actions/download-artifact@v4
+        with:
+          name: phone-web-preview
+          path: apps/mobile/dist
       - name: Publish the free phone preview
         id: hosted
         working-directory: apps/mobile
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          PREVIEW_BRANCH: ${{ github.head_ref || github.ref_name }}
+          PREVIEW_BRANCH: ${{ github.ref_name }}
         run: node scripts/preview/host.mjs aplayer-mode-app-preview
       - name: The published address serves this build
-        env:
-          # main is the stable address she keeps; any other branch is checked at its own link.
-          PREVIEW_URL: ${{ (github.head_ref || github.ref_name) == 'main' && 'https://aplayer-mode-app-preview.pages.dev' || steps.hosted.outputs.url }}
         run: |
-          node apps/mobile/scripts/preview/check.mjs served "$PREVIEW_URL" apps/mobile/dist
-          echo "[Open the phone app preview]($PREVIEW_URL)" >> "$GITHUB_STEP_SUMMARY"
-      - name: Link the preview on the pull request
-        if: github.event_name == 'pull_request'
-        uses: actions/github-script@v7
-        env:
-          PREVIEW_URL: ${{ steps.hosted.outputs.url }}
+          node apps/mobile/scripts/preview/check.mjs served https://aplayer-mode-app-preview.pages.dev apps/mobile/dist
+          echo "[Open the phone app preview](https://aplayer-mode-app-preview.pages.dev)" >> "$GITHUB_STEP_SUMMARY"
+  # BEFORE THE MERGE: every flow file, walked against this pull request's own export by the same boss-os
+  # runner as main (its steps mirror boss-os tap-through.yml, which only takes a published address). The
+  # export is served here by a static server: a file that exists is served as it is, any other address gets
+  # the app shell, as Cloudflare Pages does without a 404.html. Pages' _headers are not applied here; main
+  # walks the published address. No secrets, no environment.
+  pr-walk:
+    needs: export
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        flow: ${{ fromJSON(needs.export.outputs.flows) }}
+    steps:
+      - name: The runner (boss-os)
+        uses: actions/checkout@v4
         with:
-          script: |
-            const body = `Open the phone app preview: ${process.env.PREVIEW_URL}\n\nCommit: ${context.sha}. Free web preview with sample data; no Appetize minutes. After merge the stable link is https://aplayer-mode-app-preview.pages.dev`;
-            await github.rest.issues.createComment({ ...context.repo, issue_number: context.issue.number, body });
+          repository: seq23/boss-os
+          ref: main
+          path: boss
+      - name: The app (flow file and change)
+        uses: actions/checkout@v4
+        with:
+          path: flow
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: phone-web-preview
+          path: ${{ runner.temp }}/dist
+      - name: Install Playwright only
+        run: |
+          npm i --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/pw" @playwright/test@1.62.1
+          ln -s "$RUNNER_TEMP/pw/node_modules" boss/node_modules
+          cd boss && npx playwright install --with-deps chromium
+      # Not `wrangler pages dev`: it held the app script for 70 s on about one open in a walk, and the walk
+      # then reported a button that "was not there when the screen was opened again" (PR 196).
+      # The `-P ...?` line is http-server's own "catch-all redirect" recipe.
+      - name: Serve the export on the runner
+        run: |
+          nohup npx --yes http-server@14.1.1 "$RUNNER_TEMP/dist" -a 127.0.0.1 -p 8788 -c-1 -d false -P "http://127.0.0.1:8788?" > "$RUNNER_TEMP/serve.log" 2>&1 &
+          for _ in $(seq 1 90); do curl -fsS -o /dev/null http://127.0.0.1:8788/ && exit 0; sleep 2; done
+          echo "NAMED STOP [PREVIEW_NOT_SERVED] the export never answered"; tail -20 "$RUNNER_TEMP/serve.log"; exit 1
+      - name: Tap through
+        working-directory: flow
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          FLOW: ${{ matrix.flow }}
+        run: |
+          git cat-file -e "$BASE^{commit}" || { echo "NAMED STOP [NO_BASE] the change cannot be read, so no screen can be proven mapped"; exit 1; }
+          git ls-files > "$RUNNER_TEMP/files.txt"
+          git diff --name-only "$BASE...HEAD" > "$RUNNER_TEMP/changed.txt"
+          node ../boss/scripts/ops/tap-through.mjs --flow "$FLOW" --target http://127.0.0.1:8788/ --out "$RUNNER_TEMP/tap" --changed "$RUNNER_TEMP/changed.txt" --files "$RUNNER_TEMP/files.txt"
+      # A screen that fails to open again looks like an app fault in the walk's report; this is the other side of it.
+      - name: What the preview server said
+        if: always()
+        run: |
+          [ -f "$RUNNER_TEMP/serve.log" ] || exit 0
+          mkdir -p "$RUNNER_TEMP/tap" && cp "$RUNNER_TEMP/serve.log" "$RUNNER_TEMP/tap/serve.log"
+          grep -F 'Error (' "$RUNNER_TEMP/serve.log" | tail -n 40 || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pr-walk-${{ matrix.flow }}
+          path: ${{ runner.temp }}/tap
+          retention-days: 14
+          if-no-files-found: error
   # THE TAP-THROUGH (ship-ready app-review.md, required for any PR that changes a screen): a robot taps
   # through this preview like a person, at 390 px light and dark, from tap-through.json. Red on a dead
   # button, a console error, an error screen, an unreachable step or a plan-screen promise with no screen
   # behind it. Free (public repo); every write is blocked, nothing real is touched.
   # boss-os#509 landed: the runner is on main (its tap-through.mjs is the same file feat/tap-through held).
   # Each flow file holds at most 40 steps, so the App Review path has its own file and artifact label.
+  # These walk the PUBLISHED main preview; a pull request walks its own export above (pr-walk).
   tap-through:
     needs: preview
     uses: seq23/boss-os/.github/workflows/tap-through.yml@main
@@ -151,3 +232,11 @@ jobs:
       target: ${{ needs.preview.outputs.url }}
       flow_file: tap-through-next-sale.json
       label: next-sale
+  # The web plan page (/join?plan=suite and ?plan=autopilot, where aplayermode.com's higher cards go).
+  tap-through-join-plans:
+    needs: preview
+    uses: seq23/boss-os/.github/workflows/tap-through.yml@main
+    with:
+      target: ${{ needs.preview.outputs.url }}
+      flow_file: tap-through-join-plans.json
+      label: join-plans
