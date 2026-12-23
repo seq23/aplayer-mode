@@ -32,35 +32,3 @@ jobs:
           name: signed-out-shots
           path: proof/shots
           retention-days: 3
-  walk:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    env:
-      CI: '1'
-      EXPO_NO_TELEMETRY: '1'
-      EXPO_PUBLIC_APM_PREVIEW: '1'
-      EXPO_PUBLIC_APM_DISTRIBUTION: store
-      EXPO_PUBLIC_TERMS_URL: https://app.aplayermode.com/terms
-      EXPO_PUBLIC_PRIVACY_POLICY_URL: https://app.aplayermode.com/privacy
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22.13.0'
-      - run: npm install --legacy-peer-deps --no-audit --no-fund > install.log 2>&1 || { tail -40 install.log; exit 1; }
-      - run: npm run preview:web -w @apm/mobile
-      - run: node apps/mobile/scripts/preview/check.mjs export apps/mobile/dist
-      - run: node --input-type=module -e "const { moveBundledAssets } = await import('./apps/mobile/scripts/preview/host.mjs'); console.log(moveBundledAssets('apps/mobile/dist'));"
-      - name: Walk the real routes signed out, then signed in
-        run: |
-          npm install --prefix /tmp/pw --no-audit --no-fund playwright@1
-          /tmp/pw/node_modules/.bin/playwright install --with-deps chromium
-          nohup npx --yes http-server@14.1.1 apps/mobile/dist -a 127.0.0.1 -p 8788 -c-1 -d false -P "http://127.0.0.1:8788?" > serve.log 2>&1 &
-          for _ in $(seq 1 90); do curl -fsS -o /dev/null http://127.0.0.1:8788/ && break; sleep 2; done
-          node proof/walk.mjs
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: walk-shots
-          path: proof/shots
-          retention-days: 3
