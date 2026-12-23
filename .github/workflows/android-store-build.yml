@@ -167,7 +167,7 @@ jobs:
           curl -fsSL "https://get.maestro.mobile.dev" | bash
           echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
       - name: Paywall on the emulator
-        uses: reactivecircus/android-emulator-runner@v2
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         env:
           EMAIL: ${{ secrets.APM_REVIEW_EMAIL }}
           CODE: ${{ secrets.APM_REVIEW_CODE }}
@@ -181,7 +181,7 @@ jobs:
       # review account's 900 live seconds). Audio stays on in this emulator: the call needs a microphone.
       - name: TEST live voice call on the emulator
         if: ${{ !cancelled() }}
-        uses: reactivecircus/android-emulator-runner@v2
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         env:
           EMAIL: ${{ secrets.APM_REVIEW_EMAIL }}
           CODE: ${{ secrets.APM_REVIEW_CODE }}

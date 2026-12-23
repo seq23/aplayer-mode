@@ -822,10 +822,7 @@ app.post('/v1/billing/precheckout/attach', async (c) => {
 // "Get launch updates" on aplayermode.com (migration 0095): no session; rate-limited per IP.
 app.post('/v1/launch-updates', async (c) => {
   const ip = c.req.header('cf-connecting-ip') ?? 'unknown';
-  const allowed = async () => {
-    if (!c.env.RECONCILE_LIMITER) return true;
-    try { return (await c.env.RECONCILE_LIMITER.limit({ key: `launch-updates:${ip}` })).success; } catch { return true; }
-  };
+  const allowed = () => limiterAllows(c.env.RECONCILE_LIMITER, `launch-updates:${ip}`, 6);
   const result = await launchUpdatesSignup(c.env as ApiEnv, await c.req.json().catch(() => null), allowed);
   return c.json(result.body, result.status);
 });

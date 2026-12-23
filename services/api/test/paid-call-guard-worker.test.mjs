@@ -124,6 +124,20 @@ test('unauthenticated secret/quota routes are limited per IP: review sign-in and
   } finally { h.restore(); }
 });
 
+test('a limiter that errors refuses: a paid route and the unauthenticated secret routes answer 429, the model is never called', async () => {
+  const h = harness();
+  try {
+    const broken = { limit: async () => { throw new Error('limiter down'); } };
+    assert.equal((await synth(auth, { ...env, PAID_CALL_LIMITER: broken })).status, 429);
+    assert.equal(h.calls.openrouter, 0);
+    const down = { ...env, RECONCILE_LIMITER: broken, APP_REVIEW_EMAIL: 'appreview@aplayermode.com', APP_REVIEW_CODE: '12345678' };
+    for (const [path, body] of [['/v1/auth/review-login', { email: 'appreview@aplayermode.com', code: '12345678' }], ['/v1/billing/precheckout/claim', { appUserId: 'x' }]]) {
+      const res = await entry.fetch(new Request(`https://api.example.com${path}`, { method: 'POST', headers: { 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.7' }, body: JSON.stringify(body) }), down);
+      assert.equal(res.status, 429, path);
+    }
+  } finally { h.restore(); }
+});
+
 test('the monthly backstop keeps every subscriber at least $1 net after Apple\'s 30% on the lowest price anyone pays', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'apm-prices-'));
   try {

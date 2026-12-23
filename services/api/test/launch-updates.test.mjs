@@ -79,6 +79,10 @@ test('route: consent of the current version, the server wording, honeypot, no se
     const limited = await post(ok, 'https://aplayermode.com', { ...env, RECONCILE_LIMITER: { limit: async ({ key }) => ({ success: key !== 'launch-updates:203.0.113.9' }) } });
     assert.equal(limited.status, 429);
     assert.equal(db.writes.length, 1);
+    // A limiter that errors refuses: nobody is let through unchecked.
+    const broken = await post(ok, 'https://aplayermode.com', { ...env, RECONCILE_LIMITER: { limit: async () => { throw new Error('limiter down'); } } });
+    assert.equal(broken.status, 429);
+    assert.equal(db.writes.length, 1);
   } finally { db.restore(); }
 });
 

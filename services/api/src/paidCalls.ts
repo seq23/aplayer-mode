@@ -62,7 +62,7 @@ export function paidRefusal(reason: PaidCallRefusal) {
 const localHits = new Map<string, number[]>();
 const WINDOW_MS = 60_000;
 
-/** A Workers rate-limit binding, or a per-isolate sliding window when it is absent/unavailable. */
+/** A Workers rate-limit binding, or a per-isolate sliding window when there is none. A binding that errors refuses. */
 export async function limiterAllows(
   binding: ApiEnv['PAID_CALL_LIMITER'],
   key: string,
@@ -70,7 +70,7 @@ export async function limiterAllows(
   nowMs: number = Date.now(),
 ): Promise<boolean> {
   if (binding) {
-    try { return (await binding.limit({ key })).success; } catch { /* fall back below */ }
+    try { return (await binding.limit({ key })).success; } catch { return false; }
   }
   const recent = (localHits.get(key) ?? []).filter((at) => at > nowMs - WINDOW_MS);
   if (recent.length >= perMinute) { localHits.set(key, recent); return false; }
