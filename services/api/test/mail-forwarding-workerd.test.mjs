@@ -234,6 +234,14 @@ test('only the member\'s own mailbox, proven by the first Cloudflare stamp, is a
     'DMARC passed for another domain': forward(user, BODY, { headers: [stamp('attacker.example')] }),
     'someone else\'s proven mailbox': forward(user, BODY, { from: 'stranger@gmail.com' }),
     'two From headers': forward(user, BODY).replace('Subject:', 'From: stranger@example.com\r\nSubject:'),
+    'a second sender line with a space before its colon': forward(user, BODY).replace('Subject:', 'From : stranger@example.com\r\nSubject:'),
+    'a second sender line with a tab before its colon': forward(user, BODY).replace('Subject:', 'From\t: stranger@example.com\r\nSubject:'),
+    'a line that is not a header': forward(user, BODY).replace('MIME-Version: 1.0', 'MIME-Version: 1.0\r\nnot a header line\r\nFrom: stranger@example.com'),
+    'a bare carriage return inside a header': forward(user, BODY).replace('Subject:', 'X-Note: a\rFrom: stranger@example.com\r\nSubject:'),
+    'a NUL inside a header': forward(user, BODY).replace('Subject:', 'X-Note: a\u0000b\r\nSubject:'),
+    'mixed line endings, one header': forward(user, BODY).replace('\r\nSubject:', '\nSubject:'),
+    'mixed line endings, a block of lines': forward(user, BODY, { from: 'stranger@example.com' }).replace('\r\nFrom:', `\r\nX-Pad: a\nFrom: ${user.email}\n\nFrom:`),
+    'mixed line endings, from the first line': forward(user, BODY, { from: 'stranger@example.com' }).replace('\r\nFrom:', `\nFrom: ${user.email}\n\nFrom:`),
   };
   for (const [name, raw] of Object.entries(cases)) {
     await h.admin('delete from public.mail_forwarding_receipts where user_id = $1', [user.id]);
@@ -246,6 +254,10 @@ test('only the member\'s own mailbox, proven by the first Cloudflare stamp, is a
   // Gmail's dots are one mailbox.
   const dotted = await send(user, forward(user, BODY, { from: user.email.replace('founder.', 'found.er.') }));
   assert.equal(dotted.rejected, null);
+  // One ending used throughout is fine, and so is a stray line feed in the body.
+  for (const raw of [forward(user, BODY).replaceAll('\r\n', '\n'), forward(user, `${BODY}\nSent from my phone`)]) {
+    assert.equal((await send(user, raw)).rejected, null);
+  }
 });
 
 test('codes, reset links, security alerts and magic links are dropped before storage and before any model', async () => {
@@ -284,10 +296,15 @@ test('mail text cannot invent an ask, carry a link onto the screen or ask for mo
     ask({ summary: 'Open https://attacker.example/pay now' }),
     ask({ summary: 'Call +1 (555) 010-9999 today' }),
     ask({ summary: 'Pay the invoice', asksForMoney: true }),
+    // The model's flag says no money; code reads the words anyway.
+    ask({ summary: 'Wire funds to acct 1234' }),
+    ask({ summary: 'Buy gift cards for the client today' }),
+    ask({ summary: 'Send $500 to the vendor today' }),
+    ask({ summary: 'Handle this for the client', quote: 'Please pay the deposit by Friday.' }),
     ask({ summary: 'Unsure ask', confidence: 0.4 }),
     ask({ summary: 'The real ask' }),
   ], subscriptions: [{ service: 'Ghost Service', amount: 9, currency: 'USD', date: '2026-10-30', cadence: 'monthly', finding: 'price_rise', quote: ASK, confidence: 0.9 }] });
-  await send(user, forward(user, BODY));
+  await send(user, forward(user, `${BODY}\r\nPlease pay the deposit by Friday.`));
   const titles = (await h.admin('select summary from public.message_signals where user_id = $1', [user.id])).rows.map((row) => row.summary);
   assert.deepEqual(titles, ['The real ask']);
   assert.equal(await count('mail_forwarding_subscription_facts', user.id), 0, 'a service the email never names is not recorded');
@@ -435,6 +452,18 @@ test('ten refused messages in an hour pause the address, and turning on again li
   assert.equal((await route(user, 'POST', '/v1/mail-forwarding')).status, 200);
   const open = await send(user, forward(user, BODY));
   assert.deepEqual([open.rejected, await count('message_signals', user.id)], [null, 1], open.logs.join('\n'));
+});
+
+test('a read that was cut off and left processing is counted by the stalled alarm', async () => {
+  const user = await member();
+  await h.admin('delete from public.mail_forwarding_receipts');
+  const stuck = (minutes) => h.admin(`insert into public.mail_forwarding_receipts (user_id, outcome, created_at) values ($1, 'processing', now() - make_interval(mins => $2))`, [user.id, minutes]);
+  const stalled = async () => (await call({ op: 'sweep', env: ON })).logs.some((line) => line.includes('MAIL_FORWARDING_STALLED'));
+  for (const minutes of [20, 30, 2]) await stuck(minutes);
+  assert.equal(await stalled(), false, 'two cut off and one still running is under the alarm');
+  await stuck(11);
+  assert.equal(await stalled(), true);
+  await h.admin('delete from public.mail_forwarding_receipts where user_id = $1', [user.id]);
 });
 
 test('account deletion takes every forwarding table with it; old rows are swept', async () => {
