@@ -303,6 +303,7 @@ export default function AutopilotScreen() {
               <KeyValue label="Your permission" value={permissionLevel === 5 ? 'Level 5 · Autopilot' : `Level ${permissionLevel}`} />
               <KeyValue label="Undo" value={policy.reversible ? 'Available' : "Can't undo"} />
               <Body muted>{policy.undoLabel}</Body>
+              {policy.available === false ? <Body muted>Email actions are switched off. APM does nothing with this rule.</Body> : null}
               {cls?.activationStatus !== 'active' ? (
                 <Body muted>You can set the rule now. APM will not act on it until this action class passes security and runtime proof.</Body>
               ) : null}

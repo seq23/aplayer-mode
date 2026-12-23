@@ -17,6 +17,7 @@ import {
 } from '../../../src/components/ui';
 import { setPermission } from '../../../src/api/apmApi';
 import { useLifeGraph } from '../../../src/state/lifeGraph';
+import { featuresOf } from '../../../src/integrations/accounts';
 import { useSession } from '../../../src/state/session';
 import { plainError } from '../../../src/api/errors';
 
@@ -45,7 +46,11 @@ function planCeiling(plan: string | undefined, status: string | undefined): Auto
 }
 
 export default function AutonomyScreen() {
-  const { graph, refresh } = useLifeGraph();
+  const { graph, refresh, productPlan } = useLifeGraph();
+  const { emailActions } = featuresOf(productPlan);
+  // Email sending is offered only while it can happen; a level she already gave stays, to reduce.
+  const shown = controls.filter((control) => control.domain !== 'email' || emailActions
+    || graph.permissions.some((item) => item.domain === 'email' && item.enabled && item.autonomyLevel > 0));
   const { accessToken } = useSession();
   const [busy, setBusy] = useState<string>();
   const [error, setError] = useState<string>();
@@ -89,7 +94,7 @@ export default function AutonomyScreen() {
 
       <SectionTitle>Live domain permissions</SectionTitle>
       <View style={uiStyles.stack}>
-        {controls.map((control) => {
+        {shown.map((control) => {
           const key = `${control.domain}:${control.actionType}`;
           const permission = graph.permissions.find((item) => item.domain === control.domain && item.actionType === control.actionType);
           const current = (permission?.enabled ? permission.autonomyLevel : 0) as AutonomyLevel;
@@ -107,7 +112,8 @@ export default function AutonomyScreen() {
               <Body muted>Increasing a level is explicit. Level 4 still requires per-action approval; level 5 is standing authority within configured constraints.</Body>
               {/* Only a real change is offered: at Observe there is nothing lower to reduce to. */}
               {accessToken && lower < current ? <Button label={busy === key ? 'Saving…' : `Reduce to ${labels[lower]}`} variant="secondary" onPress={() => void change(control.domain, control.actionType, lower)} /> : null}
-              {accessToken && current < limit ? <Button label={busy === key ? 'Saving…' : `Increase to ${labels[higher]}`} onPress={() => void change(control.domain, control.actionType, higher)} /> : null}
+              {control.domain === 'email' && !emailActions ? <Body muted>Email actions are switched off: APM sends nothing.</Body> : null}
+              {accessToken && current < limit && (control.domain !== 'email' || emailActions) ? <Button label={busy === key ? 'Saving…' : `Increase to ${labels[higher]}`} onPress={() => void change(control.domain, control.actionType, higher)} /> : null}
             </Card>
           );
         })}

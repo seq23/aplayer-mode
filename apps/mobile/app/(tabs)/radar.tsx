@@ -12,6 +12,7 @@ import {
   EmptyState,
 } from '../../src/components/ui';
 import { useLifeGraph } from '../../src/state/lifeGraph';
+import { featuresOf, radarSubtitle } from '../../src/integrations/accounts';
 import { radarTag } from '../../src/content/words';
 import { ReportThis } from '../../src/components/ReportThis';
 import { reportContent } from '../../src/api/apmApi';
@@ -19,7 +20,7 @@ import { useSession } from '../../src/state/session';
 import { isStandaloneCoachUser, standaloneOsOptInCopy } from '../../src/billing/access';
 
 export default function RadarScreen() {
-  const { graph, coachAccess } = useLifeGraph();
+  const { graph, coachAccess, productPlan } = useLifeGraph();
   const { accessToken } = useSession();
   const items = graph.radarItems.filter((item) => item.status === 'open');
   const highAttention = items.filter((item) => item.severity === 'critical' || item.severity === 'high');
@@ -30,7 +31,7 @@ export default function RadarScreen() {
     <Screen
       eyebrow="Radar"
       title="What APM sees coming."
-      subtitle="Promises, deadlines and replies that are about to slip. APM only shows what it can explain."
+      subtitle={radarSubtitle(featuresOf(productPlan))}
     >
       {standaloneCoach ? (
         <Card tone="accent">

@@ -73,3 +73,74 @@ test('the empty-state heading reads "Connect a calendar" and "Connect an inbox"'
   assert.equal(accounts.connectHeading('calendar'), 'Connect a calendar');
   assert.equal(accounts.connectHeading('email'), 'Connect an inbox');
 });
+
+// What a screen says about mail follows the server's switches; unknown is off.
+test('Radar and Today say "replies" only while mail is read', () => {
+  const off = accounts.featuresOf(undefined);
+  assert.deepEqual(off, { mailRead: false, emailActions: false });
+  assert.deepEqual(accounts.featuresOf({}), off, 'an older server says nothing');
+  assert.deepEqual(accounts.featuresOf({ features: { mailRead: 'yes', emailActions: 1 } }), off, 'only a real true');
+  const on = accounts.featuresOf({ features: { mailRead: true, emailActions: true } });
+  assert.deepEqual(on, { mailRead: true, emailActions: true });
+  assert.doesNotMatch(accounts.radarSubtitle(off), /repl/i);
+  assert.doesNotMatch(accounts.nothingSlippingBody(off), /reply|replies/i);
+  assert.match(accounts.radarSubtitle(on), /replies/);
+  assert.match(accounts.nothingSlippingBody(on), /reply/);
+});
+
+test('the setup card promises drafted replies only when mail is read and email actions are on', () => {
+  const line = (mailRead, emailActions) => accounts.repliesCarryLine({ mailRead, emailActions });
+  assert.match(line(false, true).does, /doesn’t read mail/);
+  assert.equal(line(false, true).plain, true);
+  assert.doesNotMatch(line(false, true).does, /draft|Radar/);
+  assert.match(line(true, false).does, /Radar lists/);
+  assert.doesNotMatch(line(true, false).does, /draft/i);
+  assert.match(line(true, true).does, /draft the replies/);
+});
+
+test('Outlook mail: says before sign-in that mail is not read, and is offered only where it gives something', () => {
+  const free = plan('chief_of_staff'); const suite = plan('life_os');
+  assert.equal(accounts.offerMail(free, [], false), false, 'nothing to give: not offered');
+  assert.equal(accounts.offerMail(undefined, [], false), false, 'unknown plan: not offered');
+  assert.equal(accounts.offerMail(suite, [], false), true, 'subscription alerts');
+  assert.equal(accounts.offerMail(plan('autopilot', 'expired'), [], false), false);
+  assert.equal(accounts.offerMail(free, [conn('m', 'email')], false), true, 'an inbox already connected stays on screen');
+  assert.equal(accounts.offerMail(free, [], true), true);
+  for (const entitlement of [free, suite]) {
+    assert.match(accounts.mailSectionDetail(entitlement, false), /doesn’t read mail for promises or replies you owe yet/);
+    assert.match(accounts.mailAccountNote(entitlement, false), /isn’t read/);
+    assert.match(accounts.mailSectionDetail(entitlement, true), /reads connected Outlook Mail/);
+    assert.match(accounts.mailAccountNote(entitlement, true), /is read for/);
+  }
+  assert.match(accounts.mailSectionDetail(suite, false), /subscription alerts only/);
+  assert.match(accounts.mailSectionDetail(free, false), /never your mail/);
+});
+
+test('a calendar that could not refresh says since when; a fresh one says nothing', () => {
+  const now = new Date('2026-03-09T13:00:00Z');
+  const cal = (extra) => conn('c', 'calendar', { lastSyncAt: '2026-03-09T12:45:00Z', ...extra });
+  assert.equal(accounts.calendarRefreshNote(cal({}), now), undefined);
+  assert.match(accounts.calendarRefreshNote(cal({ status: 'error' }), now), /Couldn’t refresh since/);
+  assert.match(accounts.calendarRefreshNote(cal({ lastErrorCode: 'PROVIDER_UNAVAILABLE:503' }), now), /Couldn’t refresh since/);
+  assert.match(accounts.calendarRefreshNote(cal({ status: 'needs_reauth' }), now), /Reconnect it/);
+  assert.match(accounts.calendarRefreshNote(cal({ lastSyncAt: '2026-03-09T06:00:00Z' }), now), /Couldn’t refresh since/, 'quiet for seven hours');
+  assert.equal(accounts.calendarRefreshNote(cal({ lastSyncAt: '2026-03-09T07:00:00Z' }), now), undefined, 'six hours is still fresh');
+  assert.ok(accounts.calendarRefreshNote(cal({ lastSyncAt: undefined, status: 'error' }), now), 'never read');
+  assert.equal(accounts.calendarRefreshNote(cal({ status: 'error', pausedAt: now.toISOString() }), now), undefined);
+  assert.equal(accounts.calendarRefreshNote(conn('e', 'email', { status: 'error' }), now), undefined);
+});
+
+test('the screens use those lines, so they change back by themselves when a switch is turned on', async () => {
+  const screen = (path) => readFile(join(appDir, path), 'utf8');
+  for (const [path, needles] of [
+    ['app/(tabs)/radar.tsx', ['radarSubtitle(featuresOf(productPlan))']],
+    ['app/(tabs)/today.tsx', ['nothingSlippingBody(featuresOf(productPlan))']],
+    ['src/components/intake/Interstitials.tsx', ['repliesCarryLine(']],
+    ['app/settings/privacy/connections.tsx', ['offerMail(', 'mailSectionDetail(', 'mailAccountNote(', 'calendarRefreshNote(']],
+    ['app/settings/autopilot.tsx', ['Email actions are switched off']],
+    ['app/settings/privacy/autonomy.tsx', ['emailActions']],
+  ]) {
+    const src = await screen(path);
+    for (const needle of needles) assert.ok(src.includes(needle), `${path} uses ${needle}`);
+  }
+});

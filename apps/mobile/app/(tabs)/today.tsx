@@ -48,6 +48,7 @@ import {
   type ReplanReason,
 } from '../../src/api/apmApi';
 import { useLifeGraph } from '../../src/state/lifeGraph';
+import { featuresOf, nothingSlippingBody } from '../../src/integrations/accounts';
 import { ActionApprovalCard } from '../../src/components/today/ActionApprovalCard';
 import { ReportThis } from '../../src/components/ReportThis';
 import { areaDisplay, areaShort } from '../../src/content/areas';
@@ -70,7 +71,7 @@ function timeLabel(value?: string) {
 }
 
 export default function TodayScreen() {
-  const { graph, todayPlan, modeState, todayLoop, coachAccess, completeNextAction, isDurable, syncStatus, refresh, perform } = useLifeGraph();
+  const { graph, todayPlan, modeState, todayLoop, coachAccess, productPlan, completeNextAction, isDurable, syncStatus, refresh, perform } = useLifeGraph();
   const { accessToken } = useSession();
   const [busy, setBusy] = useState(false);
   const [busyActionId, setBusyActionId] = useState<string>();
@@ -474,7 +475,7 @@ export default function TodayScreen() {
             {!hideAgenda && !recovery ? (
               <>
                 <Label>APM noticed</Label>
-                {firstRadarItem ? <Card tone={firstRadarItem.severity === 'critical' || firstRadarItem.severity === 'high' ? 'warning' : 'default'}><Pill tone={firstRadarItem.severity === 'critical' || firstRadarItem.severity === 'high' ? 'warning' : 'neutral'}>{radarTag(firstRadarItem.type, firstRadarItem.severity)}</Pill><CardTitle>{firstRadarItem.headline}</CardTitle><Body muted>{firstRadarItem.summary}</Body>{accessToken ? <ReportThis what="item" send={(reason) => reportContent({ kind: 'radar_item', ref: firstRadarItem.id, reason }, accessToken)} /> : null}<Button label="Why am I seeing this?" variant="secondary" onPress={() => router.push({ pathname: '/radar/why', params: { id: firstRadarItem.id } })} /></Card> : <EmptyState icon="compass" title="Nothing slipping right now." body="APM tells you here when a promise, deadline or reply needs you." />}
+                {firstRadarItem ? <Card tone={firstRadarItem.severity === 'critical' || firstRadarItem.severity === 'high' ? 'warning' : 'default'}><Pill tone={firstRadarItem.severity === 'critical' || firstRadarItem.severity === 'high' ? 'warning' : 'neutral'}>{radarTag(firstRadarItem.type, firstRadarItem.severity)}</Pill><CardTitle>{firstRadarItem.headline}</CardTitle><Body muted>{firstRadarItem.summary}</Body>{accessToken ? <ReportThis what="item" send={(reason) => reportContent({ kind: 'radar_item', ref: firstRadarItem.id, reason }, accessToken)} /> : null}<Button label="Why am I seeing this?" variant="secondary" onPress={() => router.push({ pathname: '/radar/why', params: { id: firstRadarItem.id } })} /></Card> : <EmptyState icon="compass" title="Nothing slipping right now." body={nothingSlippingBody(featuresOf(productPlan))} />}
                 {openLoops.length ? (
                   <>
                     <Label>Open loops</Label>
