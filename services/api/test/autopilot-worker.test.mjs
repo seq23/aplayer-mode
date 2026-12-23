@@ -426,7 +426,7 @@ test('appointment.book and subscription.cancel send fixed text from the user mai
 test('calendar.reschedule moves only the database-resolved event, notifying attendees; undo moves it back', async () => {
   const proposal = { eventId: '22222222-2222-4222-8222-222222222222', startsAt: '2099-01-05T16:00:00Z', endsAt: '2099-01-05T17:00:00Z' };
   const composed = { externalEventId: 'ev-plain', title: 'Weekly sync', startsAt: proposal.startsAt, endsAt: proposal.endsAt, originalStartsAt: '2099-01-05T10:00:00Z', originalEndsAt: '2099-01-05T11:00:00Z' };
-  const { calls } = await runClass({ actionClass: 'calendar.reschedule', domain: 'calendar', connectorKind: 'calendar', proposal, composed, provider: () => ({ json: { id: 'ev-plain' } }) });
+  const { calls } = await runClass({ actionClass: 'calendar.reschedule', domain: 'calendar', connectorKind: 'calendar', proposal, composed, provider: (call) => ({ json: isLiveRead(call) ? { items: [] } : { id: 'ev-plain' } }) });
   const patch = calls.find((c) => c.url.startsWith('https://') && c.method === 'PATCH');
   assert.equal(`${patch.method} ${patch.url}`, 'PATCH https://www.googleapis.com/calendar/v3/calendars/primary/events/ev-plain?sendUpdates=all');
   assert.deepEqual(patch.body, { start: { dateTime: proposal.startsAt }, end: { dateTime: proposal.endsAt } });

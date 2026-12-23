@@ -3,7 +3,7 @@ import type { ApiEnv } from '../env';
 import { supabaseRest } from '../db';
 import { InferenceResponseError, NoEligibleModelRouteError } from '@apm/ai';
 import { runUserInference } from '../aiGateway';
-import { connectorCall, getValidConnectorToken } from './oauth';
+import { connectorCall, getValidConnectorToken, providerFetch } from './oauth';
 
 interface SourceMessage {
   provider: 'google' | 'microsoft';
@@ -79,7 +79,7 @@ export async function fetchMicrosoftMessages(token: string, maxMessages: number)
     '$orderby': 'receivedDateTime desc',
     '$select': 'id,conversationId,subject,from,receivedDateTime,body,isDraft',
   });
-  const response = await fetch(`https://graph.microsoft.com/v1.0/me/messages?${params.toString()}`, {
+  const response = await providerFetch(`https://graph.microsoft.com/v1.0/me/messages?${params.toString()}`, {
     headers: { authorization: `Bearer ${token}`, Prefer: 'outlook.body-content-type="text"' },
   });
   if (!response.ok) throw new Error(`outlook_messages_failed:${response.status}`);

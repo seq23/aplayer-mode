@@ -11,7 +11,7 @@ import { realChain, U } from './helpers/real-chain.mjs';
 
 const bundle = await build({
   stdin: {
-    contents: "export * from './src/connectors/calendar'; export { buildOAuthAuthorizationUrl } from './src/connectors/oauth'; export { encryptConnectorCredential } from './src/crypto'; export { activeCalendar } from './src/suiteCalendar';",
+    contents: "export * from './src/connectors/calendar'; export { executeSuiteCalendarMove } from './src/suiteCalendar'; export { buildOAuthAuthorizationUrl } from './src/connectors/oauth'; export { encryptConnectorCredential } from './src/crypto'; export { activeCalendar } from './src/suiteCalendar';",
     resolveDir: fileURLToPath(new URL('../', import.meta.url)),
   },
   bundle: true, write: false, format: 'esm', platform: 'neutral', define: { __APM_BUILD_SHA__: "'test'", __APM_RUNTIME_ENVIRONMENT__: "'production'" },
@@ -56,7 +56,7 @@ function backend(t, rows, { provider = () => json({ items: [], value: [] }), tok
         if (body.refresh_attempted_at) return json(claim ? [{ id }] : []);
         return json(keep && url.searchParams.get('select') ? [{ id }] : []);
       }
-      if (!id) { seen.lists.push(url.search); return json(rows.map(({ id: rowId, user_id }) => ({ id: rowId, user_id }))); }
+      if (!id) { seen.lists.push(url.search); return json(rows.map(({ id: rowId, user_id, provider: from }) => ({ id: rowId, user_id, provider: from }))); }
       return json(rows.filter((row) => row.id === id && `eq.${row.user_id}` === url.searchParams.get('user_id')));
     }
     if (url.pathname.endsWith('/token')) return token();
@@ -76,7 +76,7 @@ test('each calendar is read with its own member’s token and written only to it
   // Every write names the member as well as the connection.
   assert.deepEqual(seen.patches.map((patch) => new URLSearchParams(patch.url).get('user_id')), [`eq.${A}`, `eq.${B}`]);
   assert.match(seen.lists[0], /paused_at=is\.null/);
-  assert.match(decodeURIComponent(seen.lists[0]), /refresh_attempted_at\.lt\.2026-03-08T07:30:00\.000Z/);
+  assert.match(decodeURIComponent(seen.lists[0]), /refresh_attempted_at\.lt\.2026-03-08T07:35:00\.000Z/);
   assert.deepEqual(seen.providerCalls.map((call) => [call.host, call.auth]), [['www.googleapis.com', 'Bearer access-01'], ['graph.microsoft.com', 'Bearer access-02']]);
   assert.deepEqual(seen.rpcs.map((call) => [call.p_user_id, call.p_connection_id]), [[A, U(1)], [B, U(2)]]);
 });
@@ -234,4 +234,180 @@ test('an email rule she already wrote stays listed as unavailable while email ac
   const live = await listed([rule('active')]);
   assert.deepEqual(live.map((policy) => [policy.actionClass, policy.available]), [['email.send', false]]);
   assert.deepEqual(await listed([rule('revoked')]), []);
+});
+
+/** The real database behind the server's REST calls, and one Google calendar whose answer the test sets. */
+// The database compares events with its own clock, so these dates stay ahead of it.
+const FUTURE = new Date('2036-03-08T08:00:00.000Z');
+
+async function liveCalendar(t) {
+  const h = await realChain();
+  await h.admin(`insert into auth.users (id, email) values ($1, 'a@example.test')`, [A]);
+  await h.admin(`insert into public.integration_connections (id, user_id, provider, kind, external_account_id, status) values ($1, $2, 'google', 'calendar', 'a@work.test', 'connected')`, [U(1), A]);
+  await h.admin(`insert into public.autopilot_flexible_events (user_id, provider, external_event_id) values ($1, 'google', 'm1')`, [A]);
+  const event = (id, hour, etag = `"${id}-1"`) => ({
+    id, etag, summary: `Errand ${id}`, start: { dateTime: `2036-03-09T${hour}:00:00.000Z` }, end: { dateTime: `2036-03-09T${hour}:30:00.000Z` },
+    organizer: { self: true }, attendees: [],
+  });
+  const stored = await connection(U(1), A, 'google', {});
+  const state = { answer: () => json({ items: [event('m1', 13), event('e2', 17)] }), moved: [] };
+  t.mock.method(console, 'warn', () => {});
+  t.mock.method(globalThis, 'fetch', async (raw, request = {}) => {
+    const url = new URL(String(raw));
+    const body = request.body ? JSON.parse(request.body) : undefined;
+    if (url.origin === env.SUPABASE_URL) {
+      if (url.pathname.endsWith('/apm_service_replace_calendar_window')) {
+        const { p_user_id, p_connection_id, p_provider, p_from, p_to, p_events } = body;
+        return json(Number((await h.service('select public.apm_service_replace_calendar_window($1, $2, $3, $4, $5, $6) as n', [p_user_id, p_connection_id, p_provider, p_from, p_to, JSON.stringify(p_events)])).rows[0].n));
+      }
+      if (url.pathname.endsWith('/apm_service_suite_flexible_events')) {
+        return json((await h.service('select public.apm_service_suite_flexible_events($1, $2) as ids', [body.p_user_id, body.p_eligible_only])).rows[0].ids);
+      }
+      if (request.method === 'PATCH') return json([{ id: U(1) }]);
+      return json([stored]);
+    }
+    if (request.method === 'PATCH') {
+      state.moved.push({ url: url.pathname, signal: request.signal });
+      return json({ id: 'm1', start: body.start, end: body.end });
+    }
+    return state.answer(url);
+  });
+  const rows = async () => (await h.admin('select * from public.calendar_events order by external_event_id')).rows;
+  const ids = async () => Object.fromEntries((await rows()).map((row) => [row.external_event_id, row.id]));
+  const graph = async () => ({
+    identity: { timezone: 'UTC' }, lifeAdminItems: [],
+    connections: [{ id: U(1), kind: 'calendar', provider: 'google', status: 'connected', scopes: ['https://www.googleapis.com/auth/calendar.events'] }],
+    calendarEvents: (await rows()).map((row) => ({
+      id: row.id, connectionId: row.connection_id, provider: row.provider, externalEventId: row.external_event_id, title: row.title,
+      startsAt: new Date(row.starts_at).toISOString(), endsAt: new Date(row.ends_at).toISOString(), allDay: row.all_day,
+      availability: row.availability, organizer: row.organizer, attendees: row.attendees, recurrence: row.recurrence,
+      sourceVersion: row.source_version, deleted: row.deleted,
+    })),
+  });
+  let tick = 0;
+  const refresh = () => mod.runCalendarRefresh(env, new Date(FUTURE.getTime() + 30 * 60_000 * tick++));
+  return { h, state, event, rows, ids, graph, refresh };
+}
+
+test('a card waiting to move a meeting still works after a refresh, and is refused once the meeting itself moved or vanished', async (t) => {
+  const cal = await liveCalendar(t);
+  assert.match(await cal.refresh(), /^OUTPUT 1 calendars_refreshed, 0 failed/);
+  const first = await cal.ids();
+  const waiting = {
+    connectionId: U(1), eventId: first.m1, externalEventId: 'm1', title: 'Errand m1', sourceVersion: '"m1-1"', timezone: 'UTC',
+    originalStartsAt: '2036-03-09T13:00:00.000Z', originalEndsAt: '2036-03-09T13:30:00.000Z',
+    startsAt: '2036-03-09T15:00:00.000Z', endsAt: '2036-03-09T15:30:00.000Z',
+  };
+  const approve = async () => mod.executeSuiteCalendarMove(waiting, await cal.graph(), { env, accessToken: 'jwt-a', userId: A }, FUTURE);
+
+  await cal.refresh();
+  assert.deepEqual(await cal.ids(), first, 'nothing changed: every event keeps its id');
+  assert.equal(await approve(), 'm1');
+  assert.ok(cal.state.moved[0].signal, 'the write to the provider has a time limit');
+
+  cal.state.answer = () => json({ items: [cal.event('m1', 13), cal.event('e3', 19)] });
+  await cal.refresh();
+  const after = await cal.ids();
+  assert.equal(after.m1, first.m1);
+  assert.deepEqual(Object.keys(after), ['e3', 'm1'], 'the event the provider dropped is removed, the new one added');
+  assert.equal(await approve(), 'm1');
+
+  cal.state.answer = () => json({ items: [cal.event('m1', 14, '"m1-2"')] });
+  await cal.refresh();
+  assert.equal((await cal.ids()).m1, first.m1);
+  await assert.rejects(approve(), /action_proposal_stale/, 'the meeting itself moved');
+
+  cal.state.answer = () => json({ items: [] });
+  await cal.refresh();
+  assert.deepEqual(await cal.rows(), [], 'a complete read with no events empties the window');
+  await assert.rejects(approve(), /action_proposal_stale/, 'the meeting is gone');
+  assert.equal(cal.state.moved.length, 2);
+});
+
+test('the member’s own Sync keeps the ids too', async (t) => {
+  const cal = await liveCalendar(t);
+  await cal.refresh();
+  const first = await cal.ids();
+  const kept = (await cal.rows()).filter((row) => row.external_event_id === 'm1').map((row) => ({
+    provider: 'google', external_event_id: row.external_event_id, title: row.title, starts_at: row.starts_at, ends_at: row.ends_at,
+    all_day: false, availability: 'busy', source_version: row.source_version,
+  }));
+  await cal.h.as(A, `select public.apm_replace_calendar_window('google', $1, '2036-03-01T00:00:00Z', '2036-06-01T00:00:00Z', $2)`, [U(1), JSON.stringify(kept)]);
+  assert.deepEqual(await cal.ids(), { m1: first.m1 });
+});
+
+for (const [name, answer] of [
+  ['the provider fails', () => json({}, 500)],
+  ['the answer has no list', () => json({})],
+  ['the second page fails', (url) => url.searchParams.has('pageToken') ? json({}, 500) : json({ items: [], nextPageToken: 'p2' })],
+]) {
+  test(`${name}: no stored event is removed`, async (t) => {
+    const cal = await liveCalendar(t);
+    await cal.refresh();
+    const first = await cal.ids();
+    cal.state.answer = answer;
+    assert.match(await cal.refresh(), /^OUTPUT 0 calendars_refreshed, 1 failed/);
+    assert.deepEqual(await cal.ids(), first);
+  });
+}
+
+test('a Microsoft answer with no list is a failed read, not an empty calendar', async (t) => {
+  const seen = backend(t, [await connection(U(2), B, 'microsoft')], { provider: () => json({}) });
+  assert.match(await mod.runCalendarRefresh(env, NOW), /^OUTPUT 0 calendars_refreshed, 1 failed/);
+  assert.deepEqual(seen.rpcs, []);
+});
+
+test('a provider that never answers is given up on, for a calendar read and for a sign-in refresh', async (t) => {
+  const asked = [];
+  t.mock.method(AbortSignal, 'timeout', (ms) => {
+    asked.push(ms);
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(new DOMException('timed out', 'TimeoutError')), 10);
+    return controller.signal;
+  });
+  const rows = [await connection(U(1), A, 'google'), await connection(U(2), B, 'microsoft', { expiresAt: Date.now() - 1000 })];
+  const hang = (request) => new Promise((resolve, reject) => {
+    // Unanswered for good unless the call carries a time limit.
+    const forever = setTimeout(() => resolve(json({ items: [], value: [], access_token: 'late' })), 2000);
+    request.signal?.addEventListener('abort', () => { clearTimeout(forever); reject(request.signal.reason); });
+  });
+  const seen = backend(t, rows, { provider: (url, request) => hang(request), token: (request) => hang(request) });
+  assert.match(await mod.runCalendarRefresh(env, NOW), /^OUTPUT 0 calendars_refreshed, 2 failed/);
+  assert.deepEqual(seen.rpcs, []);
+  assert.ok(asked.includes(20_000));
+});
+
+for (const [name, response, wait] of [
+  ['429 with Retry-After in seconds', () => new Response('{}', { status: 429, headers: { 'retry-after': '7200' } }), 7_200_000],
+  ['429 with no Retry-After', () => json({}, 429), 3_600_000],
+  ['429 asking for a month', () => new Response('{}', { status: 429, headers: { 'retry-after': '2592000' } }), 86_400_000],
+  ['403 with Google’s rate reason', () => json({ error: { errors: [{ reason: 'userRateLimitExceeded' }] } }, 403), 3_600_000],
+]) {
+  test(`${name}: the calendar waits, and no other calendar of that provider is asked this tick`, async (t) => {
+    const rows = [await connection(U(1), A, 'google'), await connection(U(2), B, 'google'), await connection(U(3), B, 'microsoft')];
+    const seen = backend(t, rows, { provider: (url) => url.host === 'www.googleapis.com' ? response() : json({ value: [] }) });
+    assert.match(await mod.runCalendarRefresh(env, NOW), /^OUTPUT 1 calendars_refreshed, 1 failed, 3 due/);
+    assert.equal(seen.providerCalls.filter((call) => call.host === 'www.googleapis.com').length, 1);
+    const stamps = seen.patches.filter((patch) => patch.url.includes(U(1)) && patch.body.refresh_attempted_at).map((patch) => Date.parse(patch.body.refresh_attempted_at));
+    // Due again when the stamp is older than the normal gap: that is exactly the provider's wait.
+    assert.equal(stamps.at(-1) + mod.CALENDAR_REFRESH_AFTER_MS, NOW.getTime() + wait);
+    assert.ok(!seen.patches.some((patch) => patch.url.includes(U(2))), 'the second Google calendar is left for a later tick');
+  });
+}
+
+test('a refusal that is not about the rate sets no wait', async (t) => {
+  const seen = backend(t, [await connection(U(1), A, 'google')], { provider: () => json({ error: { errors: [{ reason: 'forbidden' }] } }, 403) });
+  await mod.runCalendarRefresh(env, NOW);
+  assert.equal(seen.patches.filter((patch) => patch.body.refresh_attempted_at).length, 1, 'only the claim');
+});
+
+test('a calendar is read again on the second fifteen-minute tick, not the third', async (t) => {
+  const seen = backend(t, []);
+  const due = async (minutes) => {
+    await mod.runCalendarRefresh(env, new Date(NOW.getTime() + minutes * 60_000));
+    const cutoff = Date.parse(decodeURIComponent(seen.lists.at(-1)).match(/refresh_attempted_at\.lt\.([^)&]+)/)[1]);
+    return NOW.getTime() < cutoff; // Stamped at NOW: is it due at this tick?
+  };
+  assert.equal(await due(15), false);
+  assert.equal(await due(30), true);
 });

@@ -3,7 +3,7 @@ import { calendarBusyDays } from '@apm/radar';
 import { calendarDateInTimezone } from '@apm/planning';
 import { z } from 'zod';
 import { fetchGoogleEvents, fetchMicrosoftEvents, type NormalizedCalendarEventInput } from './connectors/calendar';
-import { connectorCall, getValidConnectorToken, handleConnectorFailure } from './connectors/oauth';
+import { connectorCall, getValidConnectorToken, handleConnectorFailure, providerFetch } from './connectors/oauth';
 import { serviceRpc } from './db';
 
 type ConnectorInput = Omit<Parameters<typeof getValidConnectorToken>[0], 'connectionId'>;
@@ -135,7 +135,7 @@ export async function executeSuiteCalendarMove(action: unknown, graph: LifeGraph
   const id = encodeURIComponent(move.externalEventId);
   // Only the two timestamps are patched. An ETag catches concurrent edits to this event.
   const google = target.auth.provider === 'google';
-  const response = await fetch(google
+  const response = await providerFetch(google
     ? `https://www.googleapis.com/calendar/v3/calendars/primary/events/${id}?sendUpdates=${notify ? 'all' : 'none'}`
     : `https://graph.microsoft.com/v1.0/me/events/${id}`, {
     method: 'PATCH',
