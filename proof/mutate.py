@@ -7,6 +7,7 @@ root = Path(__file__).resolve().parents[1] / 'apps/mobile'
 TEST = 'test/offline-sign-in.test.mjs'
 SESSION, CLIENT = 'src/state/session.tsx', 'src/auth/supabase.ts'
 GATE, LAYOUT, JOIN = 'src/components/OfflineGate.tsx', 'app/_layout.tsx', 'app/join.tsx'
+UI = 'src/components/ui.tsx'
 PATHS = 'src/content/offline.ts'
 MUTATIONS = [
     ('unreached server treated as an answer', SESSION, '      if (unreached) return true;\n', ''),
@@ -18,11 +19,12 @@ MUTATIONS = [
     ('reset does not drop the client', CLIENT, '  client = null;\n', ''),
     ('reset does not stop the old client', CLIENT, '  await old?.auth.dispose();\n', ''),
     ('the offline screen never draws', GATE, 'if (!(offline || stillTrying) || !needsAccount(pathname, plan)) return null;', 'return null;'),
-    ('the offline screen is not mounted', LAYOUT, '        <OfflineGate />\n', ''),
+    ('the offline screen is not mounted', LAYOUT, '            <OfflineGate />\n', ''),
     ('join: no header', JOIN, '        <Stack.Screen options={{ headerShown: true', '        <Ignored options={{ headerShown: true'),
     ('join: Back always goes back', JOIN, "(router.canGoBack() ? router.back() : router.replace('/'))", 'router.back()'),
     ('join: full-bleed screen again', JOIN, '<Screen eyebrow={copy.eyebrow} title={copy.title}>', '<Screen fullBleed eyebrow={copy.eyebrow} title={copy.title}>'),
-    ('join: Back flush against the edge', JOIN, '<View style={{ paddingHorizontal: spacing.md }}>', '<View>'),
+    ('join: Back flush against the edge', UI, 'headerSlot: { paddingHorizontal: spacing.md },', 'headerSlot: {},'),
+    ('join: Back outside the header slot', JOIN, "<HeaderSlot><LinkButton label=\"Back\" onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} /></HeaderSlot>", "<LinkButton label=\"Back\" onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} />"),
     ('never says it is still trying', SESSION, 'const patience = setTimeout(() => setStillTrying(true), RESTORE_PATIENCE_MS);', 'const patience = setTimeout(() => undefined, RESTORE_PATIENCE_MS);'),
     ('says nothing until 30 s', SESSION, 'const RESTORE_PATIENCE_MS = 4_000;', 'const RESTORE_PATIENCE_MS = 30_000;'),
     ('a late answer leaves "still trying" up', SESSION, 'const answered = () => { clearTimeout(patience); setStillTrying(false); };', 'const answered = () => { clearTimeout(patience); };'),
