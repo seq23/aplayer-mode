@@ -26,6 +26,7 @@ const stubs = {
     export const AppState = { addEventListener: () => ({ remove() {} }) };`,
   'expo-secure-store': `export const getItemAsync = async () => null; export const setItemAsync = async () => {}; export const deleteItemAsync = async () => {};`,
   'expo-crypto': `export const randomUUID = () => 'id';`,
+  'expo-apple-authentication': `export const AppleAuthenticationScope = {}; export const signInAsync = async () => ({});`,
   'expo-linking': `export const createURL = (path) => path;`,
   'expo-web-browser': `export const openAuthSessionAsync = async () => ({ type: 'cancel' }); export const maybeCompleteAuthSession = () => {};`,
   'expo-router': `export const Redirect = 'Redirect'; export const usePathname = () => '/'; export const Stack = { Screen: 'StackScreen' };
@@ -83,7 +84,7 @@ test.before(async () => {
         export { getSupabaseClient, resetSupabaseClient } from './src/auth/supabase';`,
       resolveDir: appDir, loader: 'js',
     },
-  }, /^(react|react\/jsx-runtime|react-native|expo-secure-store|expo-crypto|expo-linking|expo-web-browser)$|\/(billing\/purchases|integrations\/push|integrations\/authStart|api\/apmApi|intake\/storage|preview\/flag|auth\/signInOptions|theme)$|^\.\/ui$/);
+  }, /^(react|react\/jsx-runtime|react-native|expo-secure-store|expo-apple-authentication|expo-crypto|expo-linking|expo-web-browser)$|\/(billing\/purchases|integrations\/push|integrations\/authStart|api\/apmApi|intake\/storage|preview\/flag|auth\/signInOptions|theme)$|^\.\/ui$/);
   joinFile = await bundle('join', { entryPoints: [join(appDir, 'app/join.tsx')] },
     /^(react|react\/jsx-runtime|expo-router)$|\/(components\/ui|api\/apmApi|state\/session|state\/consent|billing\/purchases)$/);
   layoutFile = await bundle('layout', { entryPoints: [join(appDir, 'app/_layout.tsx')] }, /^(react|react\/jsx-runtime|react-native|expo-router|expo-web-browser)$|^\.\.\/src\//);
