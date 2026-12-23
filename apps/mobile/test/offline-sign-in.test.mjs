@@ -22,13 +22,13 @@ const stubs = {
     export const useMemo = (fn) => fn(); export const useCallback = (fn) => fn;
     export const useEffect = (fn, deps) => globalThis.__react.effect(fn, deps);`,
   'react/jsx-runtime': `export const jsx = (type, props) => ({ type, props }); export const jsxs = jsx; export const Fragment = 'Fragment';`,
-  'react-native': `export const Platform = { OS: 'web' }; export const View = 'View'; export const StyleSheet = { absoluteFill: {} };
+  'react-native': `export const Platform = { OS: 'web' }; export const View = 'View'; export const StatusBar = 'StatusBar'; export const StyleSheet = { absoluteFill: {} };
     export const AppState = { addEventListener: () => ({ remove() {} }) };`,
   'expo-secure-store': `export const getItemAsync = async () => null; export const setItemAsync = async () => {}; export const deleteItemAsync = async () => {};`,
   'expo-crypto': `export const randomUUID = () => 'id';`,
   'expo-linking': `export const createURL = (path) => path;`,
-  'expo-web-browser': `export const openAuthSessionAsync = async () => ({ type: 'cancel' });`,
-  'expo-router': `export const Redirect = 'Redirect'; export const Stack = { Screen: 'StackScreen' };
+  'expo-web-browser': `export const openAuthSessionAsync = async () => ({ type: 'cancel' }); export const maybeCompleteAuthSession = () => {};`,
+  'expo-router': `export const Redirect = 'Redirect'; export const usePathname = () => '/'; export const Stack = { Screen: 'StackScreen' };
     export const router = { replace: (to) => globalThis.__world.routes.push(['replace', to]), push: () => {},
       back: () => globalThis.__world.routes.push(['back']), canGoBack: () => globalThis.__world.history };
     export const useLocalSearchParams = () => globalThis.__world.params;`,
@@ -43,9 +43,13 @@ const stubs = {
   flag: `export const PREVIEW = false; export const PREVIEW_DEAD_NETWORK_CODE = '000000';`,
   signInOptions: `export const friendlyAuthError = (message) => message;`,
   ui: names('Body Button Card CardTitle LinkButton LoadingState Screen'),
-  theme: `export const useTheme = () => ({ colors: { bg: 'bg' } });`,
-  session: `export const useSession = () => globalThis.__world.session;`,
-  consent: `export const useConsent = () => ({ ageConfirmed: true });`,
+  theme: `export const ThemeProvider = 'ThemeProvider'; export const useTheme = () => ({ colors: { bg: 'bg' }, scheme: 'light', type: { cardTitle: {} } });`,
+  session: `export const SessionProvider = 'SessionProvider'; export const useSession = () => globalThis.__world.session;`,
+  consent: `export const ConsentProvider = 'ConsentProvider'; export const useConsent = () => ({ ageConfirmed: true });`,
+  robots: `export const applyRobots = () => {};`, askForRating: `export const noteAppOpened = async () => {};`,
+  lifeGraph: `export const LifeGraphProvider = 'LifeGraphProvider';`, store: `export const IntakeProvider = 'IntakeProvider';`,
+  ConsentViews: `export const ConsentGate = 'ConsentGate';`, AccountMenu: `export const AccountMenu = 'AccountMenu';`,
+  OfflineGate: `export const OfflineGate = 'OfflineGate';`,
 };
 
 async function bundle(name, options, stubbed) {
@@ -68,7 +72,7 @@ async function bundle(name, options, stubbed) {
   return outfile;
 }
 
-let appFile; let joinFile;
+let appFile; let joinFile; let layoutFile;
 test.before(async () => {
   outDir = await mkdtemp(join(tmpdir(), 'apm-offline-'));
   await writeFile(join(outDir, 'package.json'), '{"type":"module"}');
@@ -76,12 +80,13 @@ test.before(async () => {
     stdin: {
       contents: `export { SessionProvider, useSession } from './src/state/session';
         export { OfflineGate } from './src/components/OfflineGate';
-        export { resetSupabaseClient } from './src/auth/supabase';`,
+        export { getSupabaseClient, resetSupabaseClient } from './src/auth/supabase';`,
       resolveDir: appDir, loader: 'js',
     },
   }, /^(react|react\/jsx-runtime|react-native|expo-secure-store|expo-crypto|expo-linking|expo-web-browser)$|\/(billing\/purchases|integrations\/push|integrations\/authStart|api\/apmApi|intake\/storage|preview\/flag|auth\/signInOptions|theme)$|^\.\/ui$/);
   joinFile = await bundle('join', { entryPoints: [join(appDir, 'app/join.tsx')] },
     /^(react|react\/jsx-runtime|expo-router)$|\/(components\/ui|api\/apmApi|state\/session|state\/consent|billing\/purchases)$/);
+  layoutFile = await bundle('layout', { entryPoints: [join(appDir, 'app/_layout.tsx')] }, /^(react|react\/jsx-runtime|react-native|expo-router|expo-web-browser)$|^\.\.\/src\//);
 });
 test.after(async () => { if (outDir) await rm(outDir, { recursive: true, force: true }); });
 
@@ -180,7 +185,7 @@ async function start(t, { server = 'no network', stored = true } = {}) {
     }
     assert.fail(`never happened: ${what} (status ${context().status}, offline ${context().offline})`);
   };
-  return { net, kept, context, until, screen };
+  return { net, kept, context, until, screen, client: app.getSupabaseClient };
 }
 
 const tokenCalls = (net) => net.calls.filter((url) => url.includes('/auth/v1/token')).length;
@@ -217,12 +222,17 @@ test('Try again at once, with the network back, asks the server again and signs 
   await app.until(() => app.context().offline, 'the offline screen');
   const before = tokenCalls(app.net);
   app.net.server = 'renewed';
+  const first = app.client();
+  let disposed = 0;
+  const dispose = first.auth.dispose.bind(first.auth);
+  first.auth.dispose = async () => { disposed += 1; await dispose(); };
   let pressed = false;
   void app.screen().retry.onPress().then(() => { pressed = true; });
   await app.until(() => app.context().status === 'signed_in', 'signed in', 5);
   assert.ok(tokenCalls(app.net) > before, 'the server was asked again');
   assert.equal(app.screen(), null);
   await app.until(() => pressed, 'the button finishes', 5);
+  assert.equal(disposed, 1, 'the old client stops its own timers, so two never refresh the same sign-in');
 });
 
 test('Try again while still offline: stays on the offline screen, sign-in kept', async (t) => {
@@ -276,3 +286,11 @@ for (const [history, went] of [[true, ['back']], [false, ['replace', '/']]]) {
     assert.deepEqual(world.routes, [went]);
   });
 }
+
+test('the offline screen is mounted at the root of the app, over every screen', async () => {
+  globalThis.__react = { state: (initial) => [initial, () => {}], effect: () => {}, slot: (make) => make() };
+  const RootLayout = (await import(pathToFileURL(layoutFile).href)).default;
+  const stack = elements(RootLayout()).find((n) => typeof n.type === 'function' && n.type.name === 'ThemedStack');
+  const root = stack.type(stack.props).props.children;
+  assert.equal(root.at(-1).type, 'OfflineGate', 'last child, so nothing is drawn on top of it');
+});
