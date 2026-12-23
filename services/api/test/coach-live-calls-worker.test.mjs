@@ -88,6 +88,7 @@ function backend({ coachingInterview, notice = true, entitled = true, tavusCreat
         ] });
     }
     // ---- ElevenLabs
+    if (href.startsWith('https://api.elevenlabs.io/v1/convai/agents/')) return json({ conversation_config: { conversation: { max_duration_seconds: 600 } } });
     if (href.startsWith('https://api.elevenlabs.io/v1/convai/conversation/token')) {
       calls.elSigned.push(href);
       convSeq += 1;
@@ -634,12 +635,12 @@ test('0115: a video call is held on the ElevenLabs cap too and must leave one vo
     assert.equal(o.p_draw_provider, 'elevenlabs');
     assert.equal(o.p_draw_microusd_per_second, provider.TAVUS_ELEVENLABS_DRAW_MICROUSD_PER_SECOND);
     assert.equal(o.p_draw_cap_microusd, 4_000_000, 'the ElevenLabs cap of this deploy');
-    assert.equal(o.p_draw_floor_microusd, 900 * provider.ELEVENLABS_LIVE_MICROUSD_PER_SECOND, 'one longest voice call');
+    assert.equal(o.p_draw_floor_microusd, 945 * provider.ELEVENLABS_LIVE_MICROUSD_PER_SECOND, 'one longest voice call, plus the seconds a video room bills before anyone joins');
     hold = o.p_max_seconds * o.p_draw_microusd_per_second;
   } finally { m.restore(); }
 
   // Exactly enough ElevenLabs left for this video call and one voice call after it: video starts.
-  const room = 4_000_000 - 900 * provider.ELEVENLABS_LIVE_MICROUSD_PER_SECOND - hold;
+  const room = 4_000_000 - 945 * provider.ELEVENLABS_LIVE_MICROUSD_PER_SECOND - hold;
   m = backend({ drawSpentMicroUsd: room });
   try {
     assert.equal((await start({ mode: 'video', clientRequestId: 'tap-draw-0002' })).status, 200);
@@ -658,6 +659,7 @@ test('0115: a video call is held on the ElevenLabs cap too and must leave one vo
     // The voice fallback still has its call's worth.
     assert.equal((await start({ mode: 'voice', clientRequestId: 'tap-draw-0004' })).status, 200);
     assert.equal(m.calls.open.at(-1).p_draw_provider, null, 'a voice call draws on no second vendor');
+    assert.equal(m.calls.open.at(-1).p_min_billed_seconds, 600, 'the money is held for as long as this agent lets a call run');
   } finally { m.restore(); }
 });
 

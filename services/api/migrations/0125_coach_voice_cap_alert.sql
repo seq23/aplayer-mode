@@ -116,8 +116,67 @@ grant execute on function public.apm_service_coach_voice_cap_mark(text[], boolea
 
 -- Is anyone PAYING for a Virtual AI Coach right now (the add-on, or the bundle that includes it)?
 -- The shared voice-call limit is higher once somebody is (her ruling 22 Dec 2026). Store or web billing
--- only, from our own records: trials, sandbox test purchases, a renewal that failed to charge and plans
--- set by hand do not count. A cancelled subscription counts until its paid period ends.
+-- only, from our own records: trials, free grants, sandbox test purchases, a renewal that failed to
+-- charge and plans set by hand do not count. A cancelled subscription counts until its paid period ends.
+
+-- A store trial is saved as "active": only the event's period_type tells it apart, and 0040/0110 read
+-- that field and dropped it. Keep it from here on. An event saved before this migration has none and
+-- is taken as paid (no plan has offered a trial).
+alter table private.billing_events
+  add column if not exists period_type text check (period_type is null or char_length(period_type) <= 20);
+
+create or replace function private.apm_billing_record_period(p_event_id text, p_period_type text)
+returns void
+language sql
+volatile
+security definer
+set search_path = ''
+as $$
+  update private.billing_events set period_type = upper(left(p_period_type, 20))
+   where event_id = p_event_id and period_type is null and p_period_type is not null;
+$$;
+
+create or replace function public.apm_service_billing_apply_event(p_event jsonb, p_allow_sandbox boolean)
+returns jsonb
+language plpgsql
+volatile
+security invoker
+set search_path = ''
+as $$
+declare
+  v_result jsonb;
+begin
+  v_result := private.apm_billing_apply_event(p_event, p_allow_sandbox);
+  perform private.apm_billing_record_period(p_event->>'id', p_event->>'period_type');
+  return v_result;
+end;
+$$;
+
+revoke all on function private.apm_billing_record_period(text, text) from public, anon, authenticated;
+grant execute on function private.apm_billing_record_period(text, text) to service_role;
+
+-- The member's latest period for that kind of coach product is a trial or a free grant.
+create or replace function private.apm_coach_period_is_free(p_user_id uuid, p_plan text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select coalesce((
+    select e.period_type in ('TRIAL','PROMOTIONAL')
+      from private.billing_events e
+      join private.billing_products p on p.product_id = e.product_id
+     where e.user_id = p_user_id and p.plan = p_plan and e.period_type is not null
+       and upper(coalesce(e.environment, 'PRODUCTION')) = 'PRODUCTION'
+     order by e.event_at desc nulls last, e.received_at desc
+     limit 1
+  ), false);
+$$;
+
+revoke all on function private.apm_coach_period_is_free(uuid, text) from public, anon, authenticated;
+grant execute on function private.apm_coach_period_is_free(uuid, text) to service_role;
+
 create or replace function private.apm_coach_paying_member_exists()
 returns boolean
 language sql
@@ -131,12 +190,14 @@ as $$
        and c.provider in ('app_store','google_play','web')
        and coalesce(c.billing_environment, 'production') = 'production'
        and (c.current_period_end is null or c.current_period_end > now())
+       and not private.apm_coach_period_is_free(c.user_id, 'virtual_coach')
   ) or exists (
     select 1 from public.subscription_entitlements s
      where s.plan = 'autopilot' and s.includes_virtual_coach and s.status = 'active' and s.billing_issue_at is null
        and s.provider in ('app_store','google_play','web')
        and coalesce(s.billing_environment, 'production') = 'production'
        and (s.current_period_end is null or s.current_period_end > now())
+       and not private.apm_coach_period_is_free(s.user_id, 'autopilot_coach')
   );
 $$;
 
@@ -152,3 +213,23 @@ revoke all on function private.apm_coach_paying_member_exists() from public, ano
 revoke all on function public.apm_service_coach_paying_member_exists() from public, anon, authenticated;
 grant execute on function private.apm_coach_paying_member_exists() to service_role;
 grant execute on function public.apm_service_coach_paying_member_exists() to service_role;
+
+-- A Tavus video room bills from when it is made and waits 45 s for someone to join
+-- (participant_absent_timeout), so a video call can bill 45 s past its length, and it draws on the
+-- voice limit for every billed second. Hold those seconds on that limit too (0115 holds the length).
+create or replace function private.apm_coach_hold_video_join()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  new.draw_reserve_microusd := new.draw_reserve_microusd + 45 * new.draw_microusd_per_second;
+  return new;
+end;
+$$;
+
+create trigger coach_live_calls_hold_video_join
+  before update of draw_reserve_microusd on private.coach_live_calls
+  for each row
+  when (old.draw_reserve_microusd = 0 and new.draw_reserve_microusd > 0 and new.draw_provider = 'elevenlabs')
+  execute function private.apm_coach_hold_video_join();

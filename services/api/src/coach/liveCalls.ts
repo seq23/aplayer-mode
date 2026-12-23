@@ -227,15 +227,16 @@ async function getCall(env: ApiEnv, callId: string): Promise<StoredLiveCall | nu
 
 /**
  * What a video call must leave on the ElevenLabs cap: one more full voice call at the longest
- * cutoff any plan has, so video can never take the last of what the voice fallback needs.
+ * cutoff any plan has, so video can never take the last of what the voice fallback needs. Plus the
+ * seconds a video room can bill before anyone joins, which 0125 holds on the cap after it opens.
  */
 export function voiceFallbackFloorMicroUsd(): number {
   const voice = liveCallProviderById('elevenlabs');
   const longest = Math.max(...Object.values(COACH_MEDIA_LIMITS.liveVoiceMaxCallSeconds));
-  return longest * (voice?.microUsdPerSecond ?? 0);
+  return (longest + (liveCallProviderById('tavus')?.unseenSessionWorstSeconds ?? 0)) * (voice?.microUsdPerSecond ?? 0);
 }
 
-async function openCall(env: ApiEnv, args: { callId: string; userId: string; provider: LiveCallProvider; personaId: CoachPersonaId; clientRequestId: string; maxSeconds: number }): Promise<OpenResult> {
+async function openCall(env: ApiEnv, args: { callId: string; userId: string; provider: LiveCallProvider; personaId: CoachPersonaId; clientRequestId: string; maxSeconds: number; vendorSeconds: number }): Promise<OpenResult> {
   // 0114: the account-wide open-call limit (Tavus Starter: one video stream) under the vendor lock.
   // 0115: a call that also spends on a second vendor (video speaks through ElevenLabs) is held on
   // that vendor's cap too, and every open sees what other vendors' calls hold on its own.
@@ -252,7 +253,8 @@ async function openCall(env: ApiEnv, args: { callId: string; userId: string; pro
     p_client_request_id: args.clientRequestId,
     p_max_seconds: args.maxSeconds,
     p_microusd_per_second: args.provider.microUsdPerSecond,
-    p_min_billed_seconds: args.provider.minBilledSeconds,
+    // The money held is for as long as the vendor can run it, never less than our own length.
+    p_min_billed_seconds: Math.max(args.provider.minBilledSeconds, args.vendorSeconds),
     p_cap_microusd: coachProviderCapMicroUsd(env, args.provider.id, paying),
     p_window_days: COACH_MEDIA_LIMITS.liveCallCapWindowDays,
     p_max_open: COACH_MEDIA_LIMITS.liveCallMaxOpen[args.provider.id],
@@ -333,11 +335,20 @@ export async function startLiveCall(input: {
 
   if (!provider.configured(env, persona) || !env.SUPABASE_SECRET_KEY) return mapStartRefusal(input.callMode, 'provider_not_configured');
 
+  // Unreadable holds the longest any call runs; a vendor limit past that could not be held, so no call.
+  const vendorMax = provider.vendorMaxSeconds ? await provider.vendorMaxSeconds(env, persona, fetcher) : 0;
+  if (vendorMax !== null && vendorMax > LIVE_CALL_VENDOR_MAX_SECONDS) {
+    console.error('NAMED STOP [VOICE_AGENT_TOO_LONG]', { persona, seconds: vendorMax, longest: LIVE_CALL_VENDOR_MAX_SECONDS });
+    return mapStartRefusal(input.callMode, 'provider_not_configured');
+  }
+  if (vendorMax === null) console.error('NAMED STOP [VOICE_AGENT_LIMIT_UNREADABLE]', { persona, holding: LIVE_CALL_VENDOR_MAX_SECONDS });
+  const vendorSeconds = vendorMax ?? LIVE_CALL_VENDOR_MAX_SECONDS;
+
   await ensureMonthlyLiveAllowance(env, input.userId, input.accessTier, now);
   const maxSeconds = COACH_MEDIA_LIMITS.liveVoiceMaxCallSeconds[input.accessTier as 'cindy_only' | 'full_coach'];
 
   let callId: string = crypto.randomUUID();
-  let opened = await openCall(env, { callId, userId: input.userId, provider, personaId: persona, clientRequestId: input.clientRequestId, maxSeconds });
+  let opened = await openCall(env, { callId, userId: input.userId, provider, personaId: persona, clientRequestId: input.clientRequestId, maxSeconds, vendorSeconds });
 
   if (!opened.opened && opened.reason === 'call_in_progress' && opened.openCallId) {
     // A call left open (the app was killed, or a lost hang-up): end it at the vendor first.
@@ -350,7 +361,7 @@ export async function startLiveCall(input: {
       return { ok: false, status: 409, error: 'call_in_progress', message: 'Your last call is still closing. Try again in a few seconds.' };
     }
     callId = crypto.randomUUID();
-    opened = await openCall(env, { callId, userId: input.userId, provider, personaId: persona, clientRequestId: input.clientRequestId, maxSeconds });
+    opened = await openCall(env, { callId, userId: input.userId, provider, personaId: persona, clientRequestId: input.clientRequestId, maxSeconds, vendorSeconds });
   }
 
   if (opened.replayed) {

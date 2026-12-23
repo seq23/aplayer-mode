@@ -262,8 +262,11 @@ test('reconcile: an active web subscription becomes the webhook-shaped grant; la
   assert.deepEqual(grant, {
     id: `reconcile:subRcb51d7c42d2e3d89f7b59abf89bdca416f:${NOW - 60_000}`, type: 'RENEWAL', app_user_id: USER, product_id: 'apm_web_cos_monthly',
     store: 'RC_BILLING', environment: 'PRODUCTION', event_timestamp_ms: NOW - 60_000, expiration_at_ms: NOW + 240_000,
+    period_type: 'NORMAL',
   });
   assert.equal(rest.length, 0);
+  // A trial read back from RevenueCat is told apart: it is active to the store and pays nothing.
+  assert.equal(billing.reconcileEventsFor(USER, [sub({ status: 'trialing' })], NOW)[0].period_type, 'TRIAL');
   // The grant is exactly what the webhook sanitiser would let through (same writer, same shape).
   assert.deepEqual(billing.sanitizeRevenueCatEvent({ event: grant }), grant);
   assert.equal(billing.reconcileEventsFor(USER, [sub({ store: 'stripe' })], NOW)[0].store, 'STRIPE');

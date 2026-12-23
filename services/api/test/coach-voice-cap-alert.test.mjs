@@ -19,7 +19,7 @@ const env = {
   RESEND_API_KEY: 're_test', COACH_LIVE_VOICE_ENABLED: 'true', COACH_PROVIDER_CAPS_MICROUSD: '{"tavus":22000000}',
 };
 
-let h; let mod; let devMod; let entry; let outDir;
+let h; let mod; let liveCalls; let NOTICE; let devMod; let entry; let outDir;
 const realFetch = globalThis.fetch;
 const realError = console.error; const realLog = console.log;
 let logged = [];
@@ -27,9 +27,11 @@ let logged = [];
 test.before(async () => {
   outDir = await mkdtemp(join(tmpdir(), 'apm-voice-cap-'));
   const common = { bundle: true, format: 'esm', platform: 'neutral', logLevel: 'silent' };
-  await build({ ...common, entryPoints: { alert: src('coach/voiceCapAlert.ts'), entry: src('entry.ts') }, outdir: join(outDir, 'prod'), define: { __APM_RUNTIME_ENVIRONMENT__: '"production"' } });
+  await build({ ...common, entryPoints: { alert: src('coach/voiceCapAlert.ts'), calls: src('coach/liveCalls.ts'), entry: src('entry.ts'), policy: fileURLToPath(new URL('../../../packages/policy/src/personas.ts', import.meta.url)) }, outdir: join(outDir, 'prod'), define: { __APM_RUNTIME_ENVIRONMENT__: '"production"' } });
   await build({ ...common, entryPoints: { alert: src('coach/voiceCapAlert.ts') }, outdir: join(outDir, 'dev') });
   mod = await import(pathToFileURL(join(outDir, 'prod/alert.js')).href);
+  liveCalls = await import(pathToFileURL(join(outDir, "prod/calls.js")).href);
+  NOTICE = (await import(pathToFileURL(join(outDir, 'prod/policy.js')).href)).COACH_LIVE_NOTICE_VERSION;
   entry = (await import(pathToFileURL(join(outDir, 'prod/entry.js')).href)).default;
   devMod = await import(pathToFileURL(join(outDir, 'dev/alert.js')).href);
   h = await realChain();
@@ -49,7 +51,7 @@ test.beforeEach(async () => {
 test.afterEach(() => { globalThis.fetch = realFetch; console.error = realError; console.log = realLog; });
 
 /** Supabase (routed to PGlite as service_role) + Resend (recorded). `down` names RPCs that fail. */
-function fake({ resendStatus = 200, rpc, down = [] } = {}) {
+function fake({ resendStatus = 200, rpc, down = [], vendor } = {}) {
   const emails = [];
   const fetcher = async (url, init) => {
     const href = String(url);
@@ -57,6 +59,7 @@ function fake({ resendStatus = 200, rpc, down = [] } = {}) {
       emails.push({ ...JSON.parse(init.body), key: init.headers['idempotency-key'] });
       return new Response('{"id":"re_1"}', { status: resendStatus });
     }
+    if (vendor && href.startsWith('https://api.elevenlabs.io/')) return vendor(href);
     const fn = href.match(/\/rest\/v1\/rpc\/(\w+)$/)?.[1];
     if (!fn) return new Response('{}', { status: 404 });
     if (rpc) return rpc(fn);
@@ -317,4 +320,94 @@ test('no client can read the numbers or mark a warning as sent', async () => {
     await rejects(h.asRole(role, U(1), `select public.apm_service_coach_voice_cap_mark(array['calls_full'], false)`), /permission denied/);
     await rejects(h.asRole(role, U(1), 'select public.apm_service_coach_paying_member_exists()'), /permission denied/);
   }
+});
+
+const COACH_ENV = {
+  ...env, ELEVENLABS_API_KEY: 'xi_test', ELEVENLABS_WEBHOOK_SECRET: 'whsec_test_0123456789abcdef',
+  ELEVENLABS_AGENT_MAP: JSON.stringify({ cindy_mercer: { agentId: 'agent_cindy' } }),
+  PAID_CALL_LIMITER: { limit: async () => ({ success: true }) },
+};
+
+/** ElevenLabs: the agent's own call limit (null = the read fails) and the call tokens. */
+function elevenLabs(agentMax) {
+  const asked = [];
+  const vendor = (href) => {
+    asked.push(href);
+    if (href.includes('/convai/agents/')) {
+      return agentMax === null ? new Response('{}', { status: 500 }) : new Response(JSON.stringify({ conversation_config: { conversation: { max_duration_seconds: agentMax } } }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ token: 'tok_'.padEnd(40, 'x'), conversation_id: `conv_${asked.length}` }), { status: 200 });
+  };
+  return { asked, vendor };
+}
+
+/** A member who can make calls, starting one through the real start path. */
+async function startVoice(f) {
+  const userId = await handSet();
+  assert.equal((await liveCalls.acceptLiveNotice(COACH_ENV, userId, NOTICE)).ok, true);
+  return liveCalls.startLiveCall({ env: COACH_ENV, userId, accessTier: 'cindy_only', callMode: 'voice', clientRequestId: `req-${userId}`, operatingMode: 'balanced', callbackUrl: 'https://api.test/cb', fetcher: f.fetcher });
+}
+
+test('six starts with every call running as long as ElevenLabs lets it never pass $9', async () => {
+  // 600: the read is used. 900: the longest. null: unreadable, so the longest is held.
+  for (const [agentMax, open] of [[900, 5], [null, 5], [600, 6]]) {
+    await h.admin('delete from private.coach_live_calls');
+    await h.admin('delete from private.coach_provider_spend');
+    logged = [];
+    await member({ addon: true }); // a paying member, so the limit is $9
+    const f = fake({ vendor: elevenLabs(agentMax).vendor });
+    const results = [];
+    for (let i = 0; i < 6; i += 1) results.push(await startVoice(f));
+    assert.equal(results.filter((r) => r.ok).length, open, `agent limit ${agentMax}: ${JSON.stringify(results.at(-1))}`);
+    assert.equal(logged.some((line) => line.includes('VOICE_AGENT_LIMIT_UNREADABLE')), agentMax === null);
+    const ran = agentMax ?? 900;
+    for (const r of results.filter((x) => x.ok)) {
+      await h.service(`select public.apm_service_coach_settle_live_call($1, 600, $2, $3, 'test')`, [r.callId, ran, ran * 2000]);
+    }
+    const spent = Number((await h.admin(`select sum(cost_microusd) as c from private.coach_provider_spend where provider = 'elevenlabs'`)).rows[0].c);
+    assert.equal(spent, open * ran * 2000);
+    assert.ok(spent <= 9_000_000, `spent ${spent}`);
+  }
+});
+
+test('an agent that would let a call run past 15 minutes gets no call at all', async () => {
+  await member({ addon: true });
+  const eleven = elevenLabs(901);
+  const out = await startVoice(fake({ vendor: eleven.vendor }));
+  assert.equal(out.ok, false);
+  assert.equal(eleven.asked.some((href) => href.includes('token')), false, 'no call token was asked for');
+  assert.ok(logged.some((line) => line.includes('VOICE_AGENT_TOO_LONG')));
+  assert.equal((await h.admin('select count(*)::int as n from private.coach_live_calls')).rows[0].n, 0);
+});
+
+test('a free trial or a free period is not a paying member: the limit stays $4', async () => {
+  const userId = await member({});
+  let n = 0;
+  const event = (type, extra) => ({
+    id: `trial-${userId}-${(n += 1)}`, type, app_user_id: userId, product_id: 'apm_web_coach_monthly', store: 'RC_BILLING',
+    environment: 'PRODUCTION', event_timestamp_ms: Date.now() + n * 1000, expiration_at_ms: Date.now() + 30 * 86_400_000, ...extra,
+  });
+  const apply = (e) => h.service('select public.apm_service_billing_apply_event($1::jsonb, false) as r', [JSON.stringify(e)]).then((r) => r.rows[0].r);
+  assert.equal((await apply(event('INITIAL_PURCHASE', { period_type: 'TRIAL' }))).outcome, 'applied');
+  assert.equal((await h.admin('select status from public.coach_addon_entitlements where user_id = $1', [userId])).rows[0].status, 'active', 'the store calls a trial active');
+  assert.equal(await paying(), false);
+  assert.equal((await apply(event('RENEWAL', { period_type: 'NORMAL' }))).outcome, 'applied');
+  assert.equal(await paying(), true);
+  await apply(event('RENEWAL', { period_type: 'PROMOTIONAL' }));
+  assert.equal(await paying(), false);
+  // A sandbox event never speaks for the real subscription.
+  await apply(event('RENEWAL', { period_type: 'NORMAL' }));
+  await apply(event('RENEWAL', { period_type: 'TRIAL', environment: 'SANDBOX' }));
+  assert.equal(await paying(), true);
+});
+
+test('when one member could be refused across two calendar months, the email says so, with the minutes', async () => {
+  await member({ addon: true });
+  await spend(9_000_000 - FULL_CALL);
+  const nine = fake();
+  await run(nine);
+  assert.match(nine.emails[0].text, /Minutes reset on the 1st of each month \(UTC\), but this limit counts the last 31 days\./);
+  assert.match(nine.emails[0].text, /needs 120 minutes; the limit covers 75, so they can be refused while the app still shows them minutes left/);
+  assert.doesNotMatch(nine.emails[0].text, /\$14/, 'no amount above the limit is named');
+  assert.doesNotMatch(nine.emails[0].text, NO_ADVICE);
 });

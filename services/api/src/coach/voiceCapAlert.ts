@@ -77,6 +77,17 @@ function reopensAt(status: VoiceCapStatus, capMicroUsd: number, hold: number): s
   return null;
 }
 
+/**
+ * Minutes reset by calendar month (0111, UTC) but the limit counts a rolling window, so one coach
+ * member's two months can fall inside it together. Said only while the limit can't cover both.
+ */
+function twoMonthsLine(capMicroUsd: number, rate: number): string[] {
+  const month = COACH_MEDIA_LIMITS.liveVoiceSecondsPerMonth.full_coach;
+  const both = 2 * month * rate;
+  if (both <= capMicroUsd) return [];
+  return [`Minutes reset on the 1st of each month (UTC), but this limit counts the last ${COACH_MEDIA_LIMITS.liveCallCapWindowDays} days. One Virtual AI Coach member who uses both months' ${minutes(month)} minutes inside that time needs ${minutes(2 * month)} minutes; the limit covers ${minutes(capMicroUsd / rate)}, so they can be refused while the app still shows them minutes left.`];
+}
+
 export function voiceCapEmail(levels: VoiceCapLevel[], status: VoiceCapStatus, capMicroUsd: number, rate: number, checked = true) {
   const window = COACH_MEDIA_LIMITS.liveCallCapWindowDays;
   const calls = KINDS.map((kind) => {
@@ -101,6 +112,7 @@ export function voiceCapEmail(levels: VoiceCapLevel[], status: VoiceCapStatus, c
     'Video calls draw on the same limit and are refused sooner.',
     status.drops[0] ? `The oldest use drops off on ${day(status.drops[0].at)} (UTC).` : `No use is on record in the last ${window} days.`,
     `Members who can make live calls: ${status.members}. Minutes promised to them: ${minutes(status.promisedSeconds)}${status.promisedSeconds * rate > capMicroUsd ? ', more than the limit covers' : ''}.`,
+    ...twoMonthsLine(capMicroUsd, rate),
     '',
     "Buying ElevenLabs credit does not reopen these calls; this is the app's own limit.",
     'The limit stays as you set it.',
