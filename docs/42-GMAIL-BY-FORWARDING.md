@@ -13,7 +13,7 @@ subscription flags that the mail connector writes. No Gmail API, no OAuth scope,
 | Address `me+<26 characters>@in.aplayermode.com` | switch off, unknown, turned off, paused, deletion requested |
 | Limits (before reading) | over 10 in 10 minutes, 50 a day per member, 2,000 a day in all, over 1 MiB |
 | Plan | not Executive Suite or Autopilot (same rule as Outlook alerts) |
-| Sender | a header line is not a plain `Name:` line or a folded continuation, there is a stray CR or NUL, or there is not exactly one From; the first `Authentication-Results` field is not Cloudflare's (`mx.cloudflare.net`) with `dmarc=pass` for the From domain, or From is not the member's confirmed account email |
+| Sender | a header line is not a plain `Name:` line or a folded continuation, there is a stray CR or NUL, line endings are mixed in the headers, or there is not exactly one From; the first `Authentication-Results` field is not Cloudflare's (`mx.cloudflare.net`) with `dmarc=pass` for the From domain, or From is not the member's confirmed account email |
 | Repeat | the same Message-ID was already read |
 | Safety stop | sign-in code, password reset, security alert or sign-in link, in the subject, either body or a link target. A sign-in link over 2,048 characters is dropped unread |
 | Model | the pinned no-training mail route only (`SUITE_MAIL_ROUTE`); no approved route means nothing is kept |

@@ -90,11 +90,15 @@ type Parsed = Awaited<ReturnType<typeof PostalMime.parse>>;
 
 /**
  * The raw header block, read strictly: every line is a header with a plain name directly before its colon
- * (or a folded continuation), with no stray CR or NUL, and exactly one of them is From. Anything else is
- * refused, because two mail tools may not read it alike.
+ * (or a folded continuation), with no stray CR or NUL, one kind of line ending, and exactly one of them
+ * is From. Anything else is refused, never repaired, because two mail tools may not read it alike.
  */
 function plainHeadersWithOneFrom(raw: Uint8Array): boolean {
   const message = new TextDecoder().decode(raw);
+  // Checked up to the first empty CRLF line, so a line feed further down in the body does not matter.
+  const strict = message.indexOf('\r\n\r\n');
+  const head = strict < 0 ? message : message.slice(0, strict + 2);
+  if (head.includes('\r\n') && /(?<!\r)\n/.test(head)) return false;
   const end = message.search(/\n\r?\n/);
   let from = 0;
   for (const [index, ended] of (end < 0 ? message : message.slice(0, end)).split('\n').entries()) {

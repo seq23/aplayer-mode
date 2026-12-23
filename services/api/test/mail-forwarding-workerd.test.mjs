@@ -239,6 +239,9 @@ test('only the member\'s own mailbox, proven by the first Cloudflare stamp, is a
     'a line that is not a header': forward(user, BODY).replace('MIME-Version: 1.0', 'MIME-Version: 1.0\r\nnot a header line\r\nFrom: stranger@example.com'),
     'a bare carriage return inside a header': forward(user, BODY).replace('Subject:', 'X-Note: a\rFrom: stranger@example.com\r\nSubject:'),
     'a NUL inside a header': forward(user, BODY).replace('Subject:', 'X-Note: a\u0000b\r\nSubject:'),
+    'mixed line endings, one header': forward(user, BODY).replace('\r\nSubject:', '\nSubject:'),
+    'mixed line endings, a block of lines': forward(user, BODY, { from: 'stranger@example.com' }).replace('\r\nFrom:', `\r\nX-Pad: a\nFrom: ${user.email}\n\nFrom:`),
+    'mixed line endings, from the first line': forward(user, BODY, { from: 'stranger@example.com' }).replace('\r\nFrom:', `\nFrom: ${user.email}\n\nFrom:`),
   };
   for (const [name, raw] of Object.entries(cases)) {
     await h.admin('delete from public.mail_forwarding_receipts where user_id = $1', [user.id]);
@@ -251,6 +254,10 @@ test('only the member\'s own mailbox, proven by the first Cloudflare stamp, is a
   // Gmail's dots are one mailbox.
   const dotted = await send(user, forward(user, BODY, { from: user.email.replace('founder.', 'found.er.') }));
   assert.equal(dotted.rejected, null);
+  // One ending used throughout is fine, and so is a stray line feed in the body.
+  for (const raw of [forward(user, BODY).replaceAll('\r\n', '\n'), forward(user, `${BODY}\nSent from my phone`)]) {
+    assert.equal((await send(user, raw)).rejected, null);
+  }
 });
 
 test('codes, reset links, security alerts and magic links are dropped before storage and before any model', async () => {
