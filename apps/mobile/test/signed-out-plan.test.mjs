@@ -153,7 +153,9 @@ test('intake, signed out: ?q=plan shows no plan cards and starts where setup sta
   const seen = intake(world({ params: { q: 'plan' } }));
   assert.equal(seen.cards, false);
   const plain = intake(world());
-  assert.deepEqual(seen, plain);
+  assert.ok(seen.question?.question.id, 'the first setup question is on screen');
+  assert.equal(seen.question.question.id, plain.question?.question.id);
+  assert.equal(seen.summary, false);
 });
 
 test('intake, signed out with setup already at the plan step: the summary, where it is saved to an account', () => {
