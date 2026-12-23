@@ -24,7 +24,7 @@ import { claimPaidCall, usageCount, utcDayStart } from './paidCalls';
  */
 export const SUITE_MAIL_ROUTE = {
   routeId: 'or_mistral_small_3_2_24b_deepinfra',
-  tasks: ['suite_reply_draft', 'suite_subscription_finding'],
+  tasks: ['suite_reply_draft', 'suite_subscription_finding', 'forwarded_mail_signals'],
   perUserPerDay: 20,
 } as const;
 

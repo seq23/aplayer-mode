@@ -4,6 +4,7 @@ import type { ApiEnv } from './env';
 import { runMorningTrigger } from './morningTrigger';
 import { runBillingSweep } from './billing';
 import { runDataRightsErasures } from './dataRights';
+import { handleForwardedEmail, sweepForwarding, type ForwardedMessage } from './mailForwarding';
 import { runIntakeMaintenance } from './intakeRepository';
 import { runSuiteProposals } from './proposalProducers';
 import { runCalendarRefresh } from './connectors/calendar';
@@ -73,6 +74,10 @@ export default {
       (output) => { if (output) console.log(output); },
       () => console.error('OUTPUT 0 suite_proposals_prepared NAMED STOP [SUITE_PROPOSALS_CANDIDATES_UNAVAILABLE]'),
     ));
+    // Gmail by forwarding (docs/42): retention on every tick, switch on or off; alarms while it is on.
+    if (env.SUPABASE_SECRET_KEY) {
+      ctx.waitUntil(sweepForwarding(env).catch(() => console.error('NAMED STOP [MAIL_FORWARDING_SWEEP_FAILED]')));
+    }
     // Annual renewal reminder (R-SUB-03, migration 0098): one daily tick; zero sent is a named stop in the line.
     ctx.waitUntil(
       runRenewalReminders(env, new Date(controller.scheduledTime)).then(
@@ -80,6 +85,11 @@ export default {
         (error: unknown) => console.error('APM renewal reminders failed', 'NAMED STOP [RENEWAL_REMINDERS_ERROR]', { cron: controller.cron, message: error instanceof Error ? error.message : String(error) }),
       ),
     );
+  },
+
+  /** Cloudflare Email Routing: a member's hand-forwarded email (docs/42). Off unless MAIL_FORWARDING_INGEST. */
+  async email(message: ForwardedMessage, env: ApiEnv): Promise<void> {
+    await handleForwardedEmail(message, env);
   },
 
   async fetch(request: Request, env: ApiEnv): Promise<Response> {

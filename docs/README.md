@@ -103,6 +103,7 @@ Use `13-IMPLEMENTATION-STATUS.md` for current implementation truth, `21-FULL-PRO
 
 - [37 — Store launch plan (App Store + Google Play)](./37-STORE-LAUNCH-PLAN.md): Codex's Tuesday task list and the steps only the owner can do.
 - [38 — Link tracking (BHPC and aplayermode.com)](./38-LINK-TRACKING.md): what Gumroad records, the utm scheme and the share link.
+- [42 — Gmail by forwarding](./42-GMAIL-BY-FORWARDING.md): the hand-forward address (switched off), what is kept, limits, and the later routing setup and TEST run.
 
 ## Documentation standard
 
