@@ -30,6 +30,9 @@ for (const width of [320, 390]) for (const colorScheme of ['light', 'dark']) {
   const context = await browser.newContext({ viewport: { width, height: 844 }, colorScheme });
   const page = await context.newPage();
   page.setDefaultTimeout(20000);
+  const noise = [];
+  page.on('pageerror', (error) => noise.push(`pageerror ${error.message.split('\n')[0]}`));
+  page.on('console', (message) => { if (message.type() === 'error') noise.push(`console ${message.text().slice(0, 160)}`); });
   try {
     await page.goto(`${base}/intake?q=plan`, { waitUntil: 'load' });
     let seen = await look(page, `${tag} signed-out intake-plan`);
@@ -64,6 +67,7 @@ for (const width of [320, 390]) for (const colorScheme of ['light', 'dark']) {
     failures.push(`${tag}: ${String(error.message).split('\n')[0]}`);
     await look(page, `${tag} stopped`);
   }
+  console.log(`  ${tag} CONSOLE errors ${noise.length}${noise.length ? `: ${[...new Set(noise)].join(' ;; ')}` : ''}`);
   await context.close();
 }
 await browser.close();
