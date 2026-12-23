@@ -43,7 +43,7 @@ export default function WelcomeScreen() {
   const { startAnonymous } = useSession();
   const { track } = useIntake();
   const { ageConfirmed, healthDecision } = useConsent();
-  const { deleted } = useLocalSearchParams<{ deleted?: string }>();
+  const { deleted, next } = useLocalSearchParams<{ deleted?: string; next?: string }>();
   // Nothing is picked for her: the card appears when she taps her game.
   const [persona, setPersona] = useState<string | undefined>(undefined);
   const shown = PERSONAS.personas.find((p) => p.title === persona);
@@ -79,7 +79,7 @@ export default function WelcomeScreen() {
           {payFirst ? <Button label={joinLabel} large onPress={join} /> : null}
           <Button label={CTA_LABEL} large variant={payFirst ? 'secondary' : 'primary'} onPress={start} />
           <Muted align="center">{price.short}</Muted>
-          <LinkButton role="link" align="center" label={HAVE_ACCOUNT_LABEL} onPress={() => router.push('/account')} />
+          <LinkButton role="link" align="center" label={HAVE_ACCOUNT_LABEL} onPress={() => router.push(next === 'plan' ? { pathname: '/account', params: { next: 'plan' } } : '/account')} />
         </>
       )}
     >

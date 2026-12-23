@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react';
+import { Redirect } from 'expo-router';
 import { Body, Button, Card, CardTitle, KeyValue, Label, Muted, Screen } from '../../src/components/ui';
 import { fetchWebBillingPortal, type ProductPlanResponse } from '../../src/api/apmApi';
 import { PlanChoice } from '../../src/billing/PlanChoice';
@@ -20,7 +21,7 @@ function formatDate(iso: string | null | undefined): string {
 
 /** Settings → Your plan: the current plan, Virtual AI Coach allowance, and the shared plan choice (src/billing/PlanChoice). No placeholder products (App Review 2.1). */
 export default function PlanScreen() {
-  const { accessToken } = useSession();
+  const { status, accessToken } = useSession();
   const [product, setProduct] = useState<ProductPlanResponse>();
   const onProduct = useCallback((next: ProductPlanResponse) => setProduct(next), []);
 
@@ -42,6 +43,10 @@ export default function PlanScreen() {
       ?? storeManageUrl(channel === 'google_play' ? 'google_play' : 'app_store');
     await openExternal({ kind: 'web', url: target });
   };
+
+  // Signed out: the guard the tabs use. `next` brings her back to this screen after she signs in.
+  if (status === 'loading') return null;
+  if (status !== 'signed_in') return <Redirect href={{ pathname: '/welcome', params: { next: 'plan' } }} />;
 
   return (
     <Screen title={PLAN_SCREEN.title} subtitle={PLAN_SCREEN.plate}>
