@@ -255,12 +255,18 @@ export const COACH_MEDIA_LIMITS = {
    * $22 per 120 minutes, so $22.00 here stays the binding limit; the ElevenLabs pay-as-you-go
    * balance (23,736 credits on 4 Dec 2026), which video calls draw on too (Cindy's Tavus face
    * speaks with her ElevenLabs voice; 0115 holds it, leaving one voice call's worth for the
-   * fallback). Override per deploy with COACH_PROVIDER_CAPS_MICROUSD (JSON) when a plan changes.
+   * fallback). Override per deploy with COACH_PROVIDER_CAPS_MICROUSD (JSON) when a plan changes;
+   * for ElevenLabs an override can only LOWER the limit (see liveVoiceCapWithPayingCoachMicroUsd).
    */
   liveCallProviderCapMicroUsdDefault: {
     tavus: 22_000_000,
     elevenlabs: 4_000_000,
   },
+  /**
+   * The ElevenLabs limit once at least one member is actively paying for a Virtual AI Coach (her
+   * ruling 22 Dec 2026: "$9 per month is approved"): $4 above until then. A hard ceiling.
+   */
+  liveVoiceCapWithPayingCoachMicroUsd: 9_000_000,
   /**
    * Account-wide open live calls per vendor (0114, under the vendor lock). Tavus Starter runs ONE
    * conversation at a time; a second video start falls back to voice before any vendor call.

@@ -212,7 +212,8 @@ test('0114: a missing or absurd limit is refused, and only the service role reac
 // 0115: a video call also spends ElevenLabs credits (Cindy's Tavus face speaks with her
 // ElevenLabs voice), so it is held on the ElevenLabs cap too, and must leave one voice call's worth.
 const G = U(81); const H2 = U(82);
-const DRAW = 1520; const FLOOR = 900 * 2000; const HOLD = 600 * DRAW; // 912,000
+const DRAW = 1520; const FLOOR = 900 * 2000 + 45 * DRAW; const HOLD = 600 * DRAW; // 912,000
+const HELD = HOLD + 45 * DRAW; // 0125: the seconds a video room can bill before anyone joins
 const openDrawing = async (callId, user, req, { provider = 'tavus', mode = 'video', max = 600, rate = 3056, min = 30, cap = 1_000_000_000, maxOpen = 1, draw = 'elevenlabs', drawRate = DRAW, drawCap = 4_000_000, floor = FLOOR } = {}) =>
   (await h.service(`select public.apm_service_coach_open_live_call_drawing($1, $2, $3, $4, 'cindy_mercer', $5, $6, $7, $8, $9, 31, $10, $11, $12, $13, $14) as r`,
     [callId, user, provider, mode, req, max, rate, min, cap, maxOpen, draw, draw ? drawRate : null, draw ? drawCap : null, draw ? floor : null])).rows[0].r;
@@ -237,7 +238,7 @@ test('0115: video holds its worst case on the ElevenLabs cap, leaves one voice c
   const video = await openDrawing(call(161), G, 'req-g-0002', { drawCap: HOLD + FLOOR });
   assert.equal(video.opened, true);
   const held = (await h.admin(`select draw_provider, draw_microusd_per_second, draw_reserve_microusd from private.coach_live_calls where call_id = $1`, [call(161)])).rows[0];
-  assert.deepEqual({ ...held, draw_reserve_microusd: Number(held.draw_reserve_microusd) }, { draw_provider: 'elevenlabs', draw_microusd_per_second: DRAW, draw_reserve_microusd: HOLD });
+  assert.deepEqual({ ...held, draw_reserve_microusd: Number(held.draw_reserve_microusd) }, { draw_provider: 'elevenlabs', draw_microusd_per_second: DRAW, draw_reserve_microusd: HELD });
 
   // A voice call sees the ElevenLabs the video call holds: a cap that only fits the voice call alone refuses it.
   const voiceShort = await voiceOpen(call(162), H2, 'req-h2-0001', HOLD + FLOOR - 1);

@@ -9,6 +9,7 @@ import { runIntakeMaintenance } from './intakeRepository';
 import { runSuiteProposals } from './proposalProducers';
 import { runRenewalReminders } from './renewalReminders';
 import { reapStaleLiveCalls } from './coach/liveCalls';
+import { runVoiceCapAlert } from './coach/voiceCapAlert';
 
 declare const __APM_BUILD_SHA__: string;
 declare const __APM_RUNTIME_ENVIRONMENT__: string;
@@ -45,6 +46,13 @@ export default {
       reapStaleLiveCalls(env).then(
         (result) => console.log('APM live call reaper', { cron: controller.cron, ...result }),
         (error: unknown) => console.error('NAMED STOP [LIVE_CALL_REAPER_FAILED]', { cron: controller.cron, message: error instanceof Error ? error.message : String(error) }),
+      ),
+    );
+    // Members share one voice-call allowance: warn the owner before it runs out (voiceCapAlert.ts).
+    ctx.waitUntil(
+      runVoiceCapAlert(env, new Date(controller.scheduledTime)).then(
+        (result) => console.log('APM voice cap alert', { cron: controller.cron, ...result }),
+        (error: unknown) => console.error('NAMED STOP [VOICE_CAP_ALERT_FAILED]', { cron: controller.cron, message: error instanceof Error ? error.message : String(error) }),
       ),
     );
     // Right to deletion: the privileged erasure processor (dataRights.ts, migration 0043).

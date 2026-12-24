@@ -70,7 +70,7 @@
         // Async talking-photo clips stay off: no clip vendor is funded (her ruling 4 Dec 2026).
         "COACH_DYNAMIC_CLIPS_ENABLED": "false",
         // Live voice calls: ON (her yes 5 Dec 2026, "yes do it all now"). The app carries real mic +
-        // speaker audio since #131/#136; spend stays inside COACH_PROVIDER_CAPS_MICROUSD below.
+        // speaker audio since #131/#136; spend stays inside the ElevenLabs limit (see below).
         "COACH_LIVE_VOICE_ENABLED": "true",
         // Tavus live video: ON (her ruling 4 Dec 2026; Cindy's face rdf19260ff42, TAVUS_PAL_MAP set,
         // TEST call passed 5 Dec). Served only while COACH_LIVE_VOICE_ENABLED is on (its fallback).
@@ -78,7 +78,8 @@
         // Account-wide spend per vendor over a rolling 31 days, below each funded wallet
         // (Tavus Starter: $22 = its 120 metered minutes a month; ElevenLabs pay-as-you-go balance, which video
         // calls also draw on, so video stops while one voice call's worth would not fit). Change with the plan.
-        "COACH_PROVIDER_CAPS_MICROUSD": "{\"tavus\":22000000,\"elevenlabs\":4000000}"
+        // ElevenLabs is not set here: it is $4, or $9 while a member pays for a coach (policy personas.ts).
+        "COACH_PROVIDER_CAPS_MICROUSD": "{\"tavus\":22000000}"
       },
       // User-scoped coach media (clips/<userId>/...), same Cloudflare account as this Worker.
       "r2_buckets": [{ "binding": "COACH_MEDIA_BUCKET", "bucket_name": "apm-coach-media" }]

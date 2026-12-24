@@ -347,6 +347,8 @@ export function reconcileEventsFor(userId: string, subscriptions: readonly Reven
       store: V2_STORE_TO_WEBHOOK[sub.store as string]!,
       environment: sub.environment === 'sandbox' ? 'SANDBOX' : 'PRODUCTION',
       expiration_at_ms: sub.current_period_ends_at as number,
+      // A trial is saved as active, so say which it is (the voice limit counts paying members only).
+      ...(sub.status === 'trialing' ? { period_type: 'TRIAL' } : sub.status === 'active' ? { period_type: 'NORMAL' } : {}),
     };
     events.push({ ...base, id: `reconcile:${sub.id}:${startsAt}`, type: 'RENEWAL', event_timestamp_ms: startsAt });
     if (sub.auto_renewal_status === 'will_not_renew') {
