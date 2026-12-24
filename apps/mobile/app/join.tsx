@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { router, useLocalSearchParams } from 'expo-router';
-import { Body, Button, Card, LoadingState, Screen } from '../src/components/ui';
+import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { Body, Button, Card, HeaderSlot, LinkButton, LoadingState, Screen } from '../src/components/ui';
 import { fetchBillingOffering, fetchFoundingPlaces, fetchProductPlan } from '../src/api/apmApi';
 import { useSession } from '../src/state/session';
 import { useConsent } from '../src/state/consent';
@@ -30,7 +30,7 @@ import { WEB_CHECKOUT_COPY, WEB_PURCHASE_LINKS, webCheckoutFor } from '../src/bi
  * checkout address.
  */
 export default function JoinScreen() {
-  const { status, accessToken, user, isAnonymous } = useSession();
+  const { status, offline, stillTrying, accessToken, user, isAnonymous } = useSession();
   const { ageConfirmed } = useConsent();
   const [message, setMessage] = useState<string>();
   const [offer, setOffer] = useState<JoinOffer>();
@@ -78,10 +78,16 @@ export default function JoinScreen() {
   }, [status, accessToken, user?.id, isAnonymous, ageConfirmed, round, plan]);
 
   if (planLink) {
-    if (!payFirstAllowed(appDistribution()) || status === 'loading' || !ageConfirmed) return <Screen fullBleed title="Plans"><LoadingState label="One moment" /></Screen>;
+    // While the sign-in cannot be checked these words are still shown: nothing here is bought or saved.
+    const unchecked = offline || stillTrying;
+    if (!payFirstAllowed(appDistribution()) || (!unchecked && (status === 'loading' || !ageConfirmed))) return <Screen fullBleed title="Plans"><LoadingState label="One moment" /></Screen>;
     const copy = PLAN_LINK_COPY[planLink];
     return (
-      <Screen fullBleed eyebrow={copy.eyebrow} title={copy.title}>
+      <Screen eyebrow={copy.eyebrow} title={copy.title}>
+        {/* A visible way back. A link straight from the website has no history, so Back goes to the app's start. */}
+        <Stack.Screen options={{ headerShown: true, title: 'Plans', headerLeft: () => (
+          <HeaderSlot><LinkButton label="Back" onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} /></HeaderSlot>
+        ) }} />
         <Card>{copy.lines.map((line) => <Body key={line}>{line}</Body>)}</Card>
         <Button label={JOIN_GUARD_COPY.roundtable} large onPress={() => router.push('/join')} />
       </Screen>

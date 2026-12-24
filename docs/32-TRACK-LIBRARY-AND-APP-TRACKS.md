@@ -7,7 +7,7 @@
 **Implementation:** `packages/domain/src/index.ts` (`TRACK_DISPLAY_NAMES`), `packages/planning/src/methodology.ts` (`BUILTIN_TRACKS`, `recommendTrackKeys`), `packages/planning/src/track-rules.ts` (reason codes)
 **Pinned by:** `packages/planning/test/tracks.test.mjs` reads the Track table and every reason code below against the code.
 
-BHPC v2.1 (`docs/reference/BHPC-v2.1/`, Part IX and Appendix A) supplies four Tracks. APM adds three app-only Tracks for gaps no BHPC Track covers. The two ChatGPT-proposed Tracks were dropped and retired in migration 0020 (§8).
+BHPC v2.1 (Part IX and Appendix A; the manual is not in this repository) supplies four Tracks. APM adds three app-only Tracks for gaps no BHPC Track covers. The two ChatGPT-proposed Tracks were dropped and retired in migration 0020 (§8).
 
 ## 1. The seven Tracks
 

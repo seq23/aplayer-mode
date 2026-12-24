@@ -101,6 +101,8 @@ export interface CoachContext {
   now: Date;
   /** Earlier user messages in this session, oldest first (the current one is NOT included). */
   priorUserMessages: string[];
+  /** The step this session already closed on, so later turns name it instead of the day's task. */
+  closingStep?: string;
 }
 
 export interface CoachInput {
@@ -271,8 +273,9 @@ export function decideTurn(current: CoachSessionState, input: CoachInput, contex
   const { mode, graph, plan } = context;
   const text = (input.message ?? '').trim();
   const choice = input.choice;
-  const nextMove = nextMoveFor(plan);
   const session: CoachSessionState = current.phase === 'closed' ? { phase: 'exploring', questionsAsked: 0, deeperRounds: 0 } : { ...current };
+  const settled = session.phase === 'closure_offered' || session.phase === 'morning_sequence' ? context.closingStep : undefined;
+  const nextMove = settled || nextMoveFor(plan);
 
   // 1. A safety-stopped session never resumes coaching.
   if (session.phase === 'safety_stop') {
@@ -444,6 +447,9 @@ export function isValidModelQuestion(text: string): boolean {
   const value = text.trim();
   return value.length >= 8 && value.length <= 300 && questionMarks(value) === 1 && value.endsWith('?') && !/morning sequence/i.test(value);
 }
+
+/** How a reply names the step it closes on. The voice note reads this line even when it shortens the rest. */
+export const STEP_LEAD = 'Here’s the move: ';
 
 export function isValidModelSynthesis(text: string, mode: OperatingModeKey): boolean {
   const value = text.trim();

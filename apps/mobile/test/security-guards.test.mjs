@@ -8,6 +8,7 @@ const FLOORS = {
   'cross-spawn': ([a, b, c]) => a > 7 || (a === 7 && (b > 1 || (b === 1 && c >= 1))),
   minimatch: ([a, b, c]) => a > 11 || (a === 11 && (b > 0 || (b === 0 && c >= 8))),
   'node-forge': ([a, b, c]) => a > 1 || (a === 1 && (b > 4 || (b === 4 && c >= 4))),
+  plist: ([a, b, c]) => a > 5 || (a === 5 && (b > 0 || (b === 0 && c >= 1))),
   terser: ([a, b, c]) => a > 5 || (a === 5 && (b > 51 || (b === 51 && c >= 3))),
 };
 
@@ -117,5 +118,8 @@ test('workspace lockfile keeps Dependabot security floors patched', () => {
   assert.throws(() => checkLockfile({}), /Rule 0/);
   assert.deepEqual(checkLockfile({ 'node_modules/cross-spawn': { version: '7.0.6' } }), [
     'node_modules/cross-spawn@7.0.6',
+  ]);
+  assert.deepEqual(checkLockfile({ 'node_modules/plist': { version: '3.1.1' } }), [
+    'node_modules/plist@3.1.1',
   ]);
 });

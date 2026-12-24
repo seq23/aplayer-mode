@@ -116,6 +116,7 @@ test('the daily AI limit is disclosed in the same words on the paywall, both lis
   assert.ok(template, 'read the disclosure sentence');
   const line = template.replace('${PAID_AI_DAILY_LIMIT}', String(limit));
   assert.match(line, new RegExp(`up to ${limit} AI requests a day`));
+  assert.doesNotMatch(line, /inbox|email|scan/i, 'inbox scanning is not offered, so the sentence cannot promise it back');
   const paid = await readFile(new URL('../../../services/api/src/paidCalls.ts', import.meta.url), 'utf8');
   assert.match(paid, /perUserPerDay: PAID_AI_DAILY_LIMIT,/, 'the server enforces the disclosed number');
   assert.ok(listing.description.includes(line), 'App Store description');

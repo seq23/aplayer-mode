@@ -51,6 +51,7 @@ import { ConnectorStop } from './connectors/oauth';
 import { completeConnectorFlow, connectorCallback, connectorConfigStop, connectorFlowResult, startConnectorFlow } from './connectors/oauthFlow';
 import { clearDeviceCalendar, syncCloudCalendar, syncDeviceCalendar } from './connectors/calendar';
 import { syncEmailSignals } from './connectors/email';
+import { emailActionsEnabled, mailReadEnabled } from './features';
 import { closeCoachingSession, coach } from './coaching';
 import { createDynamicClip, getDynamicClipForUser, handleAvatarWebhook, serializeDynamicClip } from './avatar';
 import { synthesizeVoiceNote } from './voice';
@@ -245,7 +246,7 @@ function hasLifeOsAccess(entitlement: SubscriptionEntitlement | undefined): bool
   );
 }
 
-function planResponse(entitlement: SubscriptionEntitlement | undefined, userId: string, coachAccess?: CoachAccessSummary) {
+function planResponse(entitlement: SubscriptionEntitlement | undefined, userId: string, coachAccess: CoachAccessSummary | undefined, features: { mailRead: boolean; emailActions: boolean }) {
   // No entitlement row means no plan: never an implicit active beta.
   const raw: SubscriptionEntitlement = entitlement ?? { userId, plan: 'beta', status: 'expired' };
   const resolved: SubscriptionEntitlement = raw.plan === 'household' ? { ...raw, plan: 'autopilot' } : raw;
@@ -266,6 +267,7 @@ function planResponse(entitlement: SubscriptionEntitlement | undefined, userId: 
       maxAutonomyLabel: autonomyLabels[maxAutonomyLevel],
     },
     ...(coachAccess ? { coachAccess } : {}),
+    features,
     // The bundle every 6 months, the coach alone yearly (her ruling 5 Dec 2026).
     coachPlans: coachPlanCatalog(),
     // Store or web (card) subscription state, as the verified RevenueCat webhook last wrote it (docs/33).
@@ -302,7 +304,7 @@ function planResponse(entitlement: SubscriptionEntitlement | undefined, userId: 
         maxAutonomyLabel: autonomyLabels[level],
         priceLabel: planPriceLabels[plan],
         highlights: plan === 'chief_of_staff'
-          ? ['All five jobs: plans and coaches you', 'Today + Radar + coaching', 'Calendar/email awareness', 'Prepare supported actions; you do the last step']
+          ? ['All five jobs: plans and coaches you', 'Today + Radar + coaching', features.mailRead ? 'Calendar/email awareness' : 'Calendar awareness', 'Prepare supported actions; you do the last step']
           : plan === 'life_os'
             ? [`Everything in ${PLAN_PRICES.chief_of_staff.displayName}`, 'Life areas: relationships, appointments and travel, bills and subscriptions, meals, health and life admin', 'One-tap approve-and-execute']
             : plan === 'autopilot'
@@ -753,7 +755,8 @@ app.get('/v1/product/plan', async (c) => {
   const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
   const { graph } = await buildUserState(c.env, user.accessToken, user.id);
   const coachAccess = await fetchCoachAccessSummary(c.env, user.accessToken, user.id, graph.entitlement);
-  return c.json(planResponse(graph.entitlement, user.id, coachAccess));
+  const features = { mailRead: await mailReadEnabled(c.env, user.accessToken), emailActions: emailActionsEnabled(c.env) };
+  return c.json(planResponse(graph.entitlement, user.id, coachAccess, features));
 });
 
 // RevenueCat webhook (docs/33). No user session: the shared Authorization secret is the
@@ -2679,6 +2682,14 @@ app.post('/v1/connections/oauth/start', async (c) => {
     const live = graph.connections.filter((item) => item.kind === parsed.data.kind && item.provider !== 'device' && item.status !== 'disconnected' && !item.pausedAt);
     if (live.length > 0 && !hasMultiAccount(graph.entitlement)) return multiAccountRefusal(c);
   }
+  // Mail gives only subscription alerts today, on Executive Suite and Autopilot. Nobody else is
+  // asked for their mail; an inbox already connected can still be reconnected.
+  if (parsed.data.kind === 'email') {
+    const graph = await getLifeGraph(c.env, user.accessToken, user.id);
+    if (!suiteEntitled(graph.entitlement) && !graph.connections.some((item) => item.kind === 'email' && item.status !== 'disconnected') && !await mailReadEnabled(c.env, user.accessToken)) {
+      return c.json({ error: 'mail_needs_executive_suite' }, 403);
+    }
+  }
   const { provider, kind, access, client } = parsed.data;
   return c.json(await startConnectorFlow(c.env, user.id, provider, kind, access, client), 200, { 'cache-control': 'no-store' });
 });
@@ -2916,14 +2927,18 @@ async function autopilotContext(env: ApiEnv, accessToken: string, userId: string
   return { graph, entitled, state };
 }
 
-function autopilotResponse(state: Awaited<ReturnType<typeof getAutopilotState>>, graph: Awaited<ReturnType<typeof getLifeGraph>>) {
+function autopilotResponse(state: Awaited<ReturnType<typeof getAutopilotState>>, graph: Awaited<ReturnType<typeof getLifeGraph>>, emailActions: boolean) {
   return {
     autopilot: state,
     permissions: Object.values(standingActionClasses).map((policy) => {
       const permission = graph.permissions.find((p) => p.domain === policy.domain && p.actionType === policy.actionType);
       return { actionClass: policy.actionClass, domain: policy.domain, autonomyLevel: permission?.enabled ? permission.autonomyLevel : 0 };
     }),
-    supported: Object.values(standingActionClasses),
+    // Email actions off: not offered. A rule she already wrote stays listed, so she can revoke it.
+    supported: Object.values(standingActionClasses).flatMap((policy) => {
+      if (policy.connector !== 'email' || emailActions) return [policy];
+      return state.rules.some((rule) => rule.actionClass === policy.actionClass && rule.status !== 'revoked') ? [{ ...policy, available: false }] : [];
+    }),
     neverStanding: forbiddenStandingActions,
   };
 }
@@ -2937,7 +2952,7 @@ function autopilotFailure(c: any, error: unknown) {
 app.get('/v1/autopilot', async (c) => {
   const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
   const { graph, state } = await autopilotContext(c.env, user.accessToken, user.id);
-  return c.json(autopilotResponse(state, graph));
+  return c.json(autopilotResponse(state, graph, emailActionsEnabled(c.env)));
 });
 
 app.post('/v1/autopilot/rules', async (c) => {

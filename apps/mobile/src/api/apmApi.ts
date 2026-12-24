@@ -255,6 +255,8 @@ export interface CoachAccessView {
 export type CoachPlanCard = ReturnType<typeof coachPlanCatalog>[number];
 
 export interface ProductPlanResponse {
+  /** What works today; absent on an older server, read as off. */
+  features?: { mailRead: boolean; emailActions: boolean };
   entitlement: {
     userId: string;
     plan: ProductPlanCard['plan'];
@@ -1133,7 +1135,7 @@ export type AutopilotDomain = 'calendar' | 'email' | 'appointment' | 'subscripti
 export interface AutopilotOverview {
   autopilot: AutopilotState;
   permissions: Array<{ actionClass: AutopilotActionClass; domain: AutopilotDomain; autonomyLevel: AutonomyLevel }>;
-  supported: Array<{ actionClass: AutopilotActionClass; domain: AutopilotDomain; connector: 'calendar' | 'email'; label: string; reversible: boolean; undo: string; undoLabel: string }>;
+  supported: Array<{ actionClass: AutopilotActionClass; domain: AutopilotDomain; connector: 'calendar' | 'email'; label: string; reversible: boolean; undo: string; undoLabel: string; available?: boolean }>;
   neverStanding: Array<{ match: string; reason: string }>;
 }
 export async function fetchAutopilot(accessToken: string): Promise<AutopilotOverview> {

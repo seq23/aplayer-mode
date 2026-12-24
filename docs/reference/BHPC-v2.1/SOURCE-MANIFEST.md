@@ -6,22 +6,22 @@
 **Source byte count:** `62370`  
 **SHA-256 of source file:** `41d15f91c88b1b2dec65123f5198c785fdf86d6fdbc158a0c4b3eedf3c5e9071`
 
-The source was supplied to the A Player Mode project and is preserved in this directory by logical section for reviewability.
+The source was supplied to the A Player Mode project. It is a paid product and is kept privately on the owner's Mac, not in this repository.
 
 ## Split map
 
-| Repository file | Original source lines |
+| Section | Source lines |
 |---|---:|
-| `00-FRONT-MATTER-AND-PART-0.md` | 1–167 |
-| `01-PART-I-III.md` | 168–280 |
-| `02-PART-IV-VI.md` | 281–490 |
-| `03-PART-VII-XI.md` | 491–683 |
-| `04-PART-XII-PROMPT-PACK.md` | 684–1141 |
-| `05-PART-XIII-AND-TRACK-LIBRARY.md` | 1142–1331 |
-| `06-MODE-LIBRARY.md` | 1332–1529 |
+| Front matter and Part 0 | 1–167 |
+| Parts I to III | 168–280 |
+| Parts IV to VI | 281–490 |
+| Parts VII to XI | 491–683 |
+| Part XII, prompt pack | 684–1141 |
+| Part XIII and Track library | 1142–1331 |
+| Mode library | 1332–1529 |
 
 ## Preservation rule
 
-Do not silently edit these source-section files to make them match current product language. Product translation belongs in `APP-INTENT-MAPPING.md`, the APM specifications, ADRs, and implementation.
+Do not edit the private source file to make it match current product language. Product translation belongs in `APP-INTENT-MAPPING.md`, the APM specifications, ADRs, and implementation.
 
 If a source correction is necessary, document it explicitly and preserve the original version history.

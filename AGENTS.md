@@ -22,7 +22,7 @@ If code conflicts with a LOCKED document, the code is wrong unless an approved A
 
 A user may simultaneously be a parent/caregiver, athlete, student, entrepreneur, professional/leader, creator, or person rebuilding/navigating a transition. Do not force one persona. Under the hood the user's game is represented by roles + goals + current season + routines + commitments + rules + preferences.
 
-BHPC v2.1 in `docs/reference/BHPC-v2.1/` is the canonical methodology source-of-intent. Preserve its behavioral intent while translating language and implementation to the user's game. Current APM constitutions/ADRs remain implementation authority.
+The BHPC v2.1 manual is the canonical methodology source-of-intent. It is a paid product: its text is not in this repository and must never be copied into it (see `docs/reference/BHPC-v2.1/README.md`). Preserve its behavioral intent while translating language and implementation to the user's game. Current APM constitutions/ADRs remain implementation authority.
 
 ## Non-negotiable rules
 

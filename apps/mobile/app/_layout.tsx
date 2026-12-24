@@ -8,6 +8,7 @@ import { IntakeProvider } from '../src/intake/store';
 import { ConsentProvider } from '../src/state/consent';
 import { ConsentGate } from '../src/components/consent/ConsentViews';
 import { AccountMenu } from '../src/components/AccountMenu';
+import { OfflineGate } from '../src/components/OfflineGate';
 import * as WebBrowser from 'expo-web-browser';
 
 // Web: completes the Google sign-in popup (no-op on native).
@@ -24,6 +25,8 @@ export default function RootLayout() {
             <ConsentProvider>
               <ThemedStack />
             </ConsentProvider>
+            {/* Over everything above: the sign-in could not be checked, which is not the same as signed out. */}
+            <OfflineGate />
           </IntakeProvider>
         </LifeGraphProvider>
       </SessionProvider>

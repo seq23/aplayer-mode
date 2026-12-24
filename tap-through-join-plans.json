@@ -68,6 +68,29 @@
           "sweep": true
         }
       ]
+    },
+    {
+      "name": "plan-link-back",
+      "start": "/join?plan=autopilot",
+      "storage": {
+        "apm.preview.build.v1": "web"
+      },
+      "steps": [
+        {
+          "tap": {
+            "role": "button",
+            "name": "I'm 18 or older"
+          },
+          "then": "Not sold from this link yet"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Back"
+          },
+          "then": "Start: reduce my load"
+        }
+      ]
     }
   ],
   "route_storage": {

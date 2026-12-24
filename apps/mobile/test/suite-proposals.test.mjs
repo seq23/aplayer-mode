@@ -214,8 +214,12 @@ test('Permissions offer only real moves: no Reduce at Observe; signed out, sign-
   const page = render(Autonomy);
   assert.equal(page.split('>Reduce to ').length - 1, 1, 'only the control above Observe can be reduced');
   assert.match(page, />Reduce to Remind<\/button>/);
-  assert.equal(page.split('>Increase to ').length - 1, 4, 'every control below the life_os ceiling can be raised');
+  // Email sending is off (no features on the plan): no email control, so three of the four can be raised.
+  assert.equal(page.split('>Increase to ').length - 1, 3, 'every offered control below the life_os ceiling can be raised');
   assert.doesNotMatch(page, /You are not signed in/);
+  // The same switch on: the email control comes back by itself.
+  globalThis.suiteTest.life.productPlan = { features: { mailRead: true, emailActions: true } };
+  assert.equal(render(Autonomy).split('>Increase to ').length - 1, 4, 'with email actions on, all four are offered');
   globalThis.suiteTest.token = undefined;
   const signedOut = render(Autonomy);
   assert.match(signedOut, /You are not signed in/);
