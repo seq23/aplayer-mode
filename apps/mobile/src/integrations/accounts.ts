@@ -5,11 +5,72 @@
 import { PLAN_PRICES, planHasCapability, type ProductPlan } from '@apm/policy';
 import type { IntegrationConnection, IntegrationKind, SubscriptionEntitlement } from '@apm/domain';
 
+/** What the server says works today (GET /v1/product/plan). */
+export type ProductFeatures = { mailRead: boolean; emailActions: boolean };
+
+/** Unknown (plan not loaded, offline, older server) is off: never promise what may not run. */
+export const featuresOf = (plan?: { features?: ProductFeatures }): ProductFeatures =>
+  ({ mailRead: plan?.features?.mailRead === true, emailActions: plan?.features?.emailActions === true });
+
+export const radarSubtitle = (features: ProductFeatures): string =>
+  `${features.mailRead ? 'Promises, deadlines and replies' : 'Promises and deadlines'} that are about to slip. APM only shows what it can explain.`;
+
+export const nothingSlippingBody = (features: ProductFeatures): string =>
+  `APM tells you here when a ${features.mailRead ? 'promise, deadline or reply' : 'promise or deadline'} needs you.`;
+
+/** The setup card for "Messages I owe". `plain` drops the "(plan + email)" tail: nothing to buy or connect. */
+export function repliesCarryLine(features: ProductFeatures): { does: string; plain: boolean } {
+  if (!features.mailRead) return { does: 'APM doesn’t read mail for the replies you owe yet.', plain: true };
+  const listed = 'Radar lists who is waiting on you once you connect email (offered on Day 2).';
+  return { does: features.emailActions ? `${listed} Higher plans draft the replies.` : listed, plain: false };
+}
+
 const usable = (entitlement?: SubscriptionEntitlement) =>
   Boolean(entitlement && (entitlement.status === 'active' || entitlement.status === 'trialing'));
 
 export function hasMultiAccount(entitlement?: SubscriptionEntitlement): boolean {
   return usable(entitlement) && planHasCapability(entitlement!.plan as ProductPlan, 'multi_account');
+}
+
+/** Mail is read for one thing today, subscription alerts, on Executive Suite and Autopilot. */
+export function mailAlerts(entitlement?: SubscriptionEntitlement): boolean {
+  return usable(entitlement) && (entitlement!.plan === 'life_os' || entitlement!.plan === 'autopilot');
+}
+
+/** Connecting an inbox is offered only where it gives something, or she already has one. */
+export function offerMail(entitlement: SubscriptionEntitlement | undefined, connections: IntegrationConnection[], mailRead: boolean): boolean {
+  return mailRead || mailAlerts(entitlement) || accountsOfKind(connections, 'email').length > 0;
+}
+
+export function mailSectionDetail(entitlement: SubscriptionEntitlement | undefined, mailRead: boolean): string {
+  if (mailRead) return 'APM reads connected Outlook Mail for the promises and replies you owe. Executive Suite and Autopilot also get subscription alerts from it. Gmail can’t be connected yet; Google connects your calendar only.';
+  return mailAlerts(entitlement)
+    ? 'APM doesn’t read mail for promises or replies you owe yet. Connecting Outlook Mail gives subscription alerts only: unused services and price rises. Gmail can’t be connected yet; Google connects your calendar only.'
+    : 'APM doesn’t read mail for promises or replies you owe yet. Outlook Mail is used only for subscription alerts, on Executive Suite and Autopilot. Connecting an Outlook calendar asks for your calendar, never your mail.';
+}
+
+/** The line on an inbox already connected: what APM does, and does not do, with it. */
+export function mailAccountNote(entitlement: SubscriptionEntitlement | undefined, mailRead: boolean): string {
+  if (mailRead) return 'This inbox is read for the promises and replies you owe.';
+  return mailAlerts(entitlement)
+    ? 'Mail isn’t read for promises or replies you owe yet. This inbox is used for subscription alerts only.'
+    : 'Mail isn’t read for promises or replies you owe yet, and subscription alerts need Executive Suite or Autopilot, so nothing from this inbox shows in APM on your plan.';
+}
+
+/** A calendar read more than this long ago is called out even with no recorded error. */
+export const CALENDAR_STALE_AFTER_MS = 6 * 3_600_000;
+
+/** Never silently stale: what a connected calendar says when its last refresh is not good. */
+export function calendarRefreshNote(account: IntegrationConnection, now: Date = new Date()): string | undefined {
+  if (account.kind !== 'calendar' || account.pausedAt || account.provider === 'device') return undefined;
+  const last = account.lastSyncAt ? new Date(account.lastSyncAt) : undefined;
+  const failing = account.status === 'error' || account.status === 'needs_reauth' || Boolean(account.lastErrorCode);
+  if (!failing && (!last || now.getTime() - last.getTime() <= CALENDAR_STALE_AFTER_MS)) return undefined;
+  const since = last
+    ? `${last.toDateString() === now.toDateString() ? '' : `${last.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}, `}${last.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
+    : undefined;
+  const fix = account.status === 'needs_reauth' ? ' Reconnect it, or disconnect it.' : '';
+  return `Couldn’t refresh ${since ? `since ${since}` : 'yet'}. APM checks this calendar live before it books, and books nothing while it can’t be read.${fix}`;
 }
 
 /** Cloud accounts of a kind the user still has (paused ones included; disconnected ones gone). */

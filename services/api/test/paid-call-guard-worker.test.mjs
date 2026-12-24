@@ -180,5 +180,8 @@ test('a refused billed call says truthfully when it works again; the backstop is
       assert.doesNotMatch(message, /minute|month|backstop|limit/i, `${reason}: no false wait, and the hidden backstop is not named`);
     }
     assert.match(paidRefusal('rate_limited').message, /minute/);
+    for (const reason of ['user_daily_limit', 'user_monthly_backstop', 'global_daily_limit', 'rate_limited']) {
+      assert.doesNotMatch(paidRefusal(reason).message, /inbox|email|scan/i, `${reason}: inbox scanning is not offered, so no message promises it back`);
+    }
   } finally { await rm(dir, { recursive: true, force: true }); }
 });

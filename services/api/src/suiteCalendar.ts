@@ -3,7 +3,7 @@ import { calendarBusyDays } from '@apm/radar';
 import { calendarDateInTimezone } from '@apm/planning';
 import { z } from 'zod';
 import { fetchGoogleEvents, fetchMicrosoftEvents, type NormalizedCalendarEventInput } from './connectors/calendar';
-import { connectorCall, getValidConnectorToken, handleConnectorFailure } from './connectors/oauth';
+import { connectorCall, getValidConnectorToken, handleConnectorFailure, providerFetch } from './connectors/oauth';
 import { serviceRpc } from './db';
 
 type ConnectorInput = Omit<Parameters<typeof getValidConnectorToken>[0], 'connectionId'>;
@@ -29,8 +29,11 @@ export const calendarMove = z.object({
 const MINUTE = 60_000;
 const overlaps = (a: EventTime, b: EventTime) => Date.parse(a.startsAt) < Date.parse(b.endsAt) && Date.parse(b.startsAt) < Date.parse(a.endsAt);
 const iso = (ms: number) => new Date(ms).toISOString();
+// A cloud calendar APM cannot currently read ('error', 'needs_reauth') still counts: it is read
+// live, and if that fails nothing is written. Leaving it out would book over it.
 export const activeCalendar = (connection: LifeGraphSnapshot['connections'][number]) =>
-  connection.kind === 'calendar' && connection.status === 'connected' && !connection.pausedAt;
+  connection.kind === 'calendar' && !connection.pausedAt && (connection.status === 'connected'
+    || (connection.status !== 'disconnected' && (connection.provider === 'google' || connection.provider === 'microsoft')));
 
 /** People invited besides her. Google's "attendees omitted" counts as someone else. */
 export function otherAttendees(event: Pick<NormalizedCalendarEventInput, 'attendees'>): number {
@@ -132,7 +135,7 @@ export async function executeSuiteCalendarMove(action: unknown, graph: LifeGraph
   const id = encodeURIComponent(move.externalEventId);
   // Only the two timestamps are patched. An ETag catches concurrent edits to this event.
   const google = target.auth.provider === 'google';
-  const response = await fetch(google
+  const response = await providerFetch(google
     ? `https://www.googleapis.com/calendar/v3/calendars/primary/events/${id}?sendUpdates=${notify ? 'all' : 'none'}`
     : `https://graph.microsoft.com/v1.0/me/events/${id}`, {
     method: 'PATCH',

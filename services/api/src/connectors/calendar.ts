@@ -1,7 +1,7 @@
 import type { CalendarEvent, IntegrationProvider } from '@apm/domain';
 import type { ApiEnv } from '../env';
-import { supabaseRest } from '../db';
-import { getValidConnectorToken, handleConnectorFailure } from './oauth';
+import { SERVICE_ROLE_TOKEN, serviceRpc, supabaseRest } from '../db';
+import { getValidConnectorToken, handleConnectorFailure, ProviderBusy, providerFetch, providerReadError } from './oauth';
 
 export interface NormalizedCalendarEventInput {
   provider: string;
@@ -39,10 +39,10 @@ export async function fetchGoogleEvents(token: string, from: string, to: string)
       maxResults: '2500',
       ...(pageToken ? { pageToken } : {}),
     });
-    const response = await fetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events?${params.toString()}`, {
+    const response = await providerFetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events?${params.toString()}`, {
       headers: { authorization: `Bearer ${token}` },
     });
-    if (!response.ok) throw new Error(`google_calendar_sync_failed:${response.status}`);
+    if (!response.ok) throw await providerReadError(response, 'google_calendar_sync_failed');
     const data = await response.json() as {
       items?: Array<{
         id: string; eventType?: string; status?: string; summary?: string; location?: string; start?: { dateTime?: string; date?: string; timeZone?: string };
@@ -51,7 +51,9 @@ export async function fetchGoogleEvents(token: string, from: string, to: string)
       }>;
       nextPageToken?: string;
     };
-    for (const item of data.items ?? []) {
+    // An answer with no list is not an empty calendar: nothing stored may be removed for it.
+    if (!Array.isArray(data.items)) throw new Error('google_calendar_sync_failed:no_list');
+    for (const item of data.items) {
       if (!item.start || !item.end) continue;
       const start = googleDate(item.start);
       const end = googleDate(item.end);
@@ -84,8 +86,8 @@ export async function fetchMicrosoftEvents(token: string, from: string, to: stri
   let pages = 0;
   while (url && pages < 20) {
     pages += 1;
-    const response = await fetch(url, { headers: { authorization: `Bearer ${token}`, Prefer: 'outlook.timezone="UTC"' } });
-    if (!response.ok) throw new Error(`microsoft_calendar_sync_failed:${response.status}`);
+    const response = await providerFetch(url, { headers: { authorization: `Bearer ${token}`, Prefer: 'outlook.timezone="UTC"' } });
+    if (!response.ok) throw await providerReadError(response, 'microsoft_calendar_sync_failed');
     const data = await response.json() as {
       value?: Array<{
         id: string; subject?: string; location?: { displayName?: string }; start?: { dateTime?: string; timeZone?: string };
@@ -94,7 +96,8 @@ export async function fetchMicrosoftEvents(token: string, from: string, to: stri
       }>;
       '@odata.nextLink'?: string;
     };
-    for (const item of data.value ?? []) {
+    if (!Array.isArray(data.value)) throw new Error('microsoft_calendar_sync_failed:no_list');
+    for (const item of data.value) {
       if (!item.start?.dateTime || !item.end?.dateTime) continue;
       events.push({
         provider: 'microsoft', externalEventId: item.id, title: item.subject ?? '', location: item.location?.displayName,
@@ -112,6 +115,77 @@ export async function fetchMicrosoftEvents(token: string, from: string, to: stri
   return events;
 }
 
+function calendarRows(events: NormalizedCalendarEventInput[]) {
+  return events.map((event) => ({
+    provider: event.provider, external_event_id: event.externalEventId, calendar_external_id: event.calendarExternalId ?? null,
+    title: event.title, location: event.location ?? null, starts_at: event.startsAt, ends_at: event.endsAt,
+    timezone: event.timezone ?? null, all_day: event.allDay, availability: event.availability,
+    recurrence: event.recurrence ?? {}, organizer: event.organizer ?? {}, attendees: event.attendees ?? [],
+    source_version: event.sourceVersion ?? null, deleted: event.deleted ?? false,
+  }));
+}
+
+/** The stored window: a week back, ninety days ahead. */
+const syncWindow = (now: number) => ({ from: new Date(now - 7 * 86_400_000).toISOString(), to: new Date(now + 90 * 86_400_000).toISOString() });
+
+/** How long a calendar waits before the schedule reads it again, and how many one tick may read. */
+export const CALENDAR_REFRESH_AFTER_MS = 25 * 60_000; // Under two ticks, so the second tick reads it again.
+export const CALENDAR_REFRESH_PER_RUN = 20;
+
+/**
+ * The scheduled refresh (the fifteen-minute cron). The server key, but every read, token and write names
+ * one member and one connection. Each account is claimed before it is read, so overlapping ticks
+ * never read it twice and a failing one goes to the back of the line until it is due again.
+ */
+export async function runCalendarRefresh(env: ApiEnv, now = new Date()): Promise<string> {
+  if (!env.SUPABASE_SECRET_KEY) return 'OUTPUT 0 calendars_refreshed NAMED STOP [CALENDAR_REFRESH_NOT_CONFIGURED]';
+  const table = '/rest/v1/integration_connections';
+  const cutoff = new Date(now.getTime() - CALENDAR_REFRESH_AFTER_MS).toISOString();
+  const due = `or=(refresh_attempted_at.is.null,refresh_attempted_at.lt.${encodeURIComponent(cutoff)})`;
+  const rows = await supabaseRest<Array<{ id: string; user_id: string; provider: string }>>(env, SERVICE_ROLE_TOKEN,
+    `${table}?kind=eq.calendar&provider=in.(google,microsoft)&status=in.(connected,error)&paused_at=is.null&${due}&select=id,user_id,provider&order=refresh_attempted_at.asc.nullsfirst&limit=${CALENDAR_REFRESH_PER_RUN}`);
+  let refreshed = 0;
+  let failed = 0;
+  // A provider that said "too many requests" is not asked again this tick.
+  const busy = new Set<string>();
+  for (const row of rows) {
+    if (busy.has(row.provider)) continue;
+    const mine = `id=eq.${encodeURIComponent(row.id)}&user_id=eq.${encodeURIComponent(row.user_id)}`;
+    const input = { env, accessToken: SERVICE_ROLE_TOKEN, userId: row.user_id, connectionId: row.id };
+    try {
+      const claimed = await supabaseRest<unknown[]>(env, SERVICE_ROLE_TOKEN, `${table}?${mine}&${due}&select=id`, {
+        method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ refresh_attempted_at: now.toISOString() }),
+      });
+      if (!claimed.length) continue;
+      const auth = await getValidConnectorToken(input);
+      if (auth.kind !== 'calendar') continue;
+      const { from, to } = syncWindow(now.getTime());
+      const events = await (auth.provider === 'google'
+        ? fetchGoogleEvents(auth.accessToken, from, to)
+        : fetchMicrosoftEvents(auth.accessToken, from, to)).catch((error: unknown) => handleConnectorFailure(input, auth.provider, error));
+      const written = await serviceRpc<number>(env, 'apm_service_replace_calendar_window', {
+        p_user_id: row.user_id, p_connection_id: row.id, p_provider: auth.provider, p_from: from, p_to: to, p_events: calendarRows(events),
+      });
+      if (written >= 0) refreshed += 1;
+    } catch (error) {
+      failed += 1;
+      if (error instanceof ProviderBusy) {
+        busy.add(row.provider);
+        // Due again only once the provider's wait has passed (never sooner than usual).
+        const later = new Date(now.getTime() + Math.max(0, error.retryAfterMs - CALENDAR_REFRESH_AFTER_MS)).toISOString();
+        await supabaseRest(env, SERVICE_ROLE_TOKEN, `${table}?${mine}`, {
+          method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ refresh_attempted_at: later }),
+        }).catch(() => undefined);
+      }
+      // Never silently stale: the account says it could not refresh until a read succeeds.
+      await supabaseRest(env, SERVICE_ROLE_TOKEN, `${table}?${mine}&status=in.(connected,error)&last_error_code=is.null`, {
+        method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ last_error_code: 'CALENDAR_REFRESH_FAILED' }),
+      }).catch(() => undefined);
+    }
+  }
+  return `OUTPUT ${refreshed} calendars_refreshed, ${failed} failed, ${rows.length} due${failed ? ' NAMED STOP [CALENDAR_REFRESH_FAILED]' : ''}`;
+}
+
 export async function persistCalendarSnapshot(input: {
   env: ApiEnv; accessToken: string; userId: string; connectionId?: string; provider: string;
   events: NormalizedCalendarEventInput[]; from: string; to: string;
@@ -123,13 +197,7 @@ export async function persistCalendarSnapshot(input: {
     if (ids.has(event.externalEventId)) throw new Error('calendar_duplicate_event');
     ids.add(event.externalEventId);
   }
-  const rows = input.events.map((event) => ({
-    provider: event.provider, external_event_id: event.externalEventId, calendar_external_id: event.calendarExternalId ?? null,
-    title: event.title, location: event.location ?? null, starts_at: event.startsAt, ends_at: event.endsAt,
-    timezone: event.timezone ?? null, all_day: event.allDay, availability: event.availability,
-    recurrence: event.recurrence ?? {}, organizer: event.organizer ?? {}, attendees: event.attendees ?? [],
-    source_version: event.sourceVersion ?? null, deleted: event.deleted ?? false,
-  }));
+  const rows = calendarRows(input.events);
   return supabaseRest<number>(input.env, input.accessToken, '/rest/v1/rpc/apm_replace_calendar_window', {
     method: 'POST',
     body: JSON.stringify({ p_provider: input.provider, p_connection_id: input.connectionId ?? null, p_from: input.from, p_to: input.to, p_events: rows }),
@@ -139,15 +207,16 @@ export async function persistCalendarSnapshot(input: {
 export async function syncCloudCalendar(input: {
   env: ApiEnv; accessToken: string; userId: string; connectionId: string; from?: string; to?: string;
 }): Promise<{ provider: IntegrationProvider; count: number; from: string; to: string }> {
-  const from = input.from ?? new Date(Date.now() - 7 * 86_400_000).toISOString();
-  const to = input.to ?? new Date(Date.now() + 90 * 86_400_000).toISOString();
+  const window = syncWindow(Date.now());
+  const from = input.from ?? window.from;
+  const to = input.to ?? window.to;
   const auth = await getValidConnectorToken(input);
   if (auth.kind !== 'calendar') throw new Error('connection_is_not_calendar');
   const events = await (auth.provider === 'google'
     ? fetchGoogleEvents(auth.accessToken, from, to)
     : fetchMicrosoftEvents(auth.accessToken, from, to)).catch((error: unknown) => handleConnectorFailure(input, auth.provider, error));
   const count = await persistCalendarSnapshot({ ...input, provider: auth.provider, events, from, to });
-  await supabaseRest(input.env, input.accessToken, `/rest/v1/integration_connections?id=eq.${encodeURIComponent(input.connectionId)}`, {
+  await supabaseRest(input.env, input.accessToken, `/rest/v1/integration_connections?id=eq.${encodeURIComponent(input.connectionId)}&status=neq.disconnected`, {
     method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ last_sync_at: new Date().toISOString(), last_error_code: null, status: 'connected', updated_at: new Date().toISOString() }),
   });
   return { provider: auth.provider, count, from, to };

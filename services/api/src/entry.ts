@@ -7,6 +7,7 @@ import { runDataRightsErasures } from './dataRights';
 import { handleForwardedEmail, sweepForwarding, type ForwardedMessage } from './mailForwarding';
 import { runIntakeMaintenance } from './intakeRepository';
 import { runSuiteProposals } from './proposalProducers';
+import { runCalendarRefresh } from './connectors/calendar';
 import { runRenewalReminders } from './renewalReminders';
 import { reapStaleLiveCalls } from './coach/liveCalls';
 
@@ -61,6 +62,11 @@ export default {
         (error: unknown) => console.error('APM intake maintenance failed', { cron: controller.cron, message: error instanceof Error ? error.message : String(error) }),
       ),
     );
+    // Connected calendars, so a meeting moved this morning is seen without anyone pressing Sync.
+    ctx.waitUntil(runCalendarRefresh(env, new Date(controller.scheduledTime)).then(
+      (output) => console.log(output),
+      () => console.error('OUTPUT 0 calendars_refreshed NAMED STOP [CALENDAR_REFRESH_LIST_UNAVAILABLE]'),
+    ));
     if (new Date(controller.scheduledTime).getUTCMinutes() === 0 && env.SUPABASE_SECRET_KEY) {
       ctx.waitUntil(expireConnectorFlows(env).catch(() => console.warn('NAMED STOP [CONNECTOR_OAUTH_CLEANUP_FAILED]')));
     }

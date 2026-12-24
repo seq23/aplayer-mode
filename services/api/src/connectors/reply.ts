@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { getValidConnectorToken } from './oauth';
+import { providerFetch, type getValidConnectorToken } from './oauth';
 
 const address = z.email().refine((value) => /^[\x21-\x7e]+$/.test(value));
 export const replyTarget = z.object({
@@ -18,7 +18,7 @@ type OutlookMessage = {
 type Recipient = { emailAddress?: { address?: string } };
 
 async function providerJson<T>(url: string, headers: HeadersInit): Promise<T | null> {
-  const response = await fetch(url, { headers });
+  const response = await providerFetch(url, { headers });
   if (response.status === 404) return null;
   if (!response.ok) throw new Error(`reply_source_unavailable:${response.status}`);
   return response.json() as Promise<T>;
@@ -58,7 +58,7 @@ export async function sendThreadReply(
   auth: Awaited<ReturnType<typeof getValidConnectorToken>>, target: ReplyTarget, body: string,
 ): Promise<string> {
   if (auth.kind !== 'email' || auth.provider !== 'microsoft') throw new Error('reply_source_unavailable');
-  const response = await fetch(`${outlook}/messages/${encodeURIComponent(target.messageId)}/reply`, {
+  const response = await providerFetch(`${outlook}/messages/${encodeURIComponent(target.messageId)}/reply`, {
     method: 'POST',
     headers: { authorization: `Bearer ${auth.accessToken}`, 'content-type': 'application/json' },
     body: JSON.stringify({ comment: body }),

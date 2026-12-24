@@ -10,6 +10,8 @@ import {
   type InterstitialDef,
 } from '@apm/planning';
 import { PLAN_PRICES } from '@apm/policy';
+import { featuresOf, repliesCarryLine } from '../../integrations/accounts';
+import { useLifeGraph } from '../../state/lifeGraph';
 import { Body, Card, CardTitle, Fill, Label, Pill, QuestionTitle, Row } from '../ui';
 import { intakeStyles } from './primitives';
 
@@ -18,6 +20,7 @@ const arr = (a: IntakeAnswers, id: string) => (Array.isArray(a[id]) ? (a[id] as 
 
 /** Playback interstitials (docs/34 §10): each one shows her own answers back, and what APM now does. */
 export function Interstitial({ it, answers }: { it: InterstitialDef; answers: IntakeAnswers }) {
+  const { productPlan } = useLifeGraph();
   const heading = <QuestionTitle>{it.title}</QuestionTitle>;
   if (it.kind === 'heard') {
     return (
@@ -34,7 +37,9 @@ export function Interstitial({ it, answers }: { it: InterstitialDef; answers: In
             const carry = CARRY_DO[key];
             if (!carry) return <Body key={key}>{`• ${key}`}</Body>;
             const [label, does, plan, needs] = carry;
-            return <Body key={key}>{`• ${label}: ${does} (${PLAN_PRICES[plan].displayName}${needs ? ` + ${needs}` : ''})`}</Body>;
+            const replies = key === 'replies' ? repliesCarryLine(featuresOf(productPlan)) : undefined;
+            if (replies?.plain) return <Body key={key}>{`• ${label}: ${replies.does}`}</Body>;
+            return <Body key={key}>{`• ${label}: ${replies?.does ?? does} (${PLAN_PRICES[plan].displayName}${needs ? ` + ${needs}` : ''})`}</Body>;
           })}
         </Card>
         <Body>{`Your head is at ${answers.load ?? 7}/10. We'll ask again on Day 5.`}</Body>
