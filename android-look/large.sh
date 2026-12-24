@@ -14,7 +14,7 @@ adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 >/dev/null
 sleep 45
 adb exec-out screencap -p > "$OUT/large-1.png"
 for i in 2 3 4; do
-  adb shell input swipe 540 1700 540 700 600
+  adb shell input swipe 540 1350 540 450 600
   sleep 5
   adb exec-out screencap -p > "$OUT/large-$i.png"
 done
