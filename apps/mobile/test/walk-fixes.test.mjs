@@ -202,3 +202,121 @@ test('a locked row after a failed payment says to fix the payment, not to pick a
   const today = await screen('app/(tabs)/today.tsx');
   assert.match(today, /graph\.entitlement\?\.status === 'past_due' \? TODAY_COPY\.afterPayment : TODAY_COPY\.afterPlan/);
 });
+
+test('every saved value the screens show has words of its own', () => {
+  const maps = [
+    [words.SOURCE_WORDS, ['conversation', 'gmail', 'outlook', 'calendar', 'manual', 'system']],
+    [words.KNOWN_WORDS, ['stated', 'observed', 'inferred', 'imported']],
+    [words.PROMISE_STATUS_WORDS, ['captured', 'understood', 'prioritized', 'scheduled', 'executed', 'verified', 'closed', 'dismissed', 'corrected', 'deferred']],
+    [words.RUN_WORDS, ['claimed', 'verified', 'failed', 'reverted', 'needs_you']],
+    [words.RULE_WORDS, ['active', 'paused', 'revoked', 'expired']],
+  ];
+  for (const [map, values] of maps) {
+    for (const value of values) {
+      assert.ok(map[value], `${value} has words`);
+      assert.notEqual(map[value], value);
+      assert.doesNotMatch(map[value], /_/);
+    }
+  }
+  // A check APM has not finished is never called done.
+  assert.equal(words.RUN_WORDS.claimed, 'Started');
+  assert.equal(words.PROMISE_STATUS_WORDS.executed, 'Done, not yet checked');
+});
+
+test('no permission is said as none, never as a level number', () => {
+  const labels = { 0: 'Observe', 1: 'Remind', 2: 'Recommend', 3: 'Prepare', 4: 'Approve & execute', 5: 'Autopilot' };
+  assert.equal(words.permissionWords(0, labels), 'Not given');
+  assert.equal(words.permissionWords(2, labels), 'Recommend');
+  assert.equal(words.permissionWords(5, labels), 'Autopilot');
+});
+
+test('Autopilot and the permission screen say what things mean for her', async () => {
+  const autopilot = await screen('app/settings/autopilot.tsx');
+  assert.doesNotMatch(autopilot, /Level \$\{|Level 5 ·|Kill switches|awaiting proof|runtime proof|per-class|action class passes|label="Activation"/);
+  assert.doesNotMatch(autopilot, /\{run\.status\}|\{rule\.status\}|: item\.status\}<\/Pill>/);
+  assert.match(autopilot, /permissionWords\(permissionLevel, autonomyLabels\)/);
+  const autonomy = await screen('app/settings/privacy/autonomy.tsx');
+  assert.doesNotMatch(autonomy, /\$\{current\} ·|product ceiling|per-action approval|Live domain permissions/);
+  // What the permission screen must say stays said: asked each time at one level, alone and revocable at the top.
+  assert.match(autonomy, /still asks you before each action/);
+  assert.match(autonomy, /without asking each time, inside the limits you set, until you take that back/);
+});
+
+test('the Radar explanation and your data show no engine ids', async () => {
+  const why = await screen('app/radar/why.tsx');
+  assert.doesNotMatch(why, /Reason rules|Signal confidence|label=\{source\.sourceType\}/);
+  assert.match(why, /label="How sure APM is"/);
+  const data = await screen('app/settings/privacy/data.tsx');
+  assert.doesNotMatch(data, /value=\{[a-zA-Z]+\.provenance\.sourceType\}|\{[a-zA-Z]+\.provenance\.(kind|sourceType)\}<\/Pill>|value=\{commitment\.status\}|label="Pillar"|goal\.health\.replace/);
+  const debrief = await screen('src/components/review/WeeklyDebriefSections.tsx');
+  assert.match(debrief, /Source: \$\{SOURCE_WORDS\[item\.sourceType\]\}/);
+  const plan = await screen('app/settings/plan.tsx');
+  assert.doesNotMatch(plan, /turns`/);
+});
+
+test('Life areas writes saved dates as words', async () => {
+  const life = await screen('app/settings/life.tsx');
+  assert.match(life, /label="Birthday" value=\{dayWords\(relationship\.birthday\) \|\| 'Not set'\}/);
+  for (const field of ['relationship.nextContactAt', 'item.startsAt', 'item.dueAt']) {
+    assert.ok(life.includes(`value={dayWords(formatDate(${field}, timezone)) || 'Not set'}`), field);
+  }
+});
+
+test('a plan that could not be read says so, offers to try again, and is never guessed', async () => {
+  assert.equal(words.planWaitingWords(false), 'Loading your plan…');
+  assert.equal(words.planWaitingWords(true), 'Your plan could not be read');
+  const plan = await screen('app/settings/plan.tsx');
+  assert.match(plan, /entitlement\?\.displayName \?\? planWaitingWords\(Boolean\(planError\)\)/);
+  assert.match(plan, /!entitlement && planError \?/);
+  assert.match(plan, /label="Try again"[^\n]*setPlanError\(undefined\); setAttempt\(\(n\) => n \+ 1\)/);
+  assert.match(plan, /<PlanChoice key=\{attempt\} onProduct=\{onProduct\} onLoadFailed=\{setPlanError\} \/>/);
+  const choice = await screen('src/billing/PlanChoice.tsx');
+  // Told to the screen above only while nothing was read; otherwise this card still says it.
+  assert.match(choice, /if \(!read && onLoadFailed\) onLoadFailed\(message\);\s*else setError\(message\);/);
+  assert.match(choice, /read = true;\s*setProduct\(plan\)/);
+  for (const path of ['app/settings/index.tsx', 'src/components/AccountMenu.tsx']) {
+    const source = await screen(path);
+    assert.match(source, /catch\(\(\) => \{ if \(active\) setPlanUnread\(true\); \}\)/, path);
+    assert.match(source, /planWaitingWords\(planUnread\)/, path);
+  }
+  const gate = await screen('scripts/device-gate/checks.ts');
+  assert.match(gate, /\/Loading your plan\|could not be read\/i/);
+});
+
+test("Autopilot's boxes keep their name on screen, and no level number is shown", async () => {
+  const source = await screen('app/settings/autopilot.tsx');
+  const boxes = source.split('\n').filter((line) => line.includes('<TextField'));
+  assert.ok(boxes.length >= 20, `boxes found: ${boxes.length}`);
+  for (const box of boxes) assert.match(box, / label="[^"]{6,}"/);
+  assert.doesNotMatch(source, /to level \d/);
+  assert.match(source, /raises your permission to \{autonomyLabels\[5\]\}/);
+});
+
+test('a long choice wraps inside a narrow phone instead of running off it', async () => {
+  const ui = await screen('src/components/ui.tsx');
+  assert.match(ui, /^  chip: \{[^\n]*maxWidth: '100%'/m);
+});
+
+test('a repeat reads as a sentence, never "Every 1 yearly"', () => {
+  assert.equal(words.repeatWords({}), 'No');
+  assert.equal(words.repeatWords({ frequency: 'yearly', interval: 1 }), 'Every year');
+  assert.equal(words.repeatWords({ frequency: 'daily' }), 'Every day');
+  assert.equal(words.repeatWords({ frequency: 'weekly', interval: 2 }), 'Every 2 weeks');
+});
+
+test('Life areas and the data screen say kinds and states in words, not engine values', async () => {
+  for (const path of ['app/settings/life.tsx', 'app/settings/privacy/data.tsx']) {
+    const source = await screen(path);
+    assert.doesNotMatch(source, /item\.kind\.replaceAll|[>=]\{item\.status\}|User stated|canonical|life-area state|Correction requirement/, path);
+    assert.match(source, /\{LIFE_KIND_WORDS\[item\.kind\]\}/, path);
+    assert.match(source, /LIFE_STATUS_WORDS\[item\.status\]/, path);
+  }
+  assert.match(await screen('app/settings/life.tsx'), /value=\{repeatWords\(item\.recurrence\)\}/);
+  for (const word of [...Object.values(words.LIFE_KIND_WORDS), ...Object.values(words.LIFE_STATUS_WORDS)]) assert.match(word, /^[A-Z][a-z ]+$/);
+});
+
+test("Life areas' boxes keep their name on screen", async () => {
+  const boxes = (await screen('app/settings/life.tsx')).split('\n').filter((line) => line.includes('<TextField'));
+  assert.equal(boxes.length, 10);
+  for (const box of boxes) assert.match(box, / label="[^"]{6,}"/);
+});

@@ -5,6 +5,7 @@ import { useTheme, type SchemePreference } from '../../src/theme';
 import { useSession } from '../../src/state/session';
 import { useLifeGraph } from '../../src/state/lifeGraph';
 import { CINDY_CHARACTER_NOTICE, PLAN_PRICES } from '@apm/policy';
+import { planWaitingWords } from '../../src/content/words';
 import { fetchProductPlan, requestDeletion, type ProductPlanResponse } from '../../src/api/apmApi';
 import { planSummary } from '../../src/billing/planSummary';
 import { plainError } from '../../src/api/errors';
@@ -46,10 +47,12 @@ export default function SettingsScreen() {
   const { preference, setPreference } = useTheme();
   // The plan line reads the SAME source as Settings → Your plan (GET /v1/product/plan).
   const [product, setProduct] = useState<ProductPlanResponse>();
+  const [planUnread, setPlanUnread] = useState(false);
   useEffect(() => {
     if (status !== 'signed_in' || !accessToken) return;
     let active = true;
-    fetchProductPlan(accessToken).then((next) => { if (active) setProduct(next); }).catch(() => undefined);
+    setPlanUnread(false);
+    fetchProductPlan(accessToken).then((next) => { if (active) setProduct(next); }).catch(() => { if (active) setPlanUnread(true); });
     return () => { active = false; };
   }, [status, accessToken]);
 
@@ -104,7 +107,7 @@ export default function SettingsScreen() {
 
       <SectionTitle>Your plan</SectionTitle>
       {status === 'signed_in' ? (
-        <ListRow icon="credit-card" title={planSummary(product?.entitlement) ?? 'Loading your plan…'} detail="See your plan, billing and renewal." onPress={() => router.push('/settings/plan')} />
+        <ListRow icon="credit-card" title={planSummary(product?.entitlement) ?? planWaitingWords(planUnread)} detail="See your plan, billing and renewal." onPress={() => router.push('/settings/plan')} />
       ) : null}
       <Card>
         <CardTitle>{planTitle(entitlement?.plan, usable)}</CardTitle>

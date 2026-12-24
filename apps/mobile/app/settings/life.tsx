@@ -5,19 +5,10 @@ import type { LifeAdminItem, LifeAdminKind, LifeRelationship } from '@apm/domain
 import { Body, Button, Card, CardTitle, ChoiceRow, ErrorState, Fill, KeyValue, Muted, Pill, Row, Screen, SectionTitle, TextField, uiStyles } from '../../src/components/ui';
 import { useLifeGraph } from '../../src/state/lifeGraph';
 import { PLAN_PRICES } from '@apm/policy';
+import { dayWords, LIFE_KIND_WORDS, LIFE_STATUS_WORDS, repeatWords } from '../../src/content/words';
 import { plainError } from '../../src/api/errors';
 
-const kinds: Array<{ id: LifeAdminKind; label: string }> = [
-  { id: 'appointment', label: 'Appointment' },
-  { id: 'trip', label: 'Travel' },
-  { id: 'bill', label: 'Bill' },
-  { id: 'subscription', label: 'Subscription' },
-  { id: 'meal_plan', label: 'Meal plan' },
-  { id: 'shopping', label: 'Shopping' },
-  { id: 'health_routine', label: 'Health routine' },
-  { id: 'recurring_obligation', label: 'Recurring obligation' },
-  { id: 'family_obligation', label: 'Family obligation' },
-];
+const kinds = (Object.entries(LIFE_KIND_WORDS) as Array<[LifeAdminKind, string]>).map(([id, label]) => ({ id, label }));
 
 const recurringKinds = new Set<LifeAdminKind>(['bill','subscription','health_routine','recurring_obligation','family_obligation']);
 function parseDateOnly(value: string): { year: number; month: number; day: number } | undefined {
@@ -367,12 +358,12 @@ export default function LifeOsScreen() {
       <SectionTitle>Relationships</SectionTitle>
       <Card tone="accent">
         <CardTitle>{editingRelationshipId ? 'Correct relationship' : 'Protect a relationship'}</CardTitle>
-        <Body muted>{editingRelationshipId ? 'Update the canonical state that drives Radar.' : 'Birthdays and contact cadence become proactive Radar signals. This is your own life-area state—not Household sharing.'}</Body>
-        <TextField value={personName} onChangeText={setPersonName} placeholder="Person’s name" />
-        <TextField value={relationshipLabel} onChangeText={setRelationshipLabel} placeholder="Relationship (friend, parent, mentor…)" />
-        <TextField value={birthday} onChangeText={setBirthday} placeholder="Birthday · YYYY-MM-DD" />
-        <TextField value={nextContact} onChangeText={setNextContact} placeholder="Next contact · YYYY-MM-DD" />
-        <TextField value={cadence} onChangeText={setCadence} placeholder="Cadence in days · optional" keyboardType="number-pad" />
+        <Body muted>{editingRelationshipId ? 'Change it here and Radar uses the new details.' : 'Birthdays and contact cadence become proactive Radar signals. This is your own list, not a shared household one.'}</Body>
+        <TextField value={personName} onChangeText={setPersonName} label="Person’s name" />
+        <TextField value={relationshipLabel} onChangeText={setRelationshipLabel} label="Relationship (friend, parent, mentor)" />
+        <TextField value={birthday} onChangeText={setBirthday} label="Birthday · YYYY-MM-DD" />
+        <TextField value={nextContact} onChangeText={setNextContact} label="Next contact · YYYY-MM-DD" />
+        <TextField value={cadence} onChangeText={setCadence} label="Cadence in days · optional" keyboardType="number-pad" />
         <Button label={busy ? 'Saving…' : editingRelationshipId ? 'Save corrections' : 'Save relationship'} onPress={() => void saveRelationship()} />
         {editingRelationshipId ? <Button label="Cancel edit" variant="secondary" onPress={resetRelationshipForm} /> : null}
       </Card>
@@ -387,8 +378,8 @@ export default function LifeOsScreen() {
                   <Fill><CardTitle>{person?.name ?? 'Relationship'}</CardTitle></Fill>
                   <Pill>{person?.relationship ?? 'relationship'}</Pill>
                 </Row>
-                <KeyValue label="Birthday" value={relationship.birthday ?? 'Not set'} />
-                <KeyValue label="Next contact" value={formatDate(relationship.nextContactAt, timezone) || 'Not set'} />
+                <KeyValue label="Birthday" value={dayWords(relationship.birthday) || 'Not set'} />
+                <KeyValue label="Next contact" value={dayWords(formatDate(relationship.nextContactAt, timezone)) || 'Not set'} />
                 <KeyValue label="Cadence" value={relationship.cadenceDays ? `Every ${relationship.cadenceDays} days` : 'Not set'} />
                 <Button label="Edit" variant="secondary" onPress={() => beginRelationshipEdit(relationship)} />
                 {relationship.cadenceDays ? <Button label="Contacted · move cadence forward" variant="secondary" onPress={() => void contacted(relationship.id, relationship.cadenceDays)} /> : null}
@@ -401,21 +392,21 @@ export default function LifeOsScreen() {
       <SectionTitle>Life administration</SectionTitle>
       <Card>
         <CardTitle>{editingItemId ? 'Correct life-area item' : 'Add something APM should carry'}</CardTitle>
-        {editingItemId ? <Body muted>Corrections update the canonical record that drives Today and Radar.</Body> : null}
+        {editingItemId ? <Body muted>Change it here and Today and Radar use the new details.</Body> : null}
         <ChoiceRow options={kinds} value={kind} onChange={(next) => { setKind(next); if (!recurringKinds.has(next)) setFrequency('none'); }} />
-        <TextField value={title} onChangeText={setTitle} placeholder="What needs to be handled?" />
+        <TextField value={title} onChangeText={setTitle} label="What needs to be handled?" />
         {editingItem?.startsAt || kind === 'shopping' || kind === 'meal_plan' ? (
-          <TextField value={scheduledDate} onChangeText={setScheduledDate} placeholder="Scheduled date · YYYY-MM-DD" />
+          <TextField value={scheduledDate} onChangeText={setScheduledDate} label="Scheduled date · YYYY-MM-DD" />
         ) : null}
-        <TextField value={dueDate} onChangeText={setDueDate} placeholder="Due date · YYYY-MM-DD · optional" />
+        <TextField value={dueDate} onChangeText={setDueDate} label="Due date · YYYY-MM-DD · optional" />
         {canMarkFlexible && scheduledDate.trim() ? <>
           <Muted>Can this task move to another day on your approval?</Muted>
           <ChoiceRow options={[{ id: 'fixed', label: 'Keep it here' }, { id: 'flexible', label: 'Can move' }]} value={flexible} onChange={setFlexible} />
         </> : null}
         {kind === 'bill' || kind === 'subscription' ? (
           <View style={uiStyles.stackSm}>
-            <TextField value={amount} onChangeText={setAmount} placeholder="Amount · optional" keyboardType="decimal-pad" />
-            <TextField value={currency} onChangeText={setCurrency} autoCapitalize="characters" placeholder="Currency · e.g. USD" />
+            <TextField value={amount} onChangeText={setAmount} label="Amount · optional" keyboardType="decimal-pad" />
+            <TextField value={currency} onChangeText={setCurrency} autoCapitalize="characters" label="Currency · e.g. USD" />
           </View>
         ) : null}
         {recurringKinds.has(kind) ? (
@@ -434,13 +425,13 @@ export default function LifeOsScreen() {
           {activeItems.map((item) => (
             <Card key={item.id} tone={item.importance >= 4 ? 'warning' : 'default'}>
               <View style={uiStyles.row}>
-                <Pill>{item.kind.replaceAll('_', ' ')}</Pill>
-                <Pill>{item.status}</Pill>
+                <Pill>{LIFE_KIND_WORDS[item.kind]}</Pill>
+                <Pill>{LIFE_STATUS_WORDS[item.status]}</Pill>
               </View>
               <CardTitle>{item.title}</CardTitle>
-              {item.startsAt ? <KeyValue label="Scheduled" value={formatDate(item.startsAt, timezone) || 'Not set'} /> : null}
-              <KeyValue label="Due" value={formatDate(item.dueAt, timezone) || 'Not set'} />
-              <KeyValue label="Repeat" value={item.recurrence.frequency ? `Every ${item.recurrence.interval ?? 1} ${item.recurrence.frequency}` : 'No'} />
+              {item.startsAt ? <KeyValue label="Scheduled" value={dayWords(formatDate(item.startsAt, timezone)) || 'Not set'} /> : null}
+              <KeyValue label="Due" value={dayWords(formatDate(item.dueAt, timezone)) || 'Not set'} />
+              <KeyValue label="Repeat" value={repeatWords(item.recurrence)} />
               {item.amountMinor !== undefined && item.currency ? <KeyValue label="Amount" value={`${item.currency} ${(item.amountMinor / 100).toFixed(2)}`} /> : null}
               <Button label="Edit" variant="secondary" onPress={() => beginItemEdit(item)} />
               <Button label={item.recurrence.frequency ? 'Done · schedule next occurrence' : 'Mark complete'} onPress={() => void finishItem(item.id)} />

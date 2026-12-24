@@ -4,12 +4,12 @@ diff --git a/apps/mobile/app/settings/plan.tsx b/apps/mobile/app/settings/plan.t
 index a2fde7e..5fd61ed 100644
 --- a/apps/mobile/app/settings/plan.tsx
 +++ b/apps/mobile/app/settings/plan.tsx
-@@ -109,7 +109,7 @@ export default function PlanScreen() {
+@@ -135,7 +135,7 @@ export default function PlanScreen() {
          </Card>
        ) : null}
- 
--      <PlanChoice onProduct={onProduct} />
+
+-      <PlanChoice key={attempt} onProduct={onProduct} onLoadFailed={setPlanError} />
 +      {null}
- 
+
      </Screen>
    );

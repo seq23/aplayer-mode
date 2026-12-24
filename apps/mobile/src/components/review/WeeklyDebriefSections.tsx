@@ -40,7 +40,7 @@ import {
   type WeeklyDebriefView,
 } from '../../api/apmApi';
 import { plainError } from '../../api/errors';
-import { shortDate } from '../../content/words';
+import { shortDate, SOURCE_WORDS } from '../../content/words';
 import {
   formatMinutesEstimateLabel,
   parseMinutesEstimate,
@@ -330,7 +330,7 @@ export function PromisesCheckSection({
               <Stack key={item.commitmentId} gap="xs">
                 <Body strong>{item.title}</Body>
                 <Small tone="inkMuted">
-                  {`Source: ${item.sourceType}${item.dueLocalDay ? ` · Due ${shortDate(item.dueLocalDay)}` : ''}`}
+                  {`Source: ${SOURCE_WORDS[item.sourceType]}${item.dueLocalDay ? ` · Due ${shortDate(item.dueLocalDay)}` : ''}`}
                 </Small>
                 <TextField
                   label="Who was promised (name or alias)"

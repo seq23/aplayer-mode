@@ -31,12 +31,14 @@ export const CLOSED_BETA_BUILD = process.env.EXPO_PUBLIC_CLOSED_BETA === 'true';
  * Privacy, no free trial), with the introductory-offer banner and the two tier grids above
  * the purchase options. Used in Settings and as the onboarding step after the OS summary.
  */
-export function PlanChoice({ games = [], onboarding = false, onFinished, onProduct }: {
+export function PlanChoice({ games = [], onboarding = false, onFinished, onProduct, onLoadFailed }: {
   games?: readonly string[];
   onboarding?: boolean;
   /** Onboarding: purchased, beta, or this build cannot buy → continue to Day 1. */
   onFinished?: (result: 'purchased' | 'beta' | 'continue') => void;
   onProduct?: (product: ProductPlanResponse) => void;
+  /** The screen above says the failure on its own card (with Try again), so this one does not repeat it. */
+  onLoadFailed?: (message: string) => void;
 }) {
   const { accessToken, user, isAnonymous } = useSession();
   const availability = useMemo(() => billingAvailability(), []);
@@ -76,9 +78,11 @@ export function PlanChoice({ games = [], onboarding = false, onFinished, onProdu
   useEffect(() => {
     if (!accessToken) return;
     let active = true;
+    let read = false;
     Promise.all([fetchProductPlan(accessToken), fetchBillingOffering(accessToken)])
       .then(async ([plan, offering]) => {
         if (!active) return;
+        read = true;
         setProduct(plan); onProduct?.(plan);
         setServerOffering(offering);
         if (plan.billing?.period) setPeriod(periodChoiceOf(plan.billing.period));
@@ -94,9 +98,14 @@ export function PlanChoice({ games = [], onboarding = false, onFinished, onProdu
           setStoreLoad(storeSide.state);
         }
       })
-      .catch((cause: unknown) => { if (active) setError(plainError(cause, 'Plans did not load. Check your connection and try again.')); });
+      .catch((cause: unknown) => {
+        if (!active) return;
+        const message = plainError(cause, 'Plans did not load. Check your connection and try again.');
+        if (!read && onLoadFailed) onLoadFailed(message);
+        else setError(message);
+      });
     return () => { active = false; };
-  }, [accessToken, availability.available, isAnonymous, onProduct, user?.id, reloadKey]);
+  }, [accessToken, availability.available, isAnonymous, onLoadFailed, onProduct, user?.id, reloadKey]);
 
   const packagesById = useMemo(() => {
     const map: Record<string, PurchasesPackage> = {};

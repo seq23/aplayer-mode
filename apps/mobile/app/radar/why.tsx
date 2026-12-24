@@ -12,7 +12,7 @@ import {
 } from '../../src/components/ui';
 import { CalendarFlexibility } from '../../src/components/CalendarFlexibility';
 import { useSession } from '../../src/state/session';
-import { radarTag } from '../../src/content/words';
+import { radarTag, SOURCE_WORDS } from '../../src/content/words';
 import { useLifeGraph } from '../../src/state/lifeGraph';
 
 const reasonText: Record<string, string> = {
@@ -82,7 +82,7 @@ export default function RadarWhyScreen() {
         {item.sourceRefs.map((source, index) => (
           <KeyValue
             key={`${source.sourceType}-${source.sourceRef ?? index}`}
-            label={source.sourceType}
+            label={SOURCE_WORDS[source.sourceType]}
             value={source.label ?? source.sourceRef ?? 'What APM already knew'}
           />
         ))}
@@ -90,10 +90,8 @@ export default function RadarWhyScreen() {
 
       {suite && accessToken && eligible.length > 0 ? <CalendarFlexibility events={eligible} accessToken={accessToken} /> : null}
 
-      <SectionTitle>Signal confidence</SectionTitle>
       <Card>
-        <KeyValue label="Confidence" value={`${Math.round(item.confidence * 100)}%`} />
-        <KeyValue label="Reason rules" value={item.reasonCodes.join(', ')} />
+        <KeyValue label="How sure APM is" value={`${Math.round(item.confidence * 100)}%`} />
       </Card>
 
       <Button label="Back to Radar" variant="secondary" onPress={() => router.back()} />

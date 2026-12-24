@@ -9,6 +9,7 @@ import { fetchProductPlan, type ProductPlanResponse } from '../api/apmApi';
 import { accountInitial, accountMenuShown } from '../content/accountMenu';
 import { planSummary } from '../billing/planSummary';
 import { plainError } from '../api/errors';
+import { planWaitingWords } from '../content/words';
 
 /**
  * Top right of every signed-in page (owner, 9 Oct 2026): her initial; tapped, it shows the email
@@ -22,6 +23,7 @@ export function AccountMenu() {
   const s = useThemedStyles(menuStyles);
   const [open, setOpen] = useState(false);
   const [product, setProduct] = useState<ProductPlanResponse>();
+  const [planUnread, setPlanUnread] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const shown = accountMenuShown(pathname, status === 'signed_in' && !isAnonymous && Boolean(user?.email));
@@ -30,7 +32,8 @@ export function AccountMenu() {
   useEffect(() => {
     if (!open || !accessToken) return;
     let active = true;
-    fetchProductPlan(accessToken).then((next) => { if (active) setProduct(next); }).catch(() => undefined);
+    setPlanUnread(false);
+    fetchProductPlan(accessToken).then((next) => { if (active) setProduct(next); }).catch(() => { if (active) setPlanUnread(true); });
     return () => { active = false; };
   }, [open, accessToken]);
 
@@ -51,7 +54,7 @@ export function AccountMenu() {
           <Muted>Signed in as</Muted>
           <Small strong>{user.email}</Small>
           <Muted>Plan</Muted>
-          <Small>{product ? (planSummary(product.entitlement) ?? 'No plan yet') : 'Loading your plan…'}</Small>
+          <Small>{product ? (planSummary(product.entitlement) ?? 'No plan yet') : planWaitingWords(planUnread)}</Small>
           <LinkButton label="Settings" onPress={() => { setOpen(false); router.push('/settings'); }} />
           {error ? <Small tone="warning">{error}</Small> : null}
           <Button label={busy ? 'Signing out…' : 'Sign out'} variant="secondary" busy={busy} onPress={() => leave()} />
