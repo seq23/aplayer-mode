@@ -62,6 +62,15 @@ test('with the store-shot state stored, no sample row or calendar is marked', as
   assert.doesNotMatch(text, /sample\)|sample calendar/i);
 });
 
+test('a store picture shows no email proposal, because production sends no email', async () => {
+  const emails = async (app) => {
+    await everything(app);
+    return (await app.previewRequest('/v1/me/today')).graph.actions.filter((action) => action.domain === 'email').length;
+  };
+  assert.ok((await emails(await load({}))) > 0, 'the ordinary preview keeps the cards CI walks');
+  assert.equal(await emails(await load({ 'apm.preview.shots.v1': '1' })), 0);
+});
+
 test('the capture asks for that state and edits nothing on a screen', async () => {
   const capture = await readFile(new URL('../scripts/store-shots/capture.mjs', import.meta.url), 'utf8');
   assert.match(capture, /localStorage\.setItem\('apm\.preview\.shots\.v1', '1'\)/);

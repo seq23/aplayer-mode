@@ -90,11 +90,10 @@ test('plan copy and store listings promise no inbox action while production leav
     ['paywall trust lines', catalog.slice(catalog.indexOf('export function trustLines'), catalog.indexOf('export function subscriptionDisclosure'))],
     ['setup carry list', await read('packages/planning/src/intake/engine.ts')],
     ['App Review notes', await read('apps/mobile/store/app-review-notes.md')],
-    ['free preview proposals', await read('apps/mobile/src/preview/server.ts')],
   ];
   if (vars.ACTION_EMAIL_EXECUTION !== 'true') {
     for (const [name, text] of copies) {
-      assert.doesNotMatch(text, /every calendar and inbox|calendars and inboxes|cancel a subscription you name|and drafts undo|approve-and-execute|draft the repl|stay drafts|message waits for your tap|a send can't be undone|actionType: 'email\./i, `${name} promises an inbox action that production does not run`);
+      assert.doesNotMatch(text, /every calendar and inbox|calendars and inboxes|cancel a subscription you name|and drafts undo|approve-and-execute|draft the repl|stay drafts|message waits for your tap|a send can't be undone/i, `${name} promises an inbox action that production does not run`);
     }
   }
   assert.match(policy.productPlanPolicies.life_os.promise, /acts on your calendar when you tap yes/);
