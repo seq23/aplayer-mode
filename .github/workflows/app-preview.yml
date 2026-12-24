@@ -37,8 +37,8 @@ jobs:
     outputs:
       flows: ${{ steps.flows.outputs.flows }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22.13.0'
       - run: npm install --legacy-peer-deps --no-audit --no-fund > install.log 2>&1 || { tail -40 install.log; exit 1; }
@@ -52,7 +52,7 @@ jobs:
       - name: Every flow file at the repo root
         id: flows
         run: echo "flows=$(printf '%s\n' tap-through*.json | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: phone-web-preview
           path: apps/mobile/dist
@@ -67,11 +67,11 @@ jobs:
     outputs:
       url: https://aplayer-mode-app-preview.pages.dev
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22.13.0'
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: phone-web-preview
           path: apps/mobile/dist
@@ -103,20 +103,20 @@ jobs:
         flow: ${{ fromJSON(needs.export.outputs.flows) }}
     steps:
       - name: The runner (boss-os)
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: seq23/boss-os
           ref: main
           path: boss
       - name: The app (flow file and change)
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           path: flow
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: phone-web-preview
           path: ${{ runner.temp }}/dist
@@ -150,7 +150,7 @@ jobs:
           [ -f "$RUNNER_TEMP/serve.log" ] || exit 0
           mkdir -p "$RUNNER_TEMP/tap" && cp "$RUNNER_TEMP/serve.log" "$RUNNER_TEMP/tap/serve.log"
           grep -F 'Error (' "$RUNNER_TEMP/serve.log" | tail -n 40 || true
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: pr-walk-${{ matrix.flow }}
