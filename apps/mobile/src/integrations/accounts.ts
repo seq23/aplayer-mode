@@ -45,8 +45,8 @@ export function offerMail(entitlement: SubscriptionEntitlement | undefined, conn
 export function mailSectionDetail(entitlement: SubscriptionEntitlement | undefined, mailRead: boolean): string {
   if (mailRead) return 'APM reads connected Outlook Mail for the promises and replies you owe. Executive Suite and Autopilot also get subscription alerts from it. Gmail can’t be connected yet; Google connects your calendar only.';
   return mailAlerts(entitlement)
-    ? 'APM doesn’t read mail for promises or replies you owe yet. Connecting Outlook Mail gives subscription alerts only: unused services and price rises. Gmail can’t be connected yet; Google connects your calendar only.'
-    : 'APM doesn’t read mail for promises or replies you owe yet. Outlook Mail is used only for subscription alerts, on Executive Suite and Autopilot. Connecting an Outlook calendar asks for your calendar, never your mail.';
+    ? 'APM doesn’t read mail for promises or replies you owe yet. Connecting Outlook Mail gives subscription alerts only: unused services and price rises. Emails that need an answer will not show up in your plan. Gmail can’t be connected yet; Google connects your calendar only.'
+    : 'APM doesn’t read mail for promises or replies you owe yet. Outlook Mail is used only for subscription alerts, on Executive Suite and Autopilot. Emails that need an answer will not show up in your plan. Connecting an Outlook calendar asks for your calendar, never your mail.';
 }
 
 /** The line on an inbox already connected: what APM does, and does not do, with it. */

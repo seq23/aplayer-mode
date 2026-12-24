@@ -114,3 +114,23 @@ test('the classifier never fires on APM’s own coaching rule text (no false cla
     assert.equal(p.classifySensitivity(['I was diagnosed with type 2 diabetes and take 500 mg of metformin']).highlySensitive, true);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
+
+test('mail reading off (no vetted route may extract): no mail is fetched and no sync is claimed', async () => {
+  const encrypted = await crypto.encryptConnectorCredential(env, { accessToken: 'ya29.token', expiresAt: Date.now() + 3_600_000 });
+  const seen = [];
+  const original = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => {
+    const href = String(url); const method = init.method ?? 'GET';
+    const json = (value) => new Response(JSON.stringify(value), { status: 200, headers: { 'content-type': 'application/json' } });
+    seen.push(`${method} ${href}`);
+    if (href.includes('/rest/v1/integration_connections') && method === 'GET') return json([{ id: CONN, provider: 'microsoft', kind: 'email', encrypted_credentials: encrypted.ciphertext, credential_iv: encrypted.iv, token_expires_at: new Date(Date.now() + 3_600_000).toISOString(), status: 'connected', paused_at: null }]);
+    if (href.includes('/rest/v1/model_routes')) return json([{ ...routeRow, capabilities: ['structured_output'] }]);
+    throw new Error(`unexpected ${method} ${href}`);
+  };
+  try {
+    const result = await email.syncEmailSignals({ env, accessToken: 'jwt', userId: USER, connectionId: CONN });
+    assert.deepEqual(result, { provider: 'microsoft', messagesProcessed: 0, signalsStored: 0 });
+    assert.ok(!seen.some((call) => call.includes('graph.microsoft.com')), 'no mail is fetched');
+    assert.ok(!seen.some((call) => call.startsWith('PATCH')), 'no sync is claimed');
+  } finally { globalThis.fetch = original; }
+});

@@ -114,6 +114,8 @@ test('Outlook mail: says before sign-in that mail is not read, and is offered on
   }
   assert.match(accounts.mailSectionDetail(suite, false), /subscription alerts only/);
   assert.match(accounts.mailSectionDetail(free, false), /never your mail/);
+  // Said before she connects: her mail will not reach the plan, on either kind of plan.
+  for (const entitlement of [suite, free]) assert.match(accounts.mailSectionDetail(entitlement, false), /need an answer will not show up in your plan/);
 });
 
 test('a calendar that could not refresh says since when; a fresh one says nothing', () => {

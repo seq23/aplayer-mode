@@ -2,7 +2,7 @@ import type { MessageSignalType } from '@apm/domain';
 import type { ApiEnv } from '../env';
 import { supabaseRest } from '../db';
 import { InferenceResponseError, NoEligibleModelRouteError } from '@apm/ai';
-import { runUserInference } from '../aiGateway';
+import { hasEligibleRoute, runUserInference } from '../aiGateway';
 import { connectorCall, getValidConnectorToken, providerFetch } from './oauth';
 
 export interface SourceMessage {
@@ -263,6 +263,9 @@ export async function syncEmailSignals(input: { env: ApiEnv; accessToken: string
   if (auth.kind !== 'email') throw new Error('connection_is_not_email');
   // Mail is Outlook only (her call, 21 Nov 2026: no Gmail scopes for APM).
   if (auth.provider !== 'microsoft') throw new Error('outlook_mail_required');
+  // No vetted route may read this mail: fetch none of it, and claim no sync (the privacy page says so).
+  const readable = Boolean(input.env.OPENROUTER_API_KEY) && await hasEligibleRoute(input.env, input.accessToken, emailSignalRoute);
+  if (!readable) return { provider: auth.provider, messagesProcessed: 0, signalsStored: 0 };
   const maxMessages = Math.min(input.maxMessages ?? 25, 50);
   const messages = await connectorCall(input, auth, () => fetchMicrosoftMessages(auth.accessToken, maxMessages));
   let signalsStored = 0;
