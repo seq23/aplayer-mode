@@ -24,6 +24,14 @@ test('the screen shows those same lines before the agree button, and sends the v
   assert.match(screen, /turnOn\('agree', \{ consentVersion: MAIL_FORWARDING_CONSENT_VERSION \}\)/);
 });
 
+test('the screen has a header title, and the private address is shown whole, not in a one-line box', async () => {
+  const layout = await read('apps/mobile/app/_layout.tsx');
+  assert.match(layout, /name="settings\/privacy\/forwarding" options=\{\{ title: 'Forwarded email' \}\}/);
+  const screen = await read('apps/mobile/app/settings/privacy/forwarding.tsx');
+  assert.match(screen, /<Body strong>\{state\.address\}<\/Body>/);
+  assert.doesNotMatch(screen, /TextField/);
+});
+
 test('the privacy centre offers the row on web only, and only when the server says so', async () => {
   const index = await read('apps/mobile/app/settings/privacy/index.tsx');
   assert.match(index, /if \(Platform\.OS !== 'web'\) return;/);

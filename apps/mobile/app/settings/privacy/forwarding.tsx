@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { MAIL_FORWARDING_CONSENT_BUTTON, MAIL_FORWARDING_CONSENT_TITLE, MAIL_FORWARDING_CONSENT_VERSION, mailForwardingConsentLines } from '@apm/planning';
 import { deleteForwardedSubscription, fetchMailForwarding, turnOffMailForwarding, turnOnMailForwarding, type MailForwarding } from '../../../src/api/apmApi';
 import { plainError } from '../../../src/api/errors';
-import { Body, Button, Card, CardTitle, ErrorState, Muted, Pill, Screen, SectionTitle, TextField } from '../../../src/components/ui';
+import { Body, Button, Card, CardTitle, ErrorState, Label, Muted, Pill, Screen, SectionTitle } from '../../../src/components/ui';
 import { legalPageUrl, openExternal } from '../../../src/links/external';
 import { useSession } from '../../../src/state/session';
 
@@ -69,7 +69,8 @@ export default function ForwardingScreen() {
           <Card tone="accent">
             <Pill tone={state.paused ? 'warning' : 'success'}>{state.paused ? 'Paused' : 'On'}</Pill>
             {state.paused ? <Body>Too many messages in an hour could not be accepted, so this address is paused. Get a new address to start again.</Body> : null}
-            <TextField label="Your private address" accessibilityLabel="Your private forwarding address" value={state.address ?? ''} onChangeText={() => undefined} editable={false} />
+            <Label>Your private address</Label>
+            <Body strong>{state.address}</Body>
             <Muted>Keep it to yourself. Only mail sent from {mailbox} is accepted.</Muted>
           </Card>
           <SectionTitle>How to forward one email</SectionTitle>
