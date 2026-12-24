@@ -1,0 +1,131 @@
+// What the 1.0.2 customer walk (24 Dec 2026) found broken or confusing, pinned by behaviour:
+//   * a locked row never points at an energy question that is not on the screen;
+//   * a member's first week counts only the days she has had;
+//   * the privacy screens show words, not ISO timestamps or engine ids;
+//   * an ended plan never claims APM still acts, and never says "Day 1 is ready" again.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { build } from 'esbuild';
+
+const appDir = fileURLToPath(new URL('..', import.meta.url));
+const repoDir = join(appDir, '../..');
+const screen = (path) => readFile(join(appDir, path), 'utf8');
+let words;
+let access;
+let planning;
+
+test.before(async () => {
+  const outDir = await mkdtemp(join(tmpdir(), 'apm-walk-fixes-'));
+  await build({
+    entryPoints: {
+      words: join(appDir, 'src/content/words.ts'),
+      access: join(appDir, 'src/billing/access.ts'),
+      planning: join(repoDir, 'packages/planning/src/loop-extras.ts'),
+    },
+    bundle: true,
+    splitting: true,
+    format: 'esm',
+    platform: 'neutral',
+    outdir: outDir,
+    logLevel: 'silent',
+  });
+  const load = (name) => import(pathToFileURL(join(outDir, `${name}.js`)).href);
+  [words, access, planning] = await Promise.all(['words', 'access', 'planning'].map(load));
+});
+
+test('a locked row names what is really on the screen', async () => {
+  const noScore = words.lockedLines(false);
+  for (const line of [noScore.item, noScore.rest]) {
+    assert.doesNotMatch(line, /energy/);
+    assert.ok(line.includes(words.TODAY_COPY.checkInButton), line);
+  }
+  assert.match(words.lockedLines(true).item, /answer the energy question/);
+  const today = await screen('app/(tabs)/today.tsx');
+  assert.match(today, /lockedLines\(askScore\)/);
+  assert.doesNotMatch(today, /you answer the energy question/);
+});
+
+test('a member\'s first week counts only the days she has had', () => {
+  const plan = { id: 'p1', goalId: 'g1' };
+  const base = { completions: [], diary: [], foreground: { planId: 'p1', label: 'Sleep by 11' } };
+  const closed = (...days) => days.map((day) => ({ day, verdict: 'full_day', replans: [] }));
+  // Day one, nothing closed yet: nothing is missed, never "0 of 7".
+  const dayOne = planning.weeklyDebrief({ ...base, today: '2026-10-08', dayRecords: [], goalPlans: [{ ...plan, startDate: '2026-10-08' }] });
+  assert.deepEqual([dayOne.executionScore.of, dayOne.executionScore.unclosed, dayOne.executionScore.percent, dayOne.foregroundFocus.of], [0, 0, 0, 0]);
+  assert.equal(dayOne.suggestedAdjustment.reason, 'Your first week is just starting.');
+  assert.doesNotMatch(dayOne.friction.join(' '), /did not count|of 7|moved on/);
+  // Third day, the first two closed: 2 of 3, and only today is open.
+  const third = planning.weeklyDebrief({ ...base, today: '2026-10-10', dayRecords: closed('2026-10-08', '2026-10-09'), completions: [{ day: '2026-10-08', planId: 'p1', role: 'foreground' }, { day: '2026-10-09', planId: 'p1', role: 'foreground' }], goalPlans: [{ ...plan, startDate: '2026-10-08' }] });
+  assert.deepEqual([third.executionScore.counted, third.executionScore.of, third.executionScore.percent, third.executionScore.unclosed], [2, 3, 67, 1]);
+  assert.doesNotMatch(third.friction.join(' '), /moved on|Monday|Tuesday|Wednesday/);
+  // A member of long standing is still read over all seven days.
+  const old = planning.weeklyDebrief({ ...base, today: '2026-10-11', dayRecords: [], goalPlans: [{ ...plan, startDate: '2026-09-01' }] });
+  assert.deepEqual([old.executionScore.of, old.executionScore.unclosed], [7, 7]);
+  assert.ok(old.friction.includes('The foreground moved on 0 of 7 days.'));
+});
+
+test('the weekly review says the member\'s own day count', async () => {
+  assert.deepEqual(words.debriefLines({ counted: 2, of: 3, percent: 67 }, 1), { title: '2 of 3 days counted (67%)', foreground: 'You did its daily step on 1 of 3 days.' });
+  assert.equal(words.debriefLines({ counted: 1, of: 1, percent: 100 }, 1).title, '1 of 1 day counted (100%)');
+  assert.equal(words.debriefLines({ counted: 0, of: 0, percent: 0 }, 0).title, 'Your first week is just starting');
+  const review = await screen('app/review.tsx');
+  assert.match(review, /debriefLines\(debrief\.executionScore/);
+  assert.doesNotMatch(review, /of 7 days/);
+});
+
+test('privacy screens show words, never ISO timestamps or engine ids', async () => {
+  assert.doesNotMatch(words.dayWords('2026-12-23T09:26:30.480Z'), /T\d\d:|Z$|\d{4}-\d{2}/);
+  assert.match(words.dayWords('2026-12-23T09:26:30.480Z'), /2026/);
+  assert.match(words.dayWords('2016-03-01'), /1.*2016|2016.*1/);
+  assert.equal(words.dayWords(undefined), '');
+  assert.equal(words.dayWords('03-14'), words.dayWords('03-14'));
+  assert.equal(words.idWords(['voice_note_tts', 'live_voice_coaching']), 'voice note tts, live voice coaching');
+  assert.equal(words.idWords(undefined), '');
+  assert.equal(words.ownerWords('user'), 'You');
+  assert.equal(words.ownerWords('Sam'), 'Sam');
+  const data = await screen('app/settings/privacy/data.tsx');
+  assert.doesNotMatch(data, /value=\{(commitment\.(owner\}|dueAt)|relationship\.(birthday|nextContactAt)|item\.dueAt)/);
+  const providers = await screen('app/settings/privacy/providers.tsx');
+  assert.doesNotMatch(providers, /(purposes|data_classes_allowed|capabilities) \?\? \[\]\)\.join/);
+});
+
+test('an ended or missing plan never claims APM still acts', async () => {
+  const idle = (extra) => words.idlePlanLine({ hasPlan: true, status: 'expired', capabilities: [], ...extra });
+  assert.match(idle({}), /Your plan has ended\. Nothing runs on its own\./);
+  assert.match(idle({ status: 'cancelled' }), /ended/);
+  assert.match(idle({ hasPlan: false }), /Choose a plan below/);
+  assert.doesNotMatch(idle({ hasPlan: false }), /ended/);
+  assert.equal(idle({ status: 'past_due' }), '');
+  assert.equal(idle({ status: 'active', capabilities: ['daily_loop'] }), undefined);
+  const plan = await screen('app/settings/plan.tsx');
+  assert.match(plan, /idlePlanLine\(entitlement\) === undefined \? \(/);
+});
+
+test('Today never tells a returning member that Day 1 is ready', async () => {
+  for (const canBuy of [true, false]) {
+    assert.equal(access.noPlanCopy(canBuy).label, 'Day 1 is ready');
+    for (const status of ['expired', 'cancelled', 'past_due', 'active']) {
+      const copy = access.noPlanCopy(canBuy, status);
+      assert.doesNotMatch(`${copy.label} ${copy.title} ${copy.body}`, /Day 1/, `${status} ${canBuy}`);
+    }
+  }
+  assert.match(access.noPlanCopy(true, 'past_due').title, /payment did not go through/);
+  const today = await screen('app/(tabs)/today.tsx');
+  assert.match(today, /graph\.entitlement\?\.status/);
+  assert.doesNotMatch(today, />Day 1 is ready</);
+});
+
+test('an unset time never wraps between the clock and AM or PM', async () => {
+  const question = await screen('src/components/intake/QuestionView.tsx');
+  assert.match(question, /Not set \(\$\{show\(spec\.def\)\.replaceAll\(' ', '\\u00a0'\)\}\?\)/);
+});
+
+test('one day is a day, not days', () => {
+  const first = planning.weeklyDebrief({ today: '2026-10-08', completions: [], diary: [], foreground: { planId: 'p1', label: 'Sleep by 11' }, dayRecords: [{ day: '2026-10-08', verdict: 'full_day', replans: [] }], goalPlans: [{ id: 'p1', goalId: 'g1', startDate: '2026-10-08' }] });
+  assert.equal(first.suggestedAdjustment.reason, 'Your main goal moved on 0 of 1 day.');
+  assert.ok(first.friction.includes('The foreground moved on 0 of 1 day.'));
+});

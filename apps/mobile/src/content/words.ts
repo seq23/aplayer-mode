@@ -22,7 +22,6 @@ export const TODAY_COPY = {
   checkInQuestionNoScore: 'Ready to start your day?',
   checkInBodyNoScore: 'Your plan for today appears next. APM asks how your energy is only if you allow health data in Settings → Privacy → Consumer health data.',
   priorityLabel: 'Do this first',
-  afterCheckIn: 'Unlocks after you answer the energy question above.',
   afterPlan: 'Pick a plan to unlock. Tap the plan button above.',
   planBeingBuilt: 'Your plan is being built. Your first step toward this goal shows here as soon as it is ready.',
   noGoal: 'No step toward a goal today. Add a goal in Goals and APM plans it.',
@@ -35,6 +34,55 @@ export const TODAY_COPY = {
   approvalButton: 'Yes, do it',
   approvalBusy: 'Doing it…',
 } as const;
+
+/**
+ * What a locked row on Today points at. The energy question exists only with the health-data
+ * consent; without it the one thing on the screen is the button, so name the button.
+ */
+export function lockedLines(askScore: boolean): { item: string; rest: string } {
+  const step = askScore ? 'answer the energy question' : `tap “${TODAY_COPY.checkInButton}”`;
+  return { item: `Unlocks after you ${step} above.`, rest: `The rest of today appears after you ${step}.` };
+}
+
+/** A saved date or timestamp as a person reads it, never the raw ISO string. */
+export function dayWords(value: string | undefined | null): string {
+  if (!value) return '';
+  const dayOnly = /^\d{4}-\d{2}-\d{2}$/.test(value);
+  const date = new Date(dayOnly ? `${value}T12:00:00Z` : value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric', ...(dayOnly ? { timeZone: 'UTC' } : {}) });
+}
+
+/** Engine ids (`live_voice_coaching`) as words. */
+export function idWords(values: readonly string[] | undefined): string {
+  return (values ?? []).map((value) => value.replaceAll('_', ' ')).join(', ');
+}
+
+/** Who a promise belongs to: the member is "You", never "user". */
+export function ownerWords(owner: string): string {
+  return owner === 'user' ? 'You' : owner;
+}
+
+/**
+ * The line a plan card shows when nothing runs, in place of what the plan would do on its own.
+ * Undefined while the plan runs; empty for a failed payment (the billing card already says it).
+ */
+export function idlePlanLine(entitlement: { hasPlan?: boolean; status: string; capabilities: readonly string[] }): string | undefined {
+  if (entitlement.capabilities.length) return undefined;
+  if (entitlement.hasPlan === false) return 'Choose a plan below to turn your daily plan on. Everything you set up is saved.';
+  if (entitlement.status === 'past_due') return '';
+  return 'Your plan has ended. Nothing runs on its own. Choose a plan below to turn your daily plan back on.';
+}
+
+/** The weekly review's two headline lines. A member's first week counts only the days she has had. */
+export function debriefLines(score: { counted: number; of: number; percent: number }, daysWithForegroundDone: number): { title: string; foreground: string } {
+  if (!score.of) return { title: 'Your first week is just starting', foreground: 'Its daily step shows here once you close a day.' };
+  const days = score.of === 1 ? 'day' : 'days';
+  return {
+    title: `${score.counted} of ${score.of} ${days} counted (${score.percent}%)`,
+    foreground: `You did its daily step on ${daysWithForegroundDone} of ${score.of} ${days}.`,
+  };
+}
 
 /** What an agenda item is, in words (never the engine's `kind`). */
 export const ITEM_KIND_WORDS: Readonly<Record<'plan_action' | 'plan_floor' | 'next_action' | 'track_floor' | 'carry_forward', string>> = {

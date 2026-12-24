@@ -125,7 +125,7 @@ export function QuestionView({ question, answers, onSet, onAutoAdvance, screenRe
     const step = (delta: number) => onAnswer(scaleStep({ type: question.type, min: spec.min, max: spec.max, value: set ? (value as number) : undefined, def: spec.def, delta }));
     body = (
       <View style={intakeStyles.stack}>
-        <Stepper value={set ? show(shown) : `Not set (${show(spec.def)}?)`} label={title} onMinus={() => step(-spec.step)} onPlus={() => step(spec.step)} />
+        <Stepper value={set ? show(shown) : `Not set (${show(spec.def).replaceAll(' ', '\u00a0')}?)`} label={title} onMinus={() => step(-spec.step)} onPlus={() => step(spec.step)} />
         <Row justify="space-between" gap="sm">
           <Chip role="button" label={question.type === 'time' ? '−1 h' : `−${big}`} selected={false} onPress={() => step(-big)} />
           <Fill><Muted align="center">{question.type === 'time' ? 'Any time of day' : `${spec.lo ?? show(spec.min)} to ${spec.hi ?? show(spec.max)}`}</Muted></Fill>

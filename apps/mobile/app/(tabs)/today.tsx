@@ -62,7 +62,7 @@ import { webCheckoutAllowed } from '../../src/billing/distribution';
 import { plainError } from '../../src/api/errors';
 import { askForRatingAfterWin } from '../../src/askForRating';
 import { greetingLine, hourIn, todayLine } from '../../src/content/greeting';
-import { GATE_WORDS, ITEM_KIND_WORDS, MODE_WORDS, TODAY_COPY, VERDICT_WORDS, radarTag, shortDate } from '../../src/content/words';
+import { GATE_WORDS, ITEM_KIND_WORDS, MODE_WORDS, TODAY_COPY, VERDICT_WORDS, lockedLines, radarTag, shortDate } from '../../src/content/words';
 
 function timeLabel(value?: string) {
   if (!value) return undefined;
@@ -108,6 +108,7 @@ export default function TodayScreen() {
   };
   // The 1–10 energy score is health data: asked only with the health-data consent (server 0094).
   const askScore = healthDecision === 'granted';
+  const locked = lockedLines(askScore);
   const checkIn = () => (!askScore || mood !== undefined) && run('check-in', async () => {
     await perform((token) => checkInToday(askScore ? mood : undefined, token));
     // Native 1-tap review prompt follows the saved morning briefing, never an error (src/ratingPrompt.ts).
@@ -144,7 +145,7 @@ export default function TodayScreen() {
   const standaloneCoach = !graph.personalOS && isStandaloneCoachUser({ entitlement: graph.entitlement, coachAccess });
   const standaloneCopy = standaloneOsOptInCopy('today');
   // Web app and sideload APK pay by card here: never told to use a store app.
-  const planCopy = noPlanCopy(PREVIEW || billingAvailability().available || webCheckoutAllowed(appDistribution()));
+  const planCopy = noPlanCopy(PREVIEW || billingAvailability().available || webCheckoutAllowed(appDistribution()), graph.entitlement?.status);
 
   const itemCard = (item: AgendaItem, label?: string) => (
     <Card key={item.id} tone={item.kind === 'plan_action' ? 'accent' : 'default'}>
@@ -159,7 +160,7 @@ export default function TodayScreen() {
       {item.status === 'open' && executionOpen && phaseOpen ? <Button label={busyItemId === item.id ? 'Recording…' : 'Mark done'} busy={busyItemId === item.id} disabled={busy && busyItemId !== item.id} onPress={() => completeItem(item)} /> : null}
       {item.status === 'open' && executionOpen && phaseOpen && todayLoop?.locked ? <Button label="Can't do this as written? Rewrite it" variant="ghost" onPress={() => reprint([item.id])} /> : null}
       {/* No plan (or a lapsed one) hides the check-in: never point at a question that is not there. */}
-      {item.status === 'open' && !executionOpen && !todayLoop?.closed ? <Body muted>{loopOpen ? TODAY_COPY.afterCheckIn : TODAY_COPY.afterPlan}</Body> : null}
+      {item.status === 'open' && !executionOpen && !todayLoop?.closed ? <Body muted>{loopOpen ? locked.item : TODAY_COPY.afterPlan}</Body> : null}
       {accessToken ? <ReportThis what="item" send={(reason) => reportContent({ kind: 'plan_item', ref: item.id, reason }, accessToken)} /> : null}
     </Card>
   );
@@ -273,7 +274,7 @@ export default function TodayScreen() {
 
       {graph.personalOS && !loopOpen ? (
         <Card tone="feature">
-          <Label tone="accent">Day 1 is ready</Label>
+          <Label tone="accent">{planCopy.label}</Label>
           <Heading>{planCopy.title}</Heading>
           <Body muted>{planCopy.body}</Body>
           <Button label={planCopy.action} large onPress={() => router.push('/settings/plan')} />
@@ -470,7 +471,7 @@ export default function TodayScreen() {
             <QuickTaps graph={graph} />
             <PracticesToday graph={graph} />
             {todayLoop.coachingCheckIn.due ? <Card tone="muted"><Label>Coaching check-in</Label><Body>{todayLoop.coachingCheckIn.message}</Body><Button label="Open APM Coach" variant="secondary" onPress={() => router.push('/(tabs)/apm')} /></Card> : null}
-            {hideAgenda ? <Body muted>The rest of today appears after you answer the energy question.</Body> : null}
+            {hideAgenda ? <Body muted>{locked.rest}</Body> : null}
             {!hideAgenda && completionEvidence ? <Card><Label>Evidence recorded</Label><CardTitle>{completionEvidence.summary}</CardTitle><KeyValue label="Source" value="You marked it complete" /><KeyValue label="Recorded" value={new Date(completionEvidence.createdAt).toLocaleString()} /></Card> : null}
             {!hideAgenda && !recovery ? (
               <>
