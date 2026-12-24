@@ -145,7 +145,7 @@ export default function TodayScreen() {
   const standaloneCoach = !graph.personalOS && isStandaloneCoachUser({ entitlement: graph.entitlement, coachAccess });
   const standaloneCopy = standaloneOsOptInCopy('today');
   // Web app and sideload APK pay by card here: never told to use a store app.
-  const planCopy = noPlanCopy(PREVIEW || billingAvailability().available || webCheckoutAllowed(appDistribution()), graph.entitlement?.status);
+  const planCopy = noPlanCopy(PREVIEW || billingAvailability().available || webCheckoutAllowed(appDistribution()), graph.entitlement);
 
   const itemCard = (item: AgendaItem, label?: string) => (
     <Card key={item.id} tone={item.kind === 'plan_action' ? 'accent' : 'default'}>

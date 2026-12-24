@@ -141,6 +141,22 @@ function harness({ installed = true, rpcErrors = {}, tracks = [], os = {} } = {}
 
 const request = (path, init = {}) => app.fetch(new Request(`https://api.test${path}`, { ...init, headers: { 'content-type': 'application/json' } }), env);
 
+test('the plan route says "No plan yet" for the row sign-up writes, and keeps the name of a plan that ended', async () => {
+  const h = harness();
+  try {
+    // Migration 0044: every new member who is not allowlisted gets exactly this row.
+    const signedUp = { user_id: USER, plan: 'beta', status: 'expired', provider: null, current_period_end: null };
+    h.store.subscription_entitlements = [signedUp];
+    const fresh = (await (await request('/v1/product/plan')).json()).entitlement;
+    assert.equal(fresh.hasPlan, false);
+    assert.equal(fresh.displayName, 'No plan yet');
+    h.store.subscription_entitlements = [{ ...signedUp, current_period_end: '2026-09-01T00:00:00Z' }];
+    const ended = (await (await request('/v1/product/plan')).json()).entitlement;
+    assert.equal(ended.hasPlan, true);
+    assert.notEqual(ended.displayName, 'No plan yet');
+  } finally { h.restore(); }
+});
+
 test('Today never runs dry: a planless active goal is planned once (backfill) and Today prints its foreground action', async () => {
   const h = harness();
   try {

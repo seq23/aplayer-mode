@@ -82,7 +82,12 @@ test('privacy screens show words, never ISO timestamps or engine ids', async () 
   assert.match(words.dayWords('2026-12-23T09:26:30.480Z'), /2026/);
   assert.match(words.dayWords('2016-03-01'), /1.*2016|2016.*1/);
   assert.equal(words.dayWords(undefined), '');
-  assert.equal(words.dayWords('03-14'), words.dayWords('03-14'));
+  // A birthday with no year is a day and a month, never a year Date invented (2001).
+  assert.equal(words.dayWords('03-14', 'en-US'), 'Mar 14');
+  assert.equal(words.dayWords('--03-14', 'en-US'), 'Mar 14');
+  assert.equal(words.dayWords('02-29', 'en-US'), 'Feb 29');
+  assert.equal(words.dayWords('2016-03-01', 'en-US'), 'Mar 1, 2016');
+  assert.equal(words.dayWords('March 14', 'en-US'), 'March 14');
   assert.equal(words.idWords(['voice_note_tts', 'live_voice_coaching']), 'voice note tts, live voice coaching');
   assert.equal(words.idWords(undefined), '');
   assert.equal(words.ownerWords('user'), 'You');
@@ -101,21 +106,30 @@ test('an ended or missing plan never claims APM still acts', async () => {
   assert.doesNotMatch(idle({ hasPlan: false }), /ended/);
   assert.equal(idle({ status: 'past_due' }), '');
   assert.equal(idle({ status: 'active', capabilities: ['daily_loop'] }), undefined);
+  // Sign-up's placeholder row (migration 0044), even from a server that still says hasPlan true.
+  assert.match(idle({ plan: 'beta', provider: null, currentPeriodEnd: null }), /Choose a plan below to turn your daily plan on\./);
+  assert.match(idle({ plan: 'beta', currentPeriodEnd: '2026-11-01T00:00:00Z' }), /has ended/);
+  for (const status of ['active', 'trialing']) assert.doesNotMatch(idle({ status }), /ended/, status);
   const plan = await screen('app/settings/plan.tsx');
   assert.match(plan, /idlePlanLine\(entitlement\) === undefined \? \(/);
 });
 
-test('Today never tells a returning member that Day 1 is ready', async () => {
+test('Today says Day 1 only to a new member, and "ended" only when a plan ended', async () => {
+  // What sign-up writes for every member who is not allowlisted (migration 0044).
+  const signedUp = { userId: 'u', plan: 'beta', status: 'expired', provider: null, currentPeriodEnd: null };
+  const lapsedBeta = { ...signedUp, currentPeriodEnd: '2026-11-01T00:00:00Z' };
+  const paid = (status) => ({ userId: 'u', plan: 'life_os', status, provider: 'app_store' });
   for (const canBuy of [true, false]) {
-    assert.equal(access.noPlanCopy(canBuy).label, 'Day 1 is ready');
-    for (const status of ['expired', 'cancelled', 'past_due', 'active']) {
-      const copy = access.noPlanCopy(canBuy, status);
-      assert.doesNotMatch(`${copy.label} ${copy.title} ${copy.body}`, /Day 1/, `${status} ${canBuy}`);
+    for (const never of [undefined, signedUp]) assert.equal(access.noPlanCopy(canBuy, never).label, 'Day 1 is ready');
+    for (const ended of [lapsedBeta, paid('expired'), paid('cancelled')]) assert.equal(access.noPlanCopy(canBuy, ended).label, 'Your plan ended');
+    for (const running of [paid('active'), paid('trialing'), { ...lapsedBeta, status: 'active' }]) {
+      const copy = access.noPlanCopy(canBuy, running);
+      assert.doesNotMatch(`${copy.label} ${copy.title} ${copy.body}`, /Day 1|ended/, `${running.status} ${canBuy}`);
     }
   }
-  assert.match(access.noPlanCopy(true, 'past_due').title, /payment did not go through/);
+  assert.match(access.noPlanCopy(true, paid('past_due')).title, /payment did not go through/);
   const today = await screen('app/(tabs)/today.tsx');
-  assert.match(today, /graph\.entitlement\?\.status/);
+  assert.match(today, /noPlanCopy\([^;]*, graph\.entitlement\);/);
   assert.doesNotMatch(today, />Day 1 is ready</);
 });
 

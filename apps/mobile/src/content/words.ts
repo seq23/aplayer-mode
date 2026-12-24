@@ -1,3 +1,4 @@
+import { neverHadPlan } from '@apm/domain';
 import { setupMinutes } from '@apm/planning';
 
 // Plain words for the daily screens (docs/36): every engine key a person could see on Today,
@@ -45,12 +46,16 @@ export function lockedLines(askScore: boolean): { item: string; rest: string } {
 }
 
 /** A saved date or timestamp as a person reads it, never the raw ISO string. */
-export function dayWords(value: string | undefined | null): string {
+export function dayWords(value: string | undefined | null, locale?: string): string {
   if (!value) return '';
-  const dayOnly = /^\d{4}-\d{2}-\d{2}$/.test(value);
-  const date = new Date(dayOnly ? `${value}T12:00:00Z` : value);
+  // A birthday can be a month and a day with no year: say it that way, never invent a year.
+  const yearless = /^(?:--)?(\d{2}-\d{2})$/.exec(value)?.[1];
+  // Anything else that Date would guess a year for is shown as written.
+  if (!yearless && !/^\d{4}-\d{2}-\d{2}/.test(value)) return value;
+  const dayOnly = Boolean(yearless) || /^\d{4}-\d{2}-\d{2}$/.test(value);
+  const date = new Date(dayOnly ? `${yearless ? `2000-${yearless}` : value}T12:00:00Z` : value);
   if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric', ...(dayOnly ? { timeZone: 'UTC' } : {}) });
+  return date.toLocaleDateString(locale, { day: 'numeric', month: 'short', ...(yearless ? {} : { year: 'numeric' }), ...(dayOnly ? { timeZone: 'UTC' } : {}) });
 }
 
 /** Engine ids (`live_voice_coaching`) as words. */
@@ -67,10 +72,12 @@ export function ownerWords(owner: string): string {
  * The line a plan card shows when nothing runs, in place of what the plan would do on its own.
  * Undefined while the plan runs; empty for a failed payment (the billing card already says it).
  */
-export function idlePlanLine(entitlement: { hasPlan?: boolean; status: string; capabilities: readonly string[] }): string | undefined {
+export function idlePlanLine(entitlement: NonNullable<Parameters<typeof neverHadPlan>[0]> & { hasPlan?: boolean; capabilities: readonly string[] }): string | undefined {
   if (entitlement.capabilities.length) return undefined;
-  if (entitlement.hasPlan === false) return 'Choose a plan below to turn your daily plan on. Everything you set up is saved.';
+  // hasPlan is what the server says; the row's own shape covers a server that still says true.
+  if (entitlement.hasPlan === false || neverHadPlan(entitlement)) return 'Choose a plan below to turn your daily plan on. Everything you set up is saved.';
   if (entitlement.status === 'past_due') return '';
+  if (entitlement.status === 'active' || entitlement.status === 'trialing') return 'Nothing runs on its own right now. Choose a plan below to turn your daily plan on.';
   return 'Your plan has ended. Nothing runs on its own. Choose a plan below to turn your daily plan back on.';
 }
 
