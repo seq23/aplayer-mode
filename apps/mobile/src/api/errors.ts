@@ -45,7 +45,7 @@ const CODE_COPY: Record<string, string> = {
   live_notice_unreadable: 'Live calls are unavailable for a moment. Text coaching keeps working.',
   notice_not_saved: 'Your answer did not save, so no call started. Try again.',
   notice_version_changed: 'The live-call notice changed. Update A Player Mode to read the new one.',
-  live_video_capacity: 'Video calls are full right now. A voice call works now, and no minutes were used.',
+  live_video_capacity: 'Video calls are full right now, and no minutes were used. Try a voice call, or use text coaching.',
   call_in_progress: 'Your last call is still closing. Try again in a few seconds.',
   call_starting: 'Your call is connecting. One moment.',
   call_already_ended: 'That call has ended. Start a new one.',

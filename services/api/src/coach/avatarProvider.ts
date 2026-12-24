@@ -76,6 +76,11 @@ export interface LiveCallProvider {
   /** Worst case a session we created but could not see bills before the vendor ends it on its own. */
   unseenSessionWorstSeconds: number;
   configured(env: ApiEnv, personaId: CoachPersonaId): boolean;
+  /**
+   * The longest the vendor will let a call with this persona run, as the vendor says now; null
+   * when it can't be read. Absent for a vendor we give the length to on each call (Tavus).
+   */
+  vendorMaxSeconds?(env: ApiEnv, personaId: CoachPersonaId, fetcher: typeof fetch): Promise<number | null>;
   startSession(input: StartSessionInput): Promise<StartSessionResult>;
   /** Ends the vendor session. True when the vendor confirms it is (now) ended. */
   endSession(env: ApiEnv, providerSessionId: string, fetcher: typeof fetch): Promise<boolean>;
@@ -247,6 +252,24 @@ export const elevenLabsVoiceProvider: LiveCallProvider = {
   configured(env, personaId) {
     // No webhook secret, no voice call: zero-retention calls settle only from the signed webhook.
     return Boolean(env.ELEVENLABS_API_KEY && (env.ELEVENLABS_WEBHOOK_SECRET?.length ?? 0) >= 20 && parseElevenLabsAgentMap(env)[personaId]?.agentId);
+  },
+  async vendorMaxSeconds(env, personaId, fetcher) {
+    // The agent's own cutoff is what ElevenLabs enforces: our app's timer can be ignored, and the
+    // token request below takes no length, so what a call can cost is read from the agent.
+    const agentId = parseElevenLabsAgentMap(env)[personaId]?.agentId;
+    if (!env.ELEVENLABS_API_KEY || !agentId) return null;
+    try {
+      const response = await fetcher(`https://api.elevenlabs.io/v1/convai/agents/${encodeURIComponent(agentId)}`, {
+        headers: { 'xi-api-key': env.ELEVENLABS_API_KEY, accept: 'application/json' },
+        signal: AbortSignal.timeout(5_000),
+      });
+      if (!response.ok) return null;
+      const body = (await response.json()) as { conversation_config?: { conversation?: { max_duration_seconds?: unknown } } };
+      const seconds = body.conversation_config?.conversation?.max_duration_seconds;
+      return typeof seconds === 'number' && Number.isInteger(seconds) && seconds > 0 ? seconds : null;
+    } catch {
+      return null;
+    }
   },
   async startSession({ env, personaId, sessionContext, greeting, fetcher }) {
     const agentId = parseElevenLabsAgentMap(env)[personaId]?.agentId;

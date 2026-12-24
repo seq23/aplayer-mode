@@ -908,7 +908,7 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
     const plan = planResponse();
     if ((body.mode !== 'voice' && body.mode !== 'video') || plan.coachAccess.tier === 'none') throw new ApiError(503, OFF);
     if (s.liveNoticeVersion !== COACH_LIVE_NOTICE_VERSION) throw new ApiError(403, { error: 'live_notice_required', message: 'Read the short notice about live calls first.' });
-    if (body.mode === 'video') throw new ApiError(429, { error: 'live_video_capacity', message: 'Video calls are full right now. A voice call works now, and no minutes were used.', fallback: 'voice' });
+    if (body.mode === 'video') throw new ApiError(429, { error: 'live_video_capacity', message: 'Video calls are full right now, and no minutes were used. Try a voice call, or use text coaching.', fallback: 'voice' });
     const personaId = isActiveCoachId(body.personaId) ? body.personaId : CINDY_PERSONA_ID;
     return {
       callId: id(), mode: 'voice', provider: 'preview', personaId,

@@ -184,14 +184,20 @@ export function coachLiveVideoEnabled(env: ApiEnv): boolean {
   return env.COACH_LIVE_VIDEO_ENABLED === 'true' && coachLiveVoiceEnabled(env);
 }
 
-/** Account-wide cap for one live-call vendor: the deploy's override when it parses, else the policy default. */
-export function coachProviderCapMicroUsd(env: ApiEnv, provider: 'tavus' | 'elevenlabs'): number {
+/**
+ * Account-wide cap for one live-call vendor: the deploy's override when it parses, else the policy default.
+ * ElevenLabs is $4, or $9 while a member is paying for a coach (coach/voiceCap.ts answers that); an
+ * override can only lower it, so no config takes it past $9.
+ */
+export function coachProviderCapMicroUsd(env: ApiEnv, provider: 'tavus' | 'elevenlabs', payingCoach = false): number {
+  const elevenLabs = provider === 'elevenlabs';
+  const policy = elevenLabs && payingCoach ? COACH_MEDIA_LIMITS.liveVoiceCapWithPayingCoachMicroUsd : COACH_MEDIA_LIMITS.liveCallProviderCapMicroUsdDefault[provider];
   try {
     const parsed = JSON.parse(env.COACH_PROVIDER_CAPS_MICROUSD ?? '{}') as Record<string, unknown>;
     const value = Number(parsed?.[provider]);
-    if (Number.isFinite(value) && value >= 0) return Math.floor(value);
+    if (Number.isFinite(value) && value >= 0) return elevenLabs ? Math.min(Math.floor(value), policy) : Math.floor(value);
   } catch {
-    // An unreadable override falls back to the (lower) policy default, never to "no cap".
+    // An unreadable override falls back to the policy default, never to "no cap".
   }
-  return COACH_MEDIA_LIMITS.liveCallProviderCapMicroUsdDefault[provider];
+  return policy;
 }
