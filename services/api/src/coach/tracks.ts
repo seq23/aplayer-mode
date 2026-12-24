@@ -3,7 +3,7 @@ import { TRACK_DISPLAY_NAMES } from '@apm/domain';
 
 /**
  * Track library: the four BHPC v2.1 Tracks (Appendix A) and the three app-only
- * Tracks (docs/reference/BHPC-v2.1 research, 6 Oct 2026). Tracks are permanent
+ * Tracks (BHPC v2.1 research, 6 Oct 2026). Tracks are permanent
  * background decision filters, never task lists. Their RULES — not only their
  * names — are what coaching receives, and `trackChallenges` enforces the
  * "must challenge" clauses deterministically so the scripted coach honours them

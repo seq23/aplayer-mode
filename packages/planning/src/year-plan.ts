@@ -5,7 +5,7 @@
  * Evergreen on purpose: it looks back over "the last 12 months" and forward over "the next 12
  * months" from the day it is run, never a calendar year, so it reads right in any month.
  *
- * BHPC (docs/reference/BHPC-v2.1 Part VII §4) refuses fragile 1-year plans, so the year here is a
+ * BHPC (manual v2.1, Part VII §4) refuses fragile 1-year plans, so the year here is a
  * DIRECTION: at most 3 goals, one milestone a quarter, a weekly rhythm and a tiny daily habit.
  * Only quarter 1 is executed in detail, by each goal's existing 30/60/90 plan (goal-plan.ts);
  * quarters 2 to 4 are one line each, revisited at the day-90 Promote / Maintain / Park call.
