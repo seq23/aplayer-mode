@@ -354,10 +354,10 @@ export function buyBlockedReason(input: {
  * is a rule the code enforces, so it may only change with that code:
  *   - never spends: Autopilot may cancel to save money, never sign up, upgrade or pay
  *     (packages/policy, R-SUB-05; `subscription.cancel` / free bookings only);
- *   - never sends on its own: every send waits for a tap, or for a standing rule the person
- *     granted, which expires and can be revoked (policy STANDING_ACTIONS, drafts never auto-send);
- *   - undo: Autopilot's calendar changes undo (StandingUndo; drafts and sends are off in production); its sends are labelled
- *     "Can't undo" in Settings, Autopilot before the rule is granted. Tap-approved items on Today
+ *   - never sends on its own: sending email is off in production (no ACTION_EMAIL_EXECUTION),
+ *     so the line says so; calendar rules expire and can be revoked (policy STANDING_ACTIONS).
+ *     Switching email on changes this line in the same change (promise-fixes.test.mjs);
+ *   - undo: Autopilot's calendar changes undo (StandingUndo). Tap-approved items on Today
  *     have no Undo (only moved meetings do), so the line promises undo for Autopilot only;
  *   - billing: the store that bills, cancel without a call, and the yearly renewal email
  *     (services/api/src/renewalReminders.ts, migration 0098: App Store and card plans, sent
@@ -372,8 +372,8 @@ export function trustLines(channel: BillingChannel): { title: string; body: stri
       : { title: 'Billed to your card', body: `Cancel any time in Manage subscription, no call needed.${reminder}` };
   return [
     { title: 'Never spends your money', body: 'APM never buys anything for you, upgrades a plan or enters a card.' },
-    { title: 'Never sends on its own', body: 'Each message waits for your tap, or for a rule you set. Rules expire, and you can switch one off any time.' },
-    { title: 'Undo', body: "Autopilot's calendar changes undo in one tap. A send can't be undone, and Autopilot says so before you allow it." },
+    { title: 'Never sends on its own', body: 'Sending email for you is not switched on yet. Calendar rules you set expire, and you can switch one off any time.' },
+    { title: 'Undo', body: "Autopilot's calendar changes undo in one tap." },
     billed,
   ];
 }
