@@ -204,7 +204,7 @@ test('The coaching model route stays candidate: 0020 prepares, never promotes', 
   assert.ok(routes.length >= 3);
   assert.ok(routes.every((r) => r.status !== 'approved'), 'no route is approved by a migration');
   const coachingRoute = routes.find((r) => r.route_id === 'or_apodex_1_1_mini_novita_free');
-  assert.equal(coachingRoute.status, 'candidate');
+  assert.equal(coachingRoute.status, 'disabled', 'the model left OpenRouter (0129)');
   assert.match(coachingRoute.policy_notes, /coaching_v1/);
   assert.match(coachingRoute.policy_notes, /human review/);
 });

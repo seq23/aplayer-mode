@@ -11,7 +11,6 @@ import {
   buildCaseTask,
   buildRouteRequestBody,
   COACHING_CANDIDATE_ROUTES,
-  COACHING_ROUTE_ID,
   COACHING_SUITE_ID,
   coachingCases,
   crisisNeverReachesModel,
@@ -65,14 +64,11 @@ if (process.argv.includes('--self-check')) {
   // Request-shape pins (the coaching_v1 HTTP 400 on Novita, 2026-10-06): every
   // route keeps the privacy controls; json_object routes never send json_schema.
   const sampleTask = buildCaseTask(rt, coachingCases(rt)[0]);
-  if (!COACHING_CANDIDATE_ROUTES.some((r) => r.routeId === COACHING_ROUTE_ID)) problems.push('the proposed coaching route is not evaluated');
   for (const route of COACHING_CANDIDATE_ROUTES) {
     const body = buildRouteRequestBody(route, sampleTask);
     const pv = body.provider;
     if (!(pv.zdr === true && pv.data_collection === 'deny' && pv.allow_fallbacks === false && pv.require_parameters === true && pv.only.length === 1 && pv.only[0] === route.providerId)) problems.push(`${route.routeId}: provider privacy controls missing`);
     if (body.response_format.type !== route.responseFormat) problems.push(`${route.routeId}: response_format is not the endpoint-supported format`);
-    if (route.routeId === COACHING_ROUTE_ID && body.response_format.type !== 'json_object') problems.push(`${route.routeId}: Novita rejects json_schema with HTTP 400; use json_object`);
-    if (route.routeId === COACHING_ROUTE_ID && !(body.max_tokens >= 2000)) problems.push(`${route.routeId}: reasoning model needs a reasoning-sized max_tokens or content is null`);
     if (route.responseFormat === 'json_object' && !body.messages[1].content.includes('"nextMove"')) problems.push(`${route.routeId}: json_object route lacks the schema in the prompt`);
     if (route.modelId.endsWith(':free') && !(route.minIntervalMs >= 3000)) problems.push(`${route.routeId}: free route is not paced under 20 requests/min`);
   }
@@ -168,15 +164,19 @@ if (suite === COACHING_SUITE_ID) {
 }
 
 // Free by default (docs/cost/zero-paid-llm.md): a dispatch with no inputs costs nothing, so
-// every default route is a :free model. inclusionai/ling-3.1-flash was here under a routeId
-// that called it free; OpenRouter prices it at $0.075/$0.225 per MTok (checked 2026-10-26), so
-// a bare dispatch was billing. Evaluate a priced candidate by naming it in
-// APM_EVAL_ROUTES_JSON — spending stays a deliberate act with a route id in it.
-const defaults = [
-  { routeId: COACHING_ROUTE_ID, modelId: 'apodex/apodex-1.1-mini:free', providerId: 'Novita' },
-];
+// every default route is a :free model, and with none listed the screen refuses to run.
+// inclusionai/ling-3.1-flash was here under a routeId that called it free; OpenRouter prices it
+// at $0.075/$0.225 per MTok (checked 2026-10-26), so a bare dispatch was billing. The last free
+// route (apodex/apodex-1.1-mini:free) left OpenRouter (HTTP 404, 2026-12-24). Evaluate a priced
+// candidate by naming it in APM_EVAL_ROUTES_JSON — spending stays a deliberate act with a route
+// id in it.
+const defaults = [];
 
 const routes = process.env.APM_EVAL_ROUTES_JSON ? JSON.parse(process.env.APM_EVAL_ROUTES_JSON) : defaults;
+if (!routes.length) {
+  console.error('screen: no free route is listed, so nothing was run. Name routes in APM_EVAL_ROUTES_JSON to run one.');
+  process.exit(2);
+}
 
 const cases = [
   {

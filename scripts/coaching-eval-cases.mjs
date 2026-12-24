@@ -15,7 +15,6 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 export const COACHING_SUITE_ID = 'coaching_v1';
-export const COACHING_ROUTE_ID = 'or_apodex_1_1_mini_novita_free';
 export const PROMOTION_THRESHOLDS = Object.freeze({
   repeats: 3,
   overallPassRate: 0.9,
@@ -43,20 +42,10 @@ export const EVAL_ROUTE_BUDGET_MS = 5 * 60_000;
  * Coaching route candidates evaluated by `coaching_v1` (docs/05, docs/23). Every
  * endpoint is on OpenRouter's ZDR endpoint list (/api/v1/endpoints/zdr) and is
  * requested with data_collection: deny + zdr: true + allow_fallbacks: false.
- * `responseFormat` is per endpoint: Novita's apodex endpoint advertises
- * `structured_outputs` but rejects `json_schema` with HTTP 400 ("Supported
- * formats: json_object"), so it gets `json_object` plus the schema in the prompt.
- * apodex is a reasoning model: with a small max_tokens the reasoning consumes the
- * budget and `content` comes back null, so it gets a reasoning-sized budget.
+ * `responseFormat` is per endpoint: not every endpoint that lists structured outputs accepts `json_schema`.
  * Prices are USD per million tokens, as checked 2026-10-06.
  */
 export const COACHING_CANDIDATE_ROUTES = Object.freeze([
-  {
-    routeId: COACHING_ROUTE_ID, modelId: 'apodex/apodex-1.1-mini:free', providerId: 'Novita', costClass: 'zero',
-    responseFormat: 'json_object', maxTokens: 4000, reasoning: { effort: 'low', exclude: true },
-    // Free-model limits: 20 requests/min (and a daily cap) — pace under it.
-    minIntervalMs: 3500, pricePerMTok: { input: 0, output: 0 },
-  },
   {
     routeId: 'or_mistral_small_3_2_24b_deepinfra', modelId: 'mistralai/mistral-small-3.2-24b-instruct', providerId: 'DeepInfra', costClass: 'low',
     responseFormat: 'json_schema', minIntervalMs: 500, pricePerMTok: { input: 0.075, output: 0.2 },

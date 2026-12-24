@@ -51,7 +51,7 @@ test('0090 adds the paid ZDR coaching candidates and approves nothing', async ()
     assert.ok(r.data_classes_allowed.includes('private_life') && !r.data_classes_allowed.includes('highly_sensitive'));
   }
   const free = rows.find((r) => r.route_id === 'or_apodex_1_1_mini_novita_free');
-  assert.equal(free.status, 'candidate');
+  assert.equal(free.status, 'disabled', 'the model left OpenRouter (0129)');
 });
 
 test('0090 records the json_schema 400 once and never changes a status on re-run', async () => {

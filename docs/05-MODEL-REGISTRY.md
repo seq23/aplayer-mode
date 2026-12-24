@@ -180,7 +180,7 @@ The candidate table changes as OpenRouter availability changes. Update it withou
 | route_id | `or_apodex_1_1_mini_novita_free` |
 | model_id | `apodex/apodex-1.1-mini:free` |
 | provider_allowlist | `Novita` only; `allow_fallbacks: false`, `data_collection: deny`, `zdr: true`, `require_parameters: true` |
-| **status** | **`candidate`** — not production-approved |
+| **status** | **`disabled`** (0129): the model left OpenRouter, HTTP 404 on 2026-12-24. It served no member |
 | cost_class | zero |
 | job | conversational coaching: rephrase ONE question slot or ONE synthesis slot chosen by the deterministic BHPC state machine |
 | capabilities required | conversation, reasoning, structured_output (`apm_coach_slot` JSON schema) |
