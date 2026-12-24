@@ -29,7 +29,7 @@ export interface Card { title: string; body: string }
 export const HERO = {
   eyebrow: 'A Player Mode',
   headline: 'Reduce your cognitive load.',
-  sub: 'Whatever game you\'re in, get into A Player Mode. Your five-person executive team plans your day, picks your one priority and catches you after bad days, so your brain stops holding every project, role, rule and restart alone.',
+  sub: 'Whatever game you\'re in, get into A Player Mode. Your five-role AI executive team plans your day, picks your one priority and catches you after bad days, so your brain stops holding every project, role, rule and restart alone.',
   emptyLine: `Running on empty? Tap Start. About ${QUICK_SETUP_MINUTES} minutes of taps to a plan you can start today.`,
   definitionTitle: 'What A-player mode means',
   definition: [
@@ -60,7 +60,7 @@ export const CONTINUITY = {
 } as const;
 
 export const FIVE_ROLES = {
-  title: 'Your five-person executive team. One app.',
+  title: 'Your five-role executive team. One app.',
   lead: 'Five jobs most people do alone, played by AI and run for you every day.',
   framing: 'You stay in charge: every decision is yours.',
   roles: [
@@ -198,13 +198,13 @@ export interface WelcomePrice {
 export function welcomePrice(distribution: Distribution): WelcomePrice {
   if (distribution === 'store') {
     return {
-      short: `Build your plan before you pay. ${MONTHS}-month intro offer; your price shows on the plans screen. Cancel any time. No free trial.`,
+      short: `Build your plan before you pay. ${MONTHS}-month intro offer; your price shows on the plans screen. Cancel any time. A subscription, no free trial.`,
       line: `New members start on a ${MONTHS}-month introductory offer, and the first ${MEMBERS} members keep their founding price while they stay subscribed. Your exact price, in your currency, shows on the plans screen before you confirm. You pick a plan after setup. Cancel any time. A subscription, no free trial.`,
       offer: `${MONTHS}-month intro offer · see plans`,
     };
   }
   return {
-    short: `Build your plan before you pay. ${INTRO_PRICE}/month to start, then ${LIST_PRICE}/month after ${MONTHS} months (first ${MEMBERS} members keep ${INTRO_PRICE}). Cancel any time. No free trial.`,
+    short: `Build your plan before you pay. ${INTRO_PRICE}/month to start, then ${LIST_PRICE}/month after ${MONTHS} months (first ${MEMBERS} members keep ${INTRO_PRICE}). Cancel any time. A subscription, no free trial.`,
     line: `${INTRO_PRICE}/month to start. The first ${MEMBERS} members keep ${INTRO_PRICE}/month while they stay subscribed; everyone else pays ${INTRO_PRICE}/month for ${MONTHS} months, then ${LIST_PRICE}/month. You pick a plan after setup. Cancel any time. A subscription, no free trial.`,
     offer: `Introductory offer: start at ${INTRO_PRICE}/month`,
   };

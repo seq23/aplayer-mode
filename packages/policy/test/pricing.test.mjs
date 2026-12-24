@@ -57,7 +57,7 @@ test('price constants are the owner-decided final prices (ADR-0004)', () => {
     Object.fromEntries(Object.entries(productPlanPolicies).map(([key, policy]) => [key, policy.displayName])),
     { beta: 'Executive Roundtable Beta', chief_of_staff: 'Executive Roundtable', life_os: 'Executive Suite', autopilot: 'Autopilot', household: 'Household OS' },
   );
-  assert.match(productPlanPolicies.chief_of_staff.promise, /^Your five-person executive team, in one app\. .*you do the last step\.$/);
+  assert.match(productPlanPolicies.chief_of_staff.promise, /^Your five-role AI executive team, in one app\. .*you do the last step\.$/);
   for (const area of ['relationships', 'appointments and travel', 'bills and subscriptions', 'meals', 'health and life admin', 'the same Today and Radar']) {
     assert.ok(productPlanPolicies.life_os.promise.includes(area), `Executive Suite promise covers ${area}`);
   }

@@ -401,7 +401,7 @@ async function joinScreen(history, session = { status: 'signed_out' }) {
 }
 
 for (const [history, went] of [[true, ['back']], [false, ['replace', '/']]]) {
-  test(`/join "Not sold from this link yet": a header with Back, ${history ? 'back a screen' : 'to the start when the link was opened directly'}`, async () => {
+  test(`/join plan link: a header with Back, ${history ? 'back a screen' : 'to the start when the link was opened directly'}`, async () => {
     const { world, tree } = await joinScreen(history);
     const screen = elements(tree).find((n) => n.type === 'Screen');
     assert.equal(screen.props.fullBleed, undefined, 'the normal screen, not the full-bleed one');
