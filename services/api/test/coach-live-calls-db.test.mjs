@@ -1,7 +1,7 @@
 // Live coach calls (0112) on the REAL migration chain: the account-wide vendor cap holds with
 // calls in flight counted at worst case, one open call per person, a retried start replays the
-// first call (never a second billed one), settle runs once from server numbers, the window is a
-// rolling 31 days (no calendar or time-zone reset), and no client can call any of it.
+// first call (never a second billed one), settle runs once from server numbers, the window is the
+// calendar month (UTC) for ElevenLabs and a rolling 31 days for Tavus (0128), and no client can call any of it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { realChain, rejects, U } from './helpers/real-chain.mjs';

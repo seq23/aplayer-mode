@@ -6,9 +6,9 @@ import { useEffect, useRef, useState } from 'react';
 import { Animated, Modal, StatusBar, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
-import { COACH_AI_DISCLOSURE_LINE, COACH_LIVE_NOTICE, type CoachAccessTier, type LiveCallPurpose } from '@apm/policy';
+import { COACH_AI_DISCLOSURE_LINE, COACH_LIVE_NOTICE, COACH_MEDIA_LIMITS, type CoachAccessTier, type LiveCallPurpose } from '@apm/policy';
 import type { CoachPersonaRosterItem } from '../../api/apmApi';
-import { PREVIEW, PREVIEW_COPY } from '../../preview/flag';
+import { PREVIEW, PREVIEW_COPY, STORE_SHOTS } from '../../preview/flag';
 import { startVideoOrVoice, videoFallbackLine, type CallView, type CoachCallMode } from '../../media/avatarSession';
 import { callRuntimePlatform, openAppSettings } from '../../media/callRuntime';
 import { formatCallClock, formatRemainingMinutes } from '../../media/liveVoiceClient';
@@ -167,7 +167,7 @@ export function LiveCallSession({ tier, persona, accessToken, liveSecondsRemaini
               : 'You have used this month’s 60 live minutes. Text and voice-note coaching keep working, and your live minutes reset next billing month.'}
           </Body>
           {tier === 'cindy_only' && onUpgradeToBundle ? (
-            <Button label="See Autopilot + Virtual AI Coach bundle" variant="accent" onPress={onUpgradeToBundle} />
+            <Button label={`Get ${COACH_MEDIA_LIMITS.liveVoiceMinutesPerMonth.full_coach} live minutes a month`} variant="accent" onPress={onUpgradeToBundle} />
           ) : null}
         </Card>
       ) : null}
@@ -264,7 +264,7 @@ function CallScreen({ persona, view, elapsedSeconds, visible, fallbackLine, onMu
           )}
 
           {view.mode === 'video' ? <Small tone="onCallMuted">{status}</Small> : null}
-          {PREVIEW ? <Small tone="onCallMuted">{PREVIEW_COPY.sampleCall}</Small> : null}
+          {PREVIEW && !STORE_SHOTS ? <Small tone="onCallMuted">{PREVIEW_COPY.sampleCall}</Small> : null}
           <Small tone="onCallMuted">{view.disclosure ?? persona.aiDisclosureLine ?? COACH_AI_DISCLOSURE_LINE}</Small>
           <CoachCharacterNotice personaId={persona.id} onCall />
 

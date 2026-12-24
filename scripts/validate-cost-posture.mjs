@@ -48,10 +48,10 @@ const evalScript = await read('scripts/evaluate-openrouter-routes.mjs');
 if (evalScript === null) violations.push('scripts/evaluate-openrouter-routes.mjs is missing');
 else {
   const block = /const defaults = \[([\s\S]*?)\];/.exec(evalScript)?.[1];
-  if (!block) violations.push('scripts/evaluate-openrouter-routes.mjs: could not find the `defaults` route set — the free-by-default rule cannot be checked');
+  if (block === undefined) violations.push('scripts/evaluate-openrouter-routes.mjs: could not find the `defaults` route set — the free-by-default rule cannot be checked');
   else {
     const ids = [...block.matchAll(/modelId:\s*'([^']+)'/g)].map((m) => m[1]);
-    if (!ids.length) violations.push('scripts/evaluate-openrouter-routes.mjs: `defaults` declares no modelId');
+    if (!ids.length && !/if \(!routes\.length\) \{[^}]*process\.exit\(2\)/.test(evalScript)) violations.push('scripts/evaluate-openrouter-routes.mjs: `defaults` is empty and the script does not refuse to run');
     for (const id of ids) if (!id.endsWith(':free')) violations.push(`scripts/evaluate-openrouter-routes.mjs: default route ${id} is not a :free model — name a priced route in APM_EVAL_ROUTES_JSON at dispatch instead`);
   }
 }

@@ -1,9 +1,9 @@
-// What a plan link into /join may do. aplayermode.com/#plans links its two higher cards to
-// /join?plan=suite and /join?plan=autopilot. Neither opens a checkout: each card promises
-// follow-up reply drafting, which does not work in production (no approved model route reads
-// mail signals and email sending is switched off; checked 22 Dec 2026). A plan goes on sale from
-// this link only when every promise on its card works. Pure, so apps/mobile/test runs it in Node.
-import { PLAN_PRICES, formatUsdCents } from '@apm/policy';
+// What a plan link into /join says. It opens no checkout: it names the plan, its price and where
+// to get it (the iPhone and Android apps, or Settings, Your plan in the web app). The card shows the
+// plan's own promise from @apm/policy, the same sentence the plan screen shows. Neither page promises
+// follow-up reply drafting: it is off in production (ACTION_EMAIL_EXECUTION is unset on the Worker;
+// read 24 Dec 2026). Pure, so apps/mobile/test runs it in Node.
+import { PLAN_PRICES, formatUsdCents, productPlanPolicies } from '@apm/policy';
 
 export type JoinPlanLink = 'suite' | 'autopilot' | 'unrecognised';
 
@@ -16,17 +16,18 @@ export function joinPlanLink(param: unknown): JoinPlanLink | undefined {
 const price = (plan: 'life_os' | 'autopilot') =>
   `${PLAN_PRICES[plan].displayName}: ${formatUsdCents(PLAN_PRICES[plan].monthlyUsdCents)} a month or ${formatUsdCents(PLAN_PRICES[plan].annualUsdCents)} a year.`;
 const NOTHING_CHARGED = 'We have not opened a checkout and nothing has been charged.';
+const WHERE = 'Get it in the iPhone or Android app. On the web, sign in, then open Settings, Your plan.';
 
 export const PLAN_LINK_COPY: Readonly<Record<JoinPlanLink, { eyebrow: string; title: string; lines: readonly string[] }>> = {
   suite: {
     eyebrow: PLAN_PRICES.life_os.displayName,
-    title: 'Not sold from this link yet',
-    lines: [price('life_os'), 'This plan promises to draft follow-up replies to your email. That does not work yet, so this button does not sell it.', NOTHING_CHARGED],
+    title: `Where to get ${PLAN_PRICES.life_os.displayName}`,
+    lines: [productPlanPolicies.life_os.promise, price('life_os'), WHERE, NOTHING_CHARGED],
   },
   autopilot: {
     eyebrow: PLAN_PRICES.autopilot.displayName,
-    title: 'Not sold from this link yet',
-    lines: [price('autopilot'), `Autopilot includes everything in ${PLAN_PRICES.life_os.displayName}. One of those things, drafting follow-up replies to your email, does not work yet, so this button does not sell it.`, NOTHING_CHARGED],
+    title: `Where to get ${PLAN_PRICES.autopilot.displayName}`,
+    lines: [productPlanPolicies.autopilot.promise, price('autopilot'), WHERE, NOTHING_CHARGED],
   },
   unrecognised: {
     eyebrow: 'Plans',
@@ -36,6 +37,7 @@ export const PLAN_LINK_COPY: Readonly<Record<JoinPlanLink, { eyebrow: string; ti
 };
 
 export const JOIN_GUARD_COPY = {
+  planScreen: 'Open Your plan',
   roundtable: `Continue with ${PLAN_PRICES.chief_of_staff.displayName}`,
   heldTitle: 'You already have a plan',
   held: (name: string) => `Your account is on ${name}. We have not opened a second checkout.`,

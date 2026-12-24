@@ -189,3 +189,11 @@ export const typeScale = {
   wordmark: { role: 'display', size: 20, line: 24, tracking: -0.2, maxScale: 1 },
 } as const satisfies Record<string, { role: FontRole; size: number; line: number; tracking: number; maxScale: number }>;
 export type TypeKey = keyof typeof typeScale;
+
+/**
+ * Past normal text size the display face keeps its own line height. Android scales font size and line height on
+ * separate curves, so a fixed tight line cuts the descenders (the "g" in the welcome promise, 24 Dec 2026).
+ */
+export function lineHeightFor(spec: { role: FontRole; line: number; maxScale: number }, fontScale: number): number | undefined {
+  return fontScale > 1 && spec.role === 'display' && spec.maxScale > 1 ? undefined : spec.line;
+}

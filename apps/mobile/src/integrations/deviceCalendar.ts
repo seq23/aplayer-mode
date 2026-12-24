@@ -1,7 +1,7 @@
 import * as Calendar from 'expo-calendar';
 import { clearDeviceCalendarEvents, syncDeviceCalendar } from '../api/apmApi';
 import { readSync, removeSync, writeSync } from '../intake/storage';
-import { PREVIEW } from '../preview/flag';
+import { PREVIEW, SAMPLE_MARK } from '../preview/flag';
 
 const DAY_MS = 86_400_000;
 const CHOICE_KEY = 'apm.deviceCalendar.chosenIds.v1';
@@ -11,10 +11,10 @@ export type PhoneCalendar = { id: string; title: string; account: string };
 
 // Free web preview: a browser has no phone calendars, so the picker shows these.
 const PREVIEW_CALENDARS: PhoneCalendar[] = [
-  { id: 'sample-home', title: 'Home (sample)', account: 'iCloud' },
-  { id: 'sample-work', title: 'Work (sample)', account: 'Outlook / Exchange' },
-  { id: 'sample-kids', title: 'Kids’ school (sample)', account: 'Google' },
-  { id: 'sample-holidays', title: 'US Holidays (sample)', account: 'Subscribed calendar' },
+  { id: 'sample-home', title: `Home${SAMPLE_MARK}`, account: 'iCloud' },
+  { id: 'sample-work', title: `Work${SAMPLE_MARK}`, account: 'Outlook / Exchange' },
+  { id: 'sample-kids', title: `Kids’ school${SAMPLE_MARK}`, account: 'Google' },
+  { id: 'sample-holidays', title: `US Holidays${SAMPLE_MARK}`, account: 'Subscribed calendar' },
 ];
 
 function availability(value: string | undefined): 'free' | 'busy' | 'tentative' | 'out_of_office' {
@@ -81,7 +81,7 @@ export async function syncChosenDeviceCalendars(accessToken: string) {
       from: start.toISOString(), to: end.toISOString(),
       events: chosen.map((id, index) => ({
         provider: 'device', externalEventId: `${id}:1`, calendarExternalId: id,
-        title: `${PREVIEW_CALENDARS.find((calendar) => calendar.id === id)?.title ?? 'Phone event (sample)'}`,
+        title: `${PREVIEW_CALENDARS.find((calendar) => calendar.id === id)?.title ?? `Phone event${SAMPLE_MARK}`}`,
         startsAt: at(18 + index), endsAt: at(19 + index), allDay: false, availability: 'busy', recurrence: {}, organizer: {}, attendees: [], deleted: false,
       })),
     }, accessToken);

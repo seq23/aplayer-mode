@@ -474,7 +474,7 @@ export default function ApmScreen() {
 
       {/* Tier 1 / Tier 2 opt-in link only: zero talking photos, zero previews, zero voice controls. */}
       {tier === 'none' ? (
-        <LinkButton label="Add a Virtual AI Coach →" onPress={() => router.push('/settings/plan')} />
+        <LinkButton label="Add Cindy, your AI coach →" onPress={() => router.push('/settings/plan')} />
       ) : null}
 
       <Disclosure icon="sliders" title="Other modes" summary="Sprint, Deep Work, Recovery and more. You switch; APM never does it behind your back.">

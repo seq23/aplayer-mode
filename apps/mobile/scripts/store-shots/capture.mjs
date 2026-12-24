@@ -4,9 +4,8 @@
 // screen says), for compose.mjs. The clock is held at Monday 30 Nov 2026, 7:40 a.m. so Today greets the morning.
 // NO RETOUCHING (22 Dec 2026): never cover, repaint or edit anything inside the app's screen. A store picture is a real
 // capture of the app; a frame, background or caption outside the screen is fine. If a real screen shows wording we do
-// not want in the store, use another real screen or state, and report the wording so it is fixed in the app. Two steps
-// below still break this and are to be removed once the preview itself is right: shot() rewrites "(sample)" and "your
-// sample calendar", and the live-call walk hides the preview's "silent sample call" line.
+// not want in the store, use another real screen or state, and report the wording so it is fixed in the app. This script
+// asks the preview for its store-shot state (PREVIEW_SHOTS_KEY, src/preview/flag.ts) and edits nothing on a screen.
 //   node scripts/store-shots/capture.mjs <out dir> [preview url]
 // Needs playwright resolvable from apps/mobile and Chrome installed. Exit 1 when any screen is missed (Rule 0).
 import { chromium } from 'playwright';
@@ -20,15 +19,14 @@ const got = [], missed = [];
 async function fresh() {
   const ctx = await b.newContext({ viewport: { width: 440, height: 956 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, colorScheme: 'light' });
   await ctx.clock.install({ time: new Date('2026-11-30T07:40:00') });
+  await ctx.addInitScript(() => localStorage.setItem('apm.preview.shots.v1', '1'));
   const p = await ctx.newPage(); await p.goto(U);
   await p.getByText('I already have an account').first().waitFor({ timeout: 60_000 });
   return p;
 }
 async function shot(p, name) {
   await p.waitForTimeout(2200);
-  // The preview marks its sample rows "(sample)" and says "your sample calendar"; the phone app shows a member's own rows
-  // and calendar, so neither is in a store shot. Any other visible "sample" stops the capture (no demo text in a store shot).
-  await p.evaluate(() => { const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); for (let n; (n = w.nextNode());) if (/sample/i.test(n.nodeValue)) n.nodeValue = n.nodeValue.replace(/\s*\(sample\)/g, '').replace(/\byour sample calendar\b/g, 'your calendar'); });
+  // Any visible "sample" stops the capture (no demo text in a store shot), a preview without the store-shot state included.
   const left = await p.evaluate(() => { const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let n; (n = w.nextNode());) { if (!/\bsample\b/i.test(n.nodeValue)) continue; const r = document.createRange(); r.selectNodeContents(n);
       const box = r.getBoundingClientRect(); if (box.width && box.height && box.bottom > 0 && box.top < innerHeight) return n.nodeValue.trim().slice(0, 120); } return null; });
@@ -69,7 +67,7 @@ const page = (name, route, then) => step(name, async () => { await p.goto(U + ro
 await page('radar', '/radar', () => scrollTo(p, 'NEEDS ATTENTION', 66));
 await page('goals', '/goals');
 await page('coach-session', '/apm', () => p.getByText('Start coaching').first().click());
-await page('life-areas', '/settings/life', () => scrollTo(p, 'RELATIONSHIPS', 40).then(() => scrollTo(p, 'Jordan (sample)', 60)));
+await page('life-areas', '/settings/life', () => scrollTo(p, 'RELATIONSHIPS', 40).then(() => scrollTo(p, 'Jordan', 60)));
 await page('autopilot', '/settings/autopilot');
 
 // The App Review account (Autopilot + Virtual AI Coach in the preview): the Coach tab with Cindy Mercer's call buttons,
@@ -86,9 +84,6 @@ await step('live-call', async () => {
   await p.getByRole('button', { name: 'Voice call with Cindy Mercer' }).first().click();
   await p.getByRole('button', { name: 'Continue to the call' }).first().click();
   await p.getByText(/Listening|is speaking/).first().waitFor({ timeout: 15_000 });
-  // The preview's own line ("Preview: a silent sample call…") is not in the phone app, so it is not in a store shot.
-  const hidden = await p.getByText(/^Preview: a silent sample call/).evaluateAll((els) => els.map((e) => { e.style.display = 'none'; return 1; }).length);
-  if (hidden !== 1) throw Error(`PREVIEW_LINE hid ${hidden} preview lines, want 1`);
   await shot(p, 'live-call');
 });
 await b.close();

@@ -38,6 +38,7 @@ test.before(async () => {
 });
 test.after(async () => { if (outDir) await rm(outDir, { recursive: true, force: true }); });
 test.beforeEach(async () => {
+  await h.admin('delete from public.coach_media_usage_events');
   await h.admin('delete from private.coach_provider_spend');
   await h.admin('delete from private.coach_live_calls');
   await h.admin('delete from private.coach_provider_spend');
@@ -98,6 +99,14 @@ async function member({ addon, plan, coach = false, status = 'active', provider 
 const handSet = () => member({ plan: 'autopilot', provider: null });
 const paying = async () => (await h.service('select public.apm_service_coach_paying_member_exists() as r')).rows[0].r;
 const FULL_CALL = 1_800_000; // 900 s x $0.002
+const monthStart = (offset = 0) => new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() + offset, 1));
+/** The day this month's voice-call use leaves the limit. */
+const NEXT_MONTH = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(monthStart(1));
+const spendAt = (provider, microUsd, at) =>
+  h.admin('insert into private.coach_provider_spend (provider, cost_microusd, created_at) values ($1, $2, $3)', [provider, microUsd, at.toISOString()]);
+const note = (userId, microUsd, at = new Date()) =>
+  h.service(`insert into public.coach_media_usage_events (user_id, kind, provider, units, cost_microusd, created_at) values ($1, 'voice_note', 'elevenlabs', 100, $2, $3)`, [userId, microUsd, at.toISOString()]);
+const VIDEO_CALL = 2_750_400; // 900 s x $0.003056
 const NO_ADVICE = /what to add|raise|top up|upgrade|you (should|need|can)|buy \$|add \$/i;
 
 test('two full calls fit in $4: the warning comes while one still fits, before anyone is refused', async () => {
@@ -115,28 +124,29 @@ test('two full calls fit in $4: the warning comes while one still fits, before a
 
 test('the shorter call warns too, with the reopen date read from the records and no advice', async () => {
   await handSet();
-  await spend(2_500_000, 3);
+  await spendAt('elevenlabs', 2_500_000, monthStart());
   await spend(1_500_000);
   const f = fake();
   assert.deepEqual((await run(f)).emailed, ['calls_full', 'calls_cindy']);
   const [mail] = f.emails;
   assert.match(mail.subject, /being refused/);
-  assert.match(mail.text, /is \$4 per 31 days, about 33 minutes in total\. \$4 is used\./);
-  assert.ok(mail.text.includes(`Refused now. They reopen on ${day(28)} (UTC)`), mail.text);
-  assert.ok(mail.text.includes(`The oldest use drops off on ${day(28)} (UTC).`), mail.text);
+  assert.match(mail.text, /is \$4 per calendar month \(UTC\), about 33 minutes in total\. \$4 is used\./);
+  assert.ok(mail.text.includes(`Refused now. They reopen on ${NEXT_MONTH} (UTC).`), mail.text);
+  assert.ok(mail.text.includes(`This month's recorded use drops off on ${NEXT_MONTH} (UTC).`), mail.text);
   assert.match(mail.text, /Buying ElevenLabs credit does not reopen these calls; this is the app's own limit\./);
   assert.match(mail.text, /The limit stays as you set it\./);
-  assert.match(mail.text, /coach voice notes, which also use ElevenLabs\. The real ElevenLabs balance is not read\./);
+  assert.match(mail.text, /No coach voice notes are on record this month\.\nThe real ElevenLabs balance is not read\./);
+  assert.doesNotMatch(mail.text, /31 days/);
   assert.doesNotMatch(mail.text, NO_ADVICE);
   assert.doesNotMatch(mail.text, /\$9|couldn't check|@example\.test|00000000-0000/i);
 });
 
-test('once use falls back the level is armed again: day 0 warning, use drops off, day 8 run-out sends again', async () => {
+test('once use falls back the level is armed again: warning, the month turns, a new run-out sends again', async () => {
   await handSet();
-  await spend(FULL_CALL, 24);
+  await spend(FULL_CALL);
   const f = fake();
   assert.deepEqual((await run(f)).emailed, ['calls_full', 'calls_cindy']);
-  await age(8); // day 8: that use is 32 days old, outside the window
+  await age(32); // that use is now in an earlier month
   assert.deepEqual((await run(f)).emailed, []);
   await spend(FULL_CALL);
   assert.deepEqual((await run(f)).emailed, ['calls_full', 'calls_cindy']);
@@ -149,7 +159,7 @@ test('a limit of 0 with calls refused sends a notice', async () => {
   const f = fake();
   assert.deepEqual((await run(f, { COACH_PROVIDER_CAPS_MICROUSD: '{"elevenlabs":0}' })).emailed, ['calls_full', 'calls_cindy', 'oversold']);
   assert.match(f.emails[0].subject, /being refused/);
-  assert.match(f.emails[0].text, /is \$0 per 31 days/);
+  assert.match(f.emails[0].text, /is \$0 per calendar month \(UTC\)/);
   assert.match(f.emails[0].text, /smaller than one such call holds, so none reopen/);
 });
 
@@ -162,7 +172,7 @@ test('promised minutes past the limit count trial and hand-set members', async (
     const f = fake();
     assert.deepEqual((await run(f)).emailed, ['oversold'], JSON.stringify(who));
     assert.match(f.emails[0].text, /Minutes promised to them: 60, more than the limit covers\./);
-    assert.match(f.emails[0].text, /is \$4 per 31 days/);
+    assert.match(f.emails[0].text, /is \$4 per calendar month \(UTC\)/);
   }
 });
 
@@ -207,10 +217,10 @@ test('the first paying coach member raises the limit to $9, the email shows it, 
   assert.deepEqual((await run(f)).emailed, [], 'at $9 nothing is nearly out');
   await spend(3_700_000);
   assert.deepEqual((await run(f)).emailed, ['calls_full'], 'armed again by the higher limit');
-  assert.match(f.emails[1].text, /is \$9 per 31 days, about 75 minutes in total\. \$5\.50 is used\./);
+  assert.match(f.emails[1].text, /is \$9 per calendar month \(UTC\), about 75 minutes in total\. \$5\.50 is used\./);
   await h.admin(`update public.coach_addon_entitlements set status = 'expired' where user_id = $1`, [id]);
   assert.deepEqual((await run(f)).emailed, ['calls_cindy'], 'back to $4, so the short call is refused too');
-  assert.match(f.emails[2].text, /is \$4 per 31 days/);
+  assert.match(f.emails[2].text, /is \$4 per calendar month \(UTC\)/);
 });
 
 test('no config takes the voice limit above $9, or above $4 with nobody paying', async () => {
@@ -219,12 +229,12 @@ test('no config takes the voice limit above $9, or above $4 with nobody paying',
   const high = { COACH_PROVIDER_CAPS_MICROUSD: '{"elevenlabs":20000000}' };
   const unpaid = fake();
   await run(unpaid, high);
-  assert.match(unpaid.emails[0].text, /is \$4 per 31 days/);
+  assert.match(unpaid.emails[0].text, /is \$4 per calendar month \(UTC\)/);
   await h.admin(`delete from public.audit_events where event_type in ('coach.voice_cap_alert','coach.voice_cap_rearm')`);
   await member({ addon: true });
   const f = fake();
   await run(f, high);
-  assert.match(f.emails[0].text, /is \$9 per 31 days/);
+  assert.match(f.emails[0].text, /is \$9 per calendar month \(UTC\)/);
   assert.match(f.emails[0].text, /Refused now/);
 });
 
@@ -233,7 +243,7 @@ test('when the paying-member lookup is down the limit is $4 and the email says i
   await spend(FULL_CALL);
   const f = fake({ down: ['apm_service_coach_paying_member_exists'] });
   assert.ok((await run(f)).emailed.includes('calls_full'));
-  assert.match(f.emails[0].text, /is \$4 per 31 days/);
+  assert.match(f.emails[0].text, /is \$4 per calendar month \(UTC\)/);
   assert.match(f.emails[0].text, /Couldn't check whether anyone is paying for a Virtual AI Coach, so the lower limit is the one in force\./);
 });
 
@@ -263,10 +273,15 @@ test('exactly $9 is reached and no further; a call in progress when the last coa
   assert.equal(done.settled, true);
 });
 
+const GOOD_STATUS = { usedMicroUsd: 0, promisedSeconds: 0, members: 0, sent: [], rearmed: 0, drops: [], noteMicroUsd: 0, videoUsedMicroUsd: 0, videoDrops: [] };
+
 test('numbers that cannot be read say "couldn\'t check", once a day, never fine', async () => {
   for (const rpc of [
     () => new Response('{"message":"down"}', { status: 500 }),
-    () => new Response(JSON.stringify({ usedMicroUsd: null, promisedSeconds: 0, members: 0, sent: [], rearmed: 0, drops: [] }), { status: 200 }),
+    () => new Response(JSON.stringify({ ...GOOD_STATUS, usedMicroUsd: null }), { status: 200 }),
+    () => new Response(JSON.stringify({ ...GOOD_STATUS, noteMicroUsd: undefined }), { status: 200 }),
+    () => new Response(JSON.stringify({ ...GOOD_STATUS, videoUsedMicroUsd: undefined }), { status: 200 }),
+    () => new Response(JSON.stringify({ ...GOOD_STATUS, videoDrops: [{ microUsd: 1, at: 'soon' }] }), { status: 200 }),
     () => { throw new Error('network'); },
   ]) {
     logged = [];
@@ -401,13 +416,65 @@ test('a free trial or a free period is not a paying member: the limit stays $4',
   assert.equal(await paying(), true);
 });
 
-test('when one member could be refused across two calendar months, the email says so, with the minutes', async () => {
-  await member({ addon: true });
-  await spend(9_000_000 - FULL_CALL);
-  const nine = fake();
-  await run(nine);
-  assert.match(nine.emails[0].text, /Minutes reset on the 1st of each month \(UTC\), but this limit counts the last 31 days\./);
-  assert.match(nine.emails[0].text, /needs 120 minutes; the limit covers 75, so they can be refused while the app still shows them minutes left/);
-  assert.doesNotMatch(nine.emails[0].text, /\$14/, 'no amount above the limit is named');
-  assert.doesNotMatch(nine.emails[0].text, NO_ADVICE);
+test('voice calls count the calendar month (UTC) in the real open path; video keeps the last 31 days', async () => {
+  const caller = await handSet();
+  const before = new Date(monthStart().getTime() - 1000);
+  await spendAt('elevenlabs', 4_000_000, before);
+  await spendAt('tavus', 5_000_000, before);
+  const status = (await h.service('select public.apm_service_coach_voice_cap_status(31, 3600, 900) as r')).rows[0].r;
+  assert.deepEqual([status.usedMicroUsd, status.videoUsedMicroUsd], [0, 5_000_000]);
+  assert.equal((await openVoice(caller, 4_000_000)).opened, true, 'last month refuses nobody this month');
+  await h.admin('delete from private.coach_live_calls');
+  await spendAt('elevenlabs', 4_000_000, monthStart());
+  assert.equal((await openVoice(caller, 4_000_000)).reason, 'provider_cap', 'the 1st at 00:00 UTC is this month');
+});
+
+test('voice notes count toward the calls limit: the owner is told how much, and they can use it up', async () => {
+  const caller = await handSet();
+  await note(caller, 3_000_000, new Date(monthStart().getTime() - 1000));
+  const f = fake();
+  assert.deepEqual((await run(f)).emailed, [], "last month's notes are not this month's use");
+  await note(caller, 500_000);
+  assert.deepEqual((await run(f)).emailed, ['calls_full']);
+  const [mail] = f.emails;
+  assert.match(mail.text, /\$0\.50 is used\./);
+  assert.match(mail.text, /Full 15-minute calls \(Virtual AI Coach\) left: 1\./);
+  assert.match(mail.text, /Coach voice notes spend the same credit: \$0\.50 of the amount used is voice notes\. The limit refuses calls only, never a voice note\./);
+  assert.doesNotMatch(mail.text, NO_ADVICE);
+  assert.deepEqual((await run(f)).emailed, [], 'told once');
+  await note(caller, 9_000_000);
+  assert.equal((await openVoice(caller, 4_000_000)).reason, 'provider_cap', 'notes used the limit up');
+});
+
+test('the video limit warns in its own email while video is on, and only then', async () => {
+  await handSet();
+  await spendAt('tavus', 22_000_000 - VIDEO_CALL * 2, new Date());
+  const video = { COACH_LIVE_VIDEO_ENABLED: 'true' };
+  const f = fake();
+  assert.deepEqual((await run(f, video)).emailed, [], 'two full video calls still fit');
+  await spendAt('tavus', VIDEO_CALL, new Date());
+  assert.deepEqual((await run(f)).emailed, [], 'video off: nothing to run out of');
+  assert.deepEqual((await run(f, video)).emailed, ['video_full']);
+  const [mail] = f.emails;
+  assert.match(mail.subject, /video calls are nearly out/);
+  assert.match(mail.text, /\(Tavus\) is \$22 per 31 days, about 119 minutes in total\./);
+  assert.match(mail.text, /Full 15-minute video calls left: 1\./);
+  assert.doesNotMatch(mail.text, NO_ADVICE);
+  assert.deepEqual((await run(f, video)).emailed, [], 'told once');
+  await spendAt('tavus', VIDEO_CALL, new Date());
+  await spend(FULL_CALL);
+  const both = fake();
+  assert.deepEqual((await run(both, video)).emailed, ['calls_full', 'calls_cindy'], 'the video level was told already');
+  assert.equal(both.emails.length, 1);
+});
+
+test('a video email that fails to send is tried again', async () => {
+  await handSet();
+  await spendAt('tavus', 22_000_000, new Date());
+  const video = { COACH_LIVE_VIDEO_ENABLED: 'true' };
+  assert.deepEqual((await run(fake({ resendStatus: 500 }), video)).failed, ['video_full']);
+  const f = fake();
+  assert.deepEqual((await run(f, video)).emailed, ['video_full']);
+  assert.match(f.emails[0].subject, /video calls are being refused/);
+  assert.match(f.emails[0].text, /left: 0\. A video call starts as a voice call until /);
 });

@@ -29,3 +29,18 @@ export const PREVIEW_CALL_TOKEN = 'preview-sample-call-no-vendor';
  * sentence instead of sitting on "Checking…". Preview builds only; a store build never reads it.
  */
 export const PREVIEW_DEAD_NETWORK_CODE = '000000';
+
+/**
+ * The store-screen capture stores '1' here before the app loads (scripts/store-shots/capture.mjs): the sample
+ * rows then carry no "(sample)" mark and the silent call no preview line, so a store picture is an untouched
+ * capture of the app's own screen. Preview builds only, read once; a store build never reads it.
+ */
+export const PREVIEW_SHOTS_KEY = 'apm.preview.shots.v1';
+function storeShots(): boolean {
+  try { return typeof localStorage !== 'undefined' && localStorage.getItem(PREVIEW_SHOTS_KEY) === '1'; } catch { return false; }
+}
+export const STORE_SHOTS = PREVIEW && storeShots();
+/** What follows a sample row's name. */
+export const SAMPLE_MARK = STORE_SHOTS ? '' : ' (sample)';
+/** The sample calendar's name. */
+export const SAMPLE_CALENDAR = STORE_SHOTS ? 'Calendar' : 'Sample calendar';

@@ -248,9 +248,10 @@ export const COACH_MEDIA_LIMITS = {
     cindy_only: 8_500_000,
   },
   /**
-   * Account-wide spend cap per live-call vendor, in micro-USD over a rolling
-   * `liveCallCapWindowDays` window (never a calendar month, so no time zone or vendor billing
-   * date can reset it early). Each default sits at or below the funded wallet: Tavus Starter
+   * Account-wide spend cap per live-call vendor, in micro-USD. ElevenLabs counts the calendar month
+   * (UTC), the same month members' minutes reset on (0128). Tavus counts a rolling
+   * `liveCallCapWindowDays` window: it bills on its own date, so no month can reset it early.
+   * Each default sits at or below the funded wallet: Tavus Starter
    * ($22/month, no overage; her yes 4 Dec 2026; her billing page meters 120 minutes) is booked at
    * $22 per 120 minutes, so $22.00 here stays the binding limit; the ElevenLabs pay-as-you-go
    * balance (23,736 credits on 4 Dec 2026), which video calls draw on too (Cindy's Tavus face

@@ -33,6 +33,7 @@ test.before(async () => {
   assert.ok(files.includes('0090_coaching_route.sql'));
   for (const name of files.filter((file) => file <= '0020_coaching_modes_and_tracks.sql')) await db.exec(await migration(name));
   await db.exec(await migration('0090_coaching_route.sql'));
+  await db.exec(await migration('0129_apodex_route_disabled.sql'));
 });
 
 test('0090 adds the paid ZDR coaching candidates and approves nothing', async () => {
@@ -51,7 +52,7 @@ test('0090 adds the paid ZDR coaching candidates and approves nothing', async ()
     assert.ok(r.data_classes_allowed.includes('private_life') && !r.data_classes_allowed.includes('highly_sensitive'));
   }
   const free = rows.find((r) => r.route_id === 'or_apodex_1_1_mini_novita_free');
-  assert.equal(free.status, 'candidate');
+  assert.equal(free.status, 'disabled', 'the model left OpenRouter (0129)');
 });
 
 test('0090 records the json_schema 400 once and never changes a status on re-run', async () => {

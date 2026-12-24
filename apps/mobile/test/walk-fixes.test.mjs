@@ -105,7 +105,7 @@ test('privacy screens show words, never ISO timestamps or engine ids', async () 
 
 test('an ended or missing plan never claims APM still acts', async () => {
   const idle = (extra) => words.idlePlanLine({ hasPlan: true, status: 'expired', capabilities: [], ...extra });
-  assert.match(idle({}), /Your plan has ended\. Nothing runs on its own\./);
+  assert.match(idle({}), /Your plan has ended\. Choose a plan below/);
   assert.match(idle({ status: 'cancelled' }), /ended/);
   assert.match(idle({ hasPlan: false }), /Choose a plan below/);
   assert.doesNotMatch(idle({ hasPlan: false }), /ended/);

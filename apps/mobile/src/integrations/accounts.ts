@@ -99,7 +99,7 @@ export function addAnotherAccount(entitlement: SubscriptionEntitlement | undefin
   if (hasMultiAccount(entitlement) || liveAccountsOfKind(connections, kind).length === 0) return { allowed: true };
   return {
     allowed: false,
-    upgradeNote: `Your plan includes one ${KIND_NOUN[kind]}. Connecting another (work and personal at once) is part of ${PLAN_PRICES.autopilot.displayName}.`,
+    upgradeNote: `${PLAN_PRICES.autopilot.displayName} connects another ${KIND_NOUN[kind]}, so work and personal run at once. Your plan includes one ${KIND_NOUN[kind]}.`,
   };
 }
 

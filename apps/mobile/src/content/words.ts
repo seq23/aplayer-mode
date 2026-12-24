@@ -159,8 +159,8 @@ export function idlePlanLine(entitlement: NonNullable<Parameters<typeof neverHad
   // hasPlan is what the server says; the row's own shape covers a server that still says true.
   if (entitlement.hasPlan === false || neverHadPlan(entitlement)) return 'Choose a plan below to turn your daily plan on. Everything you set up is saved.';
   if (entitlement.status === 'past_due') return '';
-  if (entitlement.status === 'active' || entitlement.status === 'trialing') return 'Nothing runs on its own right now. Choose a plan below to turn your daily plan on.';
-  return 'Your plan has ended. Nothing runs on its own. Choose a plan below to turn your daily plan back on.';
+  if (entitlement.status === 'active' || entitlement.status === 'trialing') return 'Choose a plan below to turn your daily plan on. Everything you set up is saved.';
+  return 'Your plan has ended. Choose a plan below to turn your daily plan back on. Everything you set up is saved.';
 }
 
 /** The weekly review's two headline lines. A member's first week counts only the days she has had. */

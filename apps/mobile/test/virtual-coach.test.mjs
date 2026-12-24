@@ -326,7 +326,7 @@ test('screen wiring, privacy declarations, app.json permissions, and zero Phase 
   assert.match(indexSrc, /landingRouteFor\(/);
 
   const apmSrc = await src('app/(tabs)/apm.tsx');
-  assert.match(apmSrc, /tier === 'none' \? \(\s*<LinkButton label="Add a Virtual AI Coach →"/);
+  assert.match(apmSrc, /tier === 'none' \? \(\s*<LinkButton label="Add Cindy, your AI coach →"/);
   assert.match(apmSrc, /hasVoiceCoach \? \(\s*<CoachRosterGrid/);
   assert.match(apmSrc, /hasVoiceCoach && liveCallsOn && showLiveVoice && currentPersona && accessToken \?/);
   assert.match(apmSrc, /hasVoiceCoach && turn\.role === 'apm' && turn\.voiceNoteUrl/);

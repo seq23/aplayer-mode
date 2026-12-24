@@ -35,7 +35,7 @@ export const productPlanPolicies: Record<ProductPlan, ProductPlanPolicy> = {
   chief_of_staff: {
     plan: 'chief_of_staff',
     displayName: 'Executive Roundtable',
-    promise: 'Your five-person executive team, in one app. APM plans and coaches you; you do the last step.',
+    promise: 'Your five-role AI executive team, in one app. APM plans and coaches you; you do the last step.',
     publicAvailability: 'available',
     capabilities: ['personal_os','today_radar','calendar_email_awareness','coaching','prepare_actions'],
   },

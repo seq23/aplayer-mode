@@ -142,7 +142,7 @@ export const CARRY_DO: Readonly<Record<string, readonly [label: string, does: st
   money: ['Money worries', 'One money move a week, in the right order: buffer, then debt, then investing.', 'chief_of_staff'],
   family_logistics: ['Family logistics', 'Protected family moments are booked before work.', 'chief_of_staff'],
   health: ['Health goals', 'One small body step a day at a safe pace.', 'chief_of_staff'],
-  replies: ['Messages I owe', 'Radar lists who is waiting on you once you connect email (offered on Day 2). Higher plans draft the replies.', 'chief_of_staff', 'email'],
+  replies: ['Messages I owe', 'Radar lists who is waiting on you once you connect email (offered on Day 2).', 'chief_of_staff', 'email'],
   big_decision: ['A big decision', 'Parked on Radar with a decide-by date, so it stops looping.', 'chief_of_staff'],
   too_many: ['Too many projects', 'One foreground. Everything else is parked or maintained, in writing.', 'chief_of_staff'],
   restarting: ['Restarting (again)', 'No catch-up, ever. A miss shrinks the next day instead of resetting you.', 'chief_of_staff'],

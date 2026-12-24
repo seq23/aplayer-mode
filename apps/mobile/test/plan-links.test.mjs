@@ -124,15 +124,20 @@ test('only the two exact names are plan links; anything else is unrecognised, no
   }
 });
 
-for (const [plan, name, price] of [['suite', 'Executive Suite', '$39.99 a month or $399.99 a year'], ['autopilot', 'Autopilot', '$79.99 a month or $799.99 a year']]) {
-  test(`?plan=${plan}: says the plan, its price and why it is not sold, and opens no checkout, signed in or not`, async () => {
+for (const [plan, name, price, promise] of [
+  ['suite', 'Executive Suite', '$39.99 a month or $399.99 a year', /^APM keeps your whole life on one plan/m],
+  ['autopilot', 'Autopilot', '$79.99 a month or $799.99 a year', /^APM moves and books calendar time on its own inside rules you set/m],
+]) {
+  test(`?plan=${plan}: says the plan, its price and where to get it, promises no drafting, and opens no checkout, signed in or not`, async () => {
     for (const session of [undefined, signedIn]) {
       const w = world({ params: { plan }, ...(session ? { session } : {}) });
       const screen = await mount(Join);
       const words = screen.words();
       assert.ok(words.includes(`${name}: ${price}.`), words);
-      assert.match(words, /follow-up replies to your email/);
-      assert.match(words, /does not work yet/);
+      assert.match(words, new RegExp(`^Where to get ${name}$`, 'm'));
+      assert.match(words, promise);
+      assert.match(words, /Get it in the iPhone or Android app\. On the web, sign in, then open Settings, Your plan\./);
+      assert.doesNotMatch(words, /draft|follow-up/i, 'drafting is off in production, so no page may promise it');
       assert.match(words, /nothing has been charged/);
       assert.doesNotMatch(words, /\$9\.99|\$24\.99/, 'another plan price on this page');
       assert.deepEqual(w.calls, []);
@@ -155,11 +160,22 @@ for (const [plan, name, price] of [['suite', 'Executive Suite', '$39.99 a month 
     // Refresh and Back both load /join?plan=… again.
     for (let load = 0; load < 2; load += 1) {
       const again = world({ params: { plan } });
-      assert.match((await mount(Join)).words(), /Not sold from this link yet/);
+      assert.match((await mount(Join)).words(), new RegExp(`Where to get ${name}`));
       noCheckout(again);
     }
   });
 }
+
+test('a plan link can open Your plan, the screen that sells the plan on the web; a made-up link cannot', async () => {
+  for (const plan of ['suite', 'autopilot']) {
+    const w = world({ params: { plan } });
+    await (await mount(Join)).press('Open Your plan');
+    assert.deepEqual(w.routes, [['push', '/settings/plan']]);
+    noCheckout(w);
+  }
+  world({ params: { plan: 'platinum' } });
+  assert.equal((await mount(Join)).button('Open Your plan'), undefined);
+});
 
 test('the 18+ step without a plan link is unchanged', async () => {
   const w = world({ consent: { ageConfirmed: false } });

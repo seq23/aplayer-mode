@@ -89,7 +89,8 @@ export default function JoinScreen() {
           <HeaderSlot><LinkButton label="Back" onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} /></HeaderSlot>
         ) }} />
         <Card>{copy.lines.map((line) => <Body key={line}>{line}</Body>)}</Card>
-        <Button label={JOIN_GUARD_COPY.roundtable} large onPress={() => router.push('/join')} />
+        {planLink === 'unrecognised' ? null : <Button label={JOIN_GUARD_COPY.planScreen} large onPress={() => router.push('/settings/plan')} />}
+        <Button label={JOIN_GUARD_COPY.roundtable} variant={planLink === 'unrecognised' ? 'primary' : 'secondary'} large onPress={() => router.push('/join')} />
       </Screen>
     );
   }

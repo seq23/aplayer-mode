@@ -29,7 +29,7 @@ import {
   isActiveCoachId, maxAutonomyForPlan, productPlanPolicies, standingActionClasses, type CoachPersonaId, type PaidPlan, type ProductPlan,
 } from '@apm/policy';
 import { applyModeToPlan, modeView, transitionMode, type ModeRequest, type ModeState } from '../../../../services/api/src/coach/modes';
-import { PREVIEW_CALL_TOKEN } from './flag';
+import { PREVIEW_CALL_TOKEN, SAMPLE_CALENDAR, SAMPLE_MARK, STORE_SHOTS } from './flag';
 import { decideTurn, type CoachSessionState } from '../../../../services/api/src/coach/machine';
 import { runThinkingTool, validateNextActionSave, type ThinkingToolInput } from '../../../../services/api/src/coach/thinkingTools';
 import { assessSafety, CRISIS_MESSAGE, crisisResources, MEDICAL_MESSAGE, medicalResources } from '../../../../services/api/src/coach/safety';
@@ -163,8 +163,8 @@ const at = (hour: number, minute = 0) => { const d = new Date(); d.setHours(hour
 
 /** A few clearly-labelled sample items so Radar, Connections and Life areas are not empty rooms. */
 function sampleSurroundings(graph: LifeGraphSnapshot): LifeGraphSnapshot {
-  const connection = { id: id(), userId: USER, provider: 'google' as const, kind: 'calendar' as const, accountLabel: 'sample@example.com', label: 'Sample calendar', isPrimary: true, status: 'connected' as const, scopes: ['calendar.events.readonly'], lastSyncAt: stamp() };
-  const person = { id: id(), userId: USER, name: 'Jordan (sample)', relationship: 'Sister', provenance: stated() };
+  const connection = { id: id(), userId: USER, provider: 'google' as const, kind: 'calendar' as const, accountLabel: 'sample@example.com', label: SAMPLE_CALENDAR, isPrimary: true, status: 'connected' as const, scopes: ['calendar.events.readonly'], lastSyncAt: stamp() };
+  const person = { id: id(), userId: USER, name: `Jordan${SAMPLE_MARK}`, relationship: 'Sister', provenance: stated() };
   const goalId = graph.goals[0]?.id;
   const blockId = id();
   const focusId = id();
@@ -184,8 +184,8 @@ function sampleSurroundings(graph: LifeGraphSnapshot): LifeGraphSnapshot {
     ...graph,
     connections: [connection],
     calendarEvents: [
-      { id: id(), userId: USER, connectionId: connection.id, provider: 'google', externalEventId: 'sample-1', title: 'Team stand-up (sample)', startsAt: at(9, 30), endsAt: at(10), allDay: false, availability: 'busy', recurrence: {}, organizer: {}, attendees: [], deleted: false },
-      { id: id(), userId: USER, connectionId: connection.id, provider: 'google', externalEventId: 'sample-2', title: 'School pickup (sample)', startsAt: at(15, 15), endsAt: at(15, 45), allDay: false, availability: 'busy', recurrence: {}, organizer: {}, attendees: [], deleted: false },
+      { id: id(), userId: USER, connectionId: connection.id, provider: 'google', externalEventId: 'sample-1', title: `Team stand-up${SAMPLE_MARK}`, startsAt: at(9, 30), endsAt: at(10), allDay: false, availability: 'busy', recurrence: {}, organizer: {}, attendees: [], deleted: false },
+      { id: id(), userId: USER, connectionId: connection.id, provider: 'google', externalEventId: 'sample-2', title: `School pickup${SAMPLE_MARK}`, startsAt: at(15, 15), endsAt: at(15, 45), allDay: false, availability: 'busy', recurrence: {}, organizer: {}, attendees: [], deleted: false },
       { id: blockId, userId: USER, connectionId: connection.id, provider: 'google', externalEventId: 'sample-flex', title: 'Equipment inventory', startsAt: tomorrowAt(10), endsAt: tomorrowAt(10, 30), allDay: false, availability: 'busy', recurrence: {}, organizer: { self: true }, attendees: [], deleted: false },
       { id: focusId, userId: USER, connectionId: connection.id, provider: 'google', externalEventId: 'sample-focus', title: 'Focus time', startsAt: tomorrowAt(9, 30), endsAt: tomorrowAt(11), allDay: false, availability: 'busy', recurrence: {}, organizer: { self: true }, attendees: [], deleted: false },
     ],
@@ -209,30 +209,33 @@ function sampleSurroundings(graph: LifeGraphSnapshot): LifeGraphSnapshot {
     ],
     lifeRelationships: [{ id: id(), userId: USER, personId: person.id, birthday: '1990-03-14', cadenceDays: 14, notes: 'Sample contact', provenance: stated(), createdAt: stamp(), updatedAt: stamp() }],
     lifeAdminItems: [
-      { id: id(), userId: USER, kind: 'appointment', title: 'Dentist check-up (sample)', status: 'scheduled', importance: 3, startsAt: at(16, 30), endsAt: at(17), recurrence: {}, details: {}, provenance: stated(), createdAt: stamp(), updatedAt: stamp() },
-      { id: id(), userId: USER, kind: 'bill', title: 'Car insurance renewal (sample)', status: 'open', importance: 4, dueAt: at(23, 59), recurrence: { frequency: 'yearly' }, amountMinor: 64000, currency: 'USD', details: {}, provenance: stated(), createdAt: stamp(), updatedAt: stamp() },
+      { id: id(), userId: USER, kind: 'appointment', title: `Dentist check-up${SAMPLE_MARK}`, status: 'scheduled', importance: 3, startsAt: at(16, 30), endsAt: at(17), recurrence: {}, details: {}, provenance: stated(), createdAt: stamp(), updatedAt: stamp() },
+      { id: id(), userId: USER, kind: 'bill', title: `Car insurance renewal${SAMPLE_MARK}`, status: 'open', importance: 4, dueAt: at(23, 59), recurrence: { frequency: 'yearly' }, amountMinor: 64000, currency: 'USD', details: {}, provenance: stated(), createdAt: stamp(), updatedAt: stamp() },
     ],
     radarItems: [
-      { id: `radar:calendar_conflict:${[blockId, focusId].sort().join(':')}`, userId: USER, type: 'conflict', headline: 'Equipment inventory overlaps focus time', summary: 'Both blocks are on your sample calendar tomorrow.', status: 'open', severity: 'medium', confidence: 0.9, importance: 0.6, urgency: 0.7, goalAlignment: 0.5, consequence: 0.4, sourceRefs: [{ sourceType: 'calendar', label: 'Sample calendar' }], reasonCodes: ['calendar.busy_overlap'], ...(goalId ? { relatedGoalId: goalId } : {}), createdAt: stamp(), firstRelevantAt: stamp() },
-      { id: id(), userId: USER, type: 'upcoming', headline: 'Car insurance renews today (sample)', summary: 'A yearly bill is due. Nothing is paid for you; this is a reminder.', status: 'open', severity: 'high', confidence: 1, importance: 0.7, urgency: 0.9, goalAlignment: 0.2, consequence: 0.6, sourceRefs: [{ sourceType: 'manual', label: 'Life areas' }], reasonCodes: ['life_os.due_today'], createdAt: stamp(), firstRelevantAt: stamp() },
-      { id: id(), userId: USER, type: 'slipping', headline: 'Two weeks since you called Jordan (sample)', summary: 'You asked to be in touch every 14 days.', status: 'open', severity: 'low', confidence: 0.8, importance: 0.4, urgency: 0.3, goalAlignment: 0.3, consequence: 0.2, sourceRefs: [{ sourceType: 'manual', label: 'Life areas' }], reasonCodes: ['relationship.cadence'], createdAt: stamp(), firstRelevantAt: stamp() },
+      { id: `radar:calendar_conflict:${[blockId, focusId].sort().join(':')}`, userId: USER, type: 'conflict', headline: 'Equipment inventory overlaps focus time', summary: `Both blocks are on your ${STORE_SHOTS ? '' : 'sample '}calendar tomorrow.`, status: 'open', severity: 'medium', confidence: 0.9, importance: 0.6, urgency: 0.7, goalAlignment: 0.5, consequence: 0.4, sourceRefs: [{ sourceType: 'calendar', label: STORE_SHOTS ? 'Calendar' : 'Sample calendar' }], reasonCodes: ['calendar.busy_overlap'], ...(goalId ? { relatedGoalId: goalId } : {}), createdAt: stamp(), firstRelevantAt: stamp() },
+      { id: id(), userId: USER, type: 'upcoming', headline: `Car insurance renews today${SAMPLE_MARK}`, summary: 'A yearly bill is due. Nothing is paid for you; this is a reminder.', status: 'open', severity: 'high', confidence: 1, importance: 0.7, urgency: 0.9, goalAlignment: 0.2, consequence: 0.6, sourceRefs: [{ sourceType: 'manual', label: 'Life areas' }], reasonCodes: ['life_os.due_today'], createdAt: stamp(), firstRelevantAt: stamp() },
+      { id: id(), userId: USER, type: 'slipping', headline: `Two weeks since you called Jordan${SAMPLE_MARK}`, summary: 'You asked to be in touch every 14 days.', status: 'open', severity: 'low', confidence: 0.8, importance: 0.4, urgency: 0.3, goalAlignment: 0.3, consequence: 0.2, sourceRefs: [{ sourceType: 'manual', label: 'Life areas' }], reasonCodes: ['relationship.cadence'], createdAt: stamp(), firstRelevantAt: stamp() },
     ],
     actions: [
-      { id: id(), userId: USER, domain: 'email', actionType: 'email.send', status: 'prepared', requiresApproval: true, approvalAvailable: true,
-        idempotencyKey: 'suite:reply:preview', reason: 'Reply to an email', createdAt: stamp(), updatedAt: stamp(),
-        payload: { suiteProposal: 'reply', subject: 'Spring rehearsal space', to: 'jordan@example.com', account: 'Sample inbox', expiresAt: tomorrowAt(23, 59), aiGenerated: true,
-          body: 'Thanks, Jordan. The hall works for me if it is still free. Should I hold the evening slot, or would you rather wait until the cast list is final?' } },
-      { id: id(), userId: USER, domain: 'email', actionType: 'subscription.cancel', status: 'prepared', requiresApproval: true, approvalAvailable: true,
-        idempotencyKey: 'suite:subscription_cancel:preview', reason: 'Subscription price may have gone up', createdAt: stamp(), updatedAt: stamp(),
-        payload: { suiteProposal: 'subscription_cancel', finding: 'price_rise', aiGenerated: true, title: 'Streamline Music', to: 'billing@streamline.example',
-          account: 'Sample inbox', expiresAt: tomorrowAt(23, 59) } },
+      // Sending email is off in production, so a store picture never shows an email proposal.
+      ...(STORE_SHOTS ? [] : [
+        { id: id(), userId: USER, domain: 'email', actionType: 'email.send', status: 'prepared', requiresApproval: true, approvalAvailable: true,
+          idempotencyKey: 'suite:reply:preview', reason: 'Reply to an email', createdAt: stamp(), updatedAt: stamp(),
+          payload: { suiteProposal: 'reply', subject: 'Spring rehearsal space', to: 'jordan@example.com', account: 'Sample inbox', expiresAt: tomorrowAt(23, 59), aiGenerated: true,
+            body: 'Thanks, Jordan. The hall works for me if it is still free. Should I hold the evening slot, or would you rather wait until the cast list is final?' } },
+        { id: id(), userId: USER, domain: 'email', actionType: 'subscription.cancel', status: 'prepared', requiresApproval: true, approvalAvailable: true,
+          idempotencyKey: 'suite:subscription_cancel:preview', reason: 'Subscription price may have gone up', createdAt: stamp(), updatedAt: stamp(),
+          payload: { suiteProposal: 'subscription_cancel', finding: 'price_rise', aiGenerated: true, title: 'Streamline Music', to: 'billing@streamline.example',
+            account: 'Sample inbox', expiresAt: tomorrowAt(23, 59) } },
+      ] satisfies LifeGraphSnapshot['actions']),
       { id: id(), userId: USER, domain: 'calendar', actionType: 'calendar.reschedule', status: 'prepared', requiresApproval: true, approvalAvailable: true,
         idempotencyKey: 'suite:calendar_fix:preview', reason: 'Resolve a calendar clash', createdAt: stamp(), updatedAt: stamp(),
-        payload: { suiteProposal: 'calendar_fix', title: 'Equipment inventory', account: 'Sample calendar', timezone: graph.identity.timezone ?? 'UTC',
+        payload: { suiteProposal: 'calendar_fix', title: 'Equipment inventory', account: SAMPLE_CALENDAR, timezone: graph.identity.timezone ?? 'UTC',
           originalStartsAt: tomorrowAt(10), originalEndsAt: tomorrowAt(10, 30), startsAt: tomorrowAt(11), endsAt: tomorrowAt(11, 30) } },
       { id: id(), userId: USER, domain: 'calendar', actionType: 'calendar.reschedule', status: 'prepared', requiresApproval: true, approvalAvailable: true,
         idempotencyKey: 'suite:clear_day:preview', reason: 'Clear today to your minimum day', createdAt: stamp(), updatedAt: stamp(),
-        payload: { suiteProposal: 'clear_day', title: 'Choir planning call', account: 'Sample calendar', timezone: graph.identity.timezone ?? 'UTC', others: 2, notify: true,
+        payload: { suiteProposal: 'clear_day', title: 'Choir planning call', account: SAMPLE_CALENDAR, timezone: graph.identity.timezone ?? 'UTC', others: 2, notify: true,
           originalStartsAt: laterToday, originalEndsAt: new Date(Date.parse(laterToday) + 30 * 60_000).toISOString(), startsAt: tomorrowAt(9), endsAt: tomorrowAt(9, 30), expiresAt: new Date(Math.max(Date.parse(at(23, 59)), Date.parse(laterToday) + 30 * 60_000)).toISOString() } },
       { id: id(), userId: USER, domain: 'calendar', actionType: 'calendar.reschedule', status: 'verified', requiresApproval: false,
         idempotencyKey: 'autopilot:suite:clear_day:preview', reason: 'Clear today to your minimum day', createdAt: stamp(), updatedAt: stamp(), executedAt: stamp(),
@@ -244,7 +247,7 @@ function sampleSurroundings(graph: LifeGraphSnapshot): LifeGraphSnapshot {
       { id: id(), userId: USER, domain: 'calendar', actionType: 'calendar.create', status: 'prepared', requiresApproval: true, approvalAvailable: true,
         idempotencyKey: 'suite:goal_calendar:preview', reason: 'Make time for a goal step', createdAt: stamp(), updatedAt: stamp(),
         payload: { suiteProposal: 'goal_calendar', title: 'Edit the opening scene', detail: 'A rough cut of the first two minutes, ready to show one person.',
-          account: 'Sample calendar', timezone: graph.identity.timezone ?? 'UTC', startsAt: tomorrowAt(13), endsAt: tomorrowAt(13, 30), expiresAt: tomorrowAt(13) } },
+          account: SAMPLE_CALENDAR, timezone: graph.identity.timezone ?? 'UTC', startsAt: tomorrowAt(13), endsAt: tomorrowAt(13, 30), expiresAt: tomorrowAt(13) } },
       { id: id(), userId: USER, domain: 'life_graph', actionType: 'life_admin.defer', status: 'prepared', requiresApproval: true, approvalAvailable: true,
         idempotencyKey: 'suite:admin_defer:preview-missed', reason: 'Make room on a minimum day', createdAt: stamp(), updatedAt: stamp(),
         payload: { suiteProposal: 'missed_day', title: 'Pick up printer paper', timezone: graph.identity.timezone ?? 'UTC',
@@ -507,7 +510,7 @@ function coachTurn(body: { message?: string; choice?: never; sessionId?: string 
 
 const ACTIVITY = [
   ['personal_os.installed', 'user', 'Your Personal OS was installed'],
-  ['calendar.synced', 'connector', 'Sample calendar read: 2 events'],
+  ['calendar.synced', 'connector', `${SAMPLE_CALENDAR} read: 2 events`],
   ['radar.item_created', 'system', 'Radar noticed a calendar overlap'],
 ] as const;
 

@@ -24,7 +24,7 @@ A Player Mode (APM) is a daily planning app for busy adults with an AI coach: it
   1. Settings > Privacy & AI > Permissions & Autonomy > "Goal checklists and task moves": tap "Increase to" until "Right now" shows "Approve & execute".
   2. Today: pick 1 or 2 as the morning score, tap "Show my plan for today". A "Take a task off today" card offers to move "Pick up groceries for the week (sample)" to a later day. Tap "Approve" and the task moves.
   3. Radar shows the sample car insurance renewal.
-  4. Settings > Autopilot shows the standing rules, "Pause all Autopilot" and the done-list. It moves events only on a connected Google or Outlook calendar; emails and cancellations stay drafts sent on a tap.
+  4. Settings > Autopilot shows the standing rules, "Pause all Autopilot" and the done-list. It moves events only on a connected Google or Outlook calendar; sending email and cancellations are not switched on.
 - Report (1.2): every coach reply, plan item and Radar item has "Report this" > reason > "Reported".
 - Settings (round button, top right): Your plan has "Change plan" and "Restore purchases"; Privacy & AI covers AI use, connections, export and delete.
 - Account deletion: Settings > Delete account > "Delete my account" > "Delete everything". Erased within 24 hours; a demo sign-in recreates the demo account.

@@ -27,7 +27,7 @@ node scripts/pwa-head.mjs dist/index.html
 # Description, canonical, Open Graph and Twitter tags (per-route noindex is runtime: src/web/robots.ts).
 node scripts/seo-head.mjs dist/index.html
 grep -qF 'rel="canonical" href="https://app.aplayermode.com/"' dist/index.html || { echo "seo-head tags missing from dist/index.html"; exit 1; }
-for f in terms/index.html privacy/index.html delete-account/index.html privacy/consumer-health/index.html manifest.webmanifest icons/icon-512.png legal.css; do test -s "dist/$f" || { echo "missing dist/$f"; exit 1; }; done
+for f in terms/index.html privacy/index.html delete-account/index.html privacy/consumer-health/index.html manifest.webmanifest icons/icon-512.png legal.css fonts/Outfit_600SemiBold.ttf fonts/NunitoSans_400Regular.ttf fonts/NunitoSans_700Bold.ttf; do test -s "dist/$f" || { echo "missing dist/$f"; exit 1; }; done
 npx wrangler deploy --config wrangler.web.jsonc
 # Checkout health AFTER the deploy: the LIVE bundle must contain each Web Purchase Link (a deploy built without one
 # shows "Card payments open shortly"). Retried a few times while the new version propagates.

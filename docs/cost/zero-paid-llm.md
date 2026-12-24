@@ -30,7 +30,7 @@ dispatch time. That is the opt-in: spending is a deliberate act with a route id 
 default.
 
 Pinned by: every `modelId` in the `defaults` list of `scripts/evaluate-openrouter-routes.mjs`
-ends in `:free`; and every route in `COACHING_CANDIDATE_ROUTES`
+ends in `:free`, and with none listed the screen refuses to run; and every route in `COACHING_CANDIDATE_ROUTES`
 (`scripts/coaching-eval-cases.mjs`) declares both a `costClass` and a `pricePerMTok`, so no route
 can be priced silently.
 
