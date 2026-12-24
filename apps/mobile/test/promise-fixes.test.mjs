@@ -1,7 +1,7 @@
 // Promise audit fixes, 27 Nov 2026: each line a person reads is true in production.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -109,4 +109,20 @@ test('the Gmail gap is named wherever mail is offered (Outlook Mail only until G
   assert.doesNotMatch(store.description, /who you owe a reply/, 'reply-owed flags come from mail extraction, which has no approved route');
   const errors = await read('apps/mobile/src/api/errors.ts');
   assert.doesNotMatch(errors, /You can connect an Outlook calendar/, 'a Google failure never offers Outlook, which needs its own production keys');
+});
+
+// Members' minutes reset on the 1st (utcPeriodKey, UTC), not on the day a member is billed.
+test('no screen, email, page or store text says minutes reset on a billing month', async () => {
+  const folders = ['apps/mobile/app', 'apps/mobile/src', 'apps/mobile/store', 'apps/mobile/public', 'services/api/src',
+    ...(await readdir(join(root, 'packages'))).map((name) => `packages/${name}/src`)];
+  const files = [];
+  for (const folder of folders) {
+    for (const entry of await readdir(join(root, folder), { recursive: true, withFileTypes: true })) {
+      if (entry.isFile() && /\.(tsx?|mjs|json|html|md|txt)$/.test(entry.name)) files.push(join(entry.parentPath, entry.name));
+    }
+  }
+  assert.ok(files.some((file) => file.endsWith('LiveCallSession.tsx')), 'the live call screen was not read');
+  const wrong = [];
+  for (const file of files) if (/billing[\s-]+month/i.test(await readFile(file, 'utf8'))) wrong.push(file.slice(root.length));
+  assert.deepEqual(wrong, []);
 });
