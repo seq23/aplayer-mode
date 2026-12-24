@@ -1,0 +1,61 @@
+name: Web plans can be bought (daily)
+
+# The web plans are only checked when the web app is deployed by hand, so a dead checkout link
+# between two deploys would go unseen. This asks the live site once a day: every web product still
+# has a link, the link opens, the live bundle carries it, and RevenueCat still holds the product.
+# It reads only. It never presses pay.
+#
+# Required GitHub Actions secret: REVENUECAT_V2_SECRET_KEY
+
+on:
+  schedule:
+    - cron: "17 16 * * *" # daily 16:17 UTC, late morning Central; outside 07:00-10:00 Central in both seasons
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: web-plans-daily
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main'
+    name: Every web plan can be bought
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22.13.0
+
+      - run: npm ci
+
+      - name: Check the live web checkout for every plan
+        shell: bash
+        env:
+          REVENUECAT_V2_SECRET_KEY: ${{ secrets.REVENUECAT_V2_SECRET_KEY }}
+        run: |
+          set -Eeuo pipefail
+
+          # Without the key the script checks less and still passes: that is "not checked", not "OK".
+          if [ -z "${REVENUECAT_V2_SECRET_KEY}" ]; then
+            echo "REVENUECAT_V2_SECRET_KEY secret is not set"
+            exit 1
+          fi
+
+          node scripts/checkout-health.mjs --bundle https://app.aplayermode.com
+
+      - name: Open an issue if a plan could not be checked or bought
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          gh issue create -R "${GITHUB_REPOSITORY}" \
+            --title "A web plan may not be buyable ($(date -u +%F))" \
+            --body "The daily web plan check failed. The run log names the products and why: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID} . Run it by hand with: node scripts/checkout-health.mjs --bundle https://app.aplayermode.com"
