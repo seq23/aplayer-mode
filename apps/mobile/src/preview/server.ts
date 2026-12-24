@@ -46,6 +46,8 @@ const OFF = { error: 'preview', message: 'This is switched off in the preview. I
 interface State {
   consents: ConsentState;
   draft: ApiIntakeDraft | null;
+  /** Forwarding by email: the count of addresses issued, absent when off. */
+  forwarding?: number;
   graph: LifeGraphSnapshot;
   mode: ModeState;
   coach?: { id: string; session: CoachSessionState; messages: string[] };
@@ -521,6 +523,15 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
   const consents = () => ({ consents: s.consents, healthPolicyVersion: CONSUMER_HEALTH_POLICY_VERSION });
   const graph = (change: Partial<LifeGraphSnapshot>) => { s.graph = { ...s.graph, ...change }; return userState(); };
   const os = (change: Partial<NonNullable<LifeGraphSnapshot['personalOS']>>) => (s.graph.personalOS ? graph({ personalOS: { ...s.graph.personalOS, ...change, updatedAt: stamp() } }) : userState());
+
+  // Forwarding by email: the preview shows the screen with the switch on, so it can be walked. No mail arrives.
+  const forwarding = () => ({
+    available: true, consented: Boolean(s.forwarding), on: Boolean(s.forwarding), address: s.forwarding ? `me+sample${s.forwarding}@in.aplayermode.com` : null,
+    mailbox: s.forwarding ? PREVIEW_REVIEW_EMAIL : null, paused: false, unreadLast30Days: 0, subscriptions: [],
+  });
+  if (is('GET', 'mail-forwarding')) return forwarding();
+  if (is('POST', 'mail-forwarding')) { s.forwarding = (s.forwarding ?? 0) + (s.forwarding && !body.newAddress ? 0 : 1); return forwarding(); }
+  if (is('DELETE', 'mail-forwarding')) { delete s.forwarding; return { ok: true }; }
 
   // Identity, consent, setup
   if (is('GET', 'me/today')) return userState();

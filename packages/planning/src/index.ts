@@ -214,3 +214,4 @@ export * from './intake/profile.js';
 export * from './intake/draft.js';
 export * from './intake/interview.js';
 export * from './intake/healthData.js';
+export * from './mailForwarding.js';

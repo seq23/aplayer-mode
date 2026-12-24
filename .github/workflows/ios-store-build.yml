@@ -36,13 +36,13 @@ jobs:
           [ "$HAS_EXPO_TOKEN" = "true" ] || { echo "NAMED STOP [EXPO_TOKEN_MISSING] set the EXPO_TOKEN repo secret"; exit 1; }
           [ "$HAS_ASC_KEY" = "true" ] || { echo "NAMED STOP [ASC_KEY_MISSING] set ASC_API_KEY_P8, ASC_API_KEY_ID, ASC_API_ISSUER_ID from the vault"; exit 1; }
           echo "IPA=$RUNNER_TEMP/app.ipa" >> "$GITHUB_ENV"
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Use the newest Xcode on the runner
         run: |
           XCODE=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
           sudo xcode-select -s "$XCODE"
           xcodebuild -version
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22.13.0
       - run: npm install --legacy-peer-deps --no-audit --no-fund

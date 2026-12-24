@@ -52,11 +52,11 @@ jobs:
           [ "$HAS_EXPO_TOKEN" = "true" ] || { echo "NAMED STOP [EXPO_TOKEN_MISSING] set the EXPO_TOKEN repo secret"; exit 1; }
           [ "$HAS_PLAY_KEY" = "true" ] || { echo "NAMED STOP [GOOGLE_PLAY_UPLOAD_SA_JSON_MISSING] set the repo secret from the vault"; exit 1; }
           echo "AAB=$RUNNER_TEMP/app.aab" >> "$GITHUB_ENV"
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22.13.0
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
         with:
           distribution: temurin
           java-version: '17'
@@ -108,7 +108,7 @@ jobs:
           keytool -genkeypair -keystore "$RUNNER_TEMP/capture.jks" -storepass capture -keypass capture -alias capture -keyalg RSA -dname CN=capture -validity 2 >/dev/null 2>&1
           java -jar "$RUNNER_TEMP/bundletool.jar" build-apks --bundle "$AAB" --output "$RUNNER_TEMP/u.apks" --mode=universal --ks "$RUNNER_TEMP/capture.jks" --ks-pass pass:capture --ks-key-alias capture --key-pass pass:capture
           unzip -o -q "$RUNNER_TEMP/u.apks" universal.apk -d "$RUNNER_TEMP/capture"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: capture-apk
           path: ${{ runner.temp }}/capture/universal.apk
@@ -151,8 +151,8 @@ jobs:
       contents: read
       actions: read
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: capture-apk
           path: ${{ runner.temp }}/apk
@@ -192,7 +192,7 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim
           script: bash scripts/live-call-test.sh android "${{ runner.temp }}/apk/universal.apk" "${{ runner.temp }}/capture/live-call"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: paywall-capture
