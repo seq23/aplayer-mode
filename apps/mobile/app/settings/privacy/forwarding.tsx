@@ -70,7 +70,7 @@ export default function ForwardingScreen() {
             <Pill tone={state.paused ? 'warning' : 'success'}>{state.paused ? 'Paused' : 'On'}</Pill>
             {state.paused ? <Body>Too many messages in an hour could not be accepted, so this address is paused. Get a new address to start again.</Body> : null}
             <Label>Your private address</Label>
-            <Body strong>{state.address}</Body>
+            <TextField value={state.address} />
             <Muted>Keep it to yourself. Only mail sent from {mailbox} is accepted.</Muted>
           </Card>
           <SectionTitle>How to forward one email</SectionTitle>

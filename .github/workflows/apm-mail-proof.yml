@@ -25,7 +25,7 @@ jobs:
       - name: The sync test with the fix removed (expected red)
         working-directory: services/api
         run: node --test test/email-sync-gateway-worker.test.mjs
-      - name: The words test with the header title removed (expected red)
+      - name: The words test with the address back in a one-line box (expected red)
         if: always()
         working-directory: apps/mobile
         run: node --test test/mail-forwarding-words.test.mjs
