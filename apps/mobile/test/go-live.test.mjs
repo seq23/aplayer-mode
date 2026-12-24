@@ -53,7 +53,7 @@ test('the legal pages use the app fonts and muted ink, from files on this site',
 });
 
 test('the legal pages are real, dated, and name the entity and contact', async () => {
-  const dated = { 'public/terms/index.html': '2026-12-22', 'public/privacy/index.html': '2026-12-23', 'public/privacy/consumer-health/index.html': '2026-10-08' };
+  const dated = { 'public/terms/index.html': '2026-12-24', 'public/privacy/index.html': '2026-12-24', 'public/privacy/consumer-health/index.html': '2026-10-08' };
   for (const [page, date] of Object.entries(dated)) {
     const html = await read(page);
     assert.match(html, new RegExp(`Last updated ${date}`));
@@ -67,6 +67,13 @@ test('the legal pages are real, dated, and name the entity and contact', async (
   for (const must of [/No free trial/, /Autopilot never spends your money/, /not medical/i, /auto-renew/i, /pay by card/, /Settings → Plan → Manage subscription/, /988/, /roles played by software, not people/]) assert.match(terms, must);
   // Card checkout is live (web app and Android download): the Terms may never again say the web app does not sell.
   assert.doesNotMatch(terms, /web app does not sell subscriptions/);
+  // Email drafting and sending are switched off (ACTION_EMAIL_EXECUTION is not set): neither legal page may promise them.
+  const promises = /APM drafts|drafts an email|drafts or sends|with your calendar and email|suggestions and drafts/i;
+  for (const page of ['public/terms/index.html', 'public/privacy/index.html']) {
+    const html = await read(page);
+    assert.doesNotMatch(html, promises, page);
+    assert.match(html, /Drafting and sending email are not switched on yet/, page);
+  }
   const privacy = await read('public/privacy/index.html');
   for (const must of [/OpenRouter/, /ElevenLabs/, /Tavus/, /not zero-data-retention/, /United States/, /Export/, /Delete/, /Limited Use/, /Stripe/, /Microsoft Clarity/, /aplayermode\.com/]) assert.match(privacy, must);
   // The privacy policy links the consumer health data policy (owner, 8 Oct 2026), and states the 18+ confirmation.
