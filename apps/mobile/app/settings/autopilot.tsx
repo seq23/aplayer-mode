@@ -4,7 +4,7 @@ import { View } from 'react-native';
 import type { AutopilotActionClass, AutopilotDoneItem, AutopilotRule, AutopilotRuleConstraints } from '@apm/domain';
 import { autopilotFailureSentence } from '@apm/domain';
 import { autonomyLabels } from '@apm/policy';
-import { permissionWords, RULE_WORDS, RUN_WORDS } from '../../src/content/words';
+import { permissionWords, RULE_WORDS, RUN_WORDS, wordFor } from '../../src/content/words';
 import { Body, Button, Card, CardTitle, Chip, ErrorState, KeyValue, ListItem, Pill, Screen, SectionTitle, TextField, uiStyles } from '../../src/components/ui';
 import { TimePicker } from '../../src/components/TimePickerField';
 import {
@@ -269,7 +269,7 @@ export default function AutopilotScreen() {
         <Card key={item.executionId ?? item.actionId} tone={item.kind === 'stopped' ? 'warning' : item.status === 'failed' ? 'danger' : 'default'}>
           <View style={uiStyles.row}>
             <CardTitle>{item.summary}</CardTitle>
-            <Pill tone={item.kind === 'stopped' || item.status === 'failed' ? 'warning' : undefined}>{item.kind === 'stopped' ? RUN_WORDS.needs_you : RUN_WORDS[item.status]}</Pill>
+            <Pill tone={item.kind === 'stopped' || item.status === 'failed' ? 'warning' : undefined}>{item.kind === 'stopped' ? RUN_WORDS.needs_you : wordFor(RUN_WORDS, item.status)}</Pill>
           </View>
           <KeyValue label="When" value={new Date(item.at).toLocaleTimeString()} />
           {item.stoppedReason === 'payment_required' ? <Body muted>It asked for a card or deposit, so APM stopped. It is waiting in your life areas for your decision.</Body> : null}
@@ -315,7 +315,7 @@ export default function AutopilotScreen() {
               <Card tone={rule.status === 'paused' || expired ? 'warning' : 'default'}>
                 <View style={uiStyles.row}>
                   <CardTitle>Your rule</CardTitle>
-                  <Pill tone={rule.status === 'active' && !expired ? undefined : 'warning'}>{RULE_WORDS[expired ? 'expired' : rule.status]}</Pill>
+                  <Pill tone={rule.status === 'active' && !expired ? undefined : 'warning'}>{wordFor(RULE_WORDS, expired ? 'expired' : rule.status)}</Pill>
                 </View>
                 <Body>{describe(rule)}</Body>
                 <KeyValue label="Expires" value={new Date(rule.expiresAt).toLocaleDateString()} />
@@ -431,7 +431,7 @@ export default function AutopilotScreen() {
         <Card key={run.id}>
           <View style={uiStyles.row}>
             <CardTitle>{overview.supported.find((p) => p.actionClass === run.actionClass)?.label ?? run.actionClass}</CardTitle>
-            <Pill tone={run.status === 'failed' ? 'warning' : undefined}>{RUN_WORDS[run.status]}</Pill>
+            <Pill tone={run.status === 'failed' ? 'warning' : undefined}>{wordFor(RUN_WORDS, run.status)}</Pill>
           </View>
           {run.proposedStartsAt ? <KeyValue label="When" value={new Date(run.proposedStartsAt).toLocaleString()} /> : null}
           <KeyValue label="Ran" value={new Date(run.claimedAt).toLocaleString()} />

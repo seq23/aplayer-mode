@@ -62,7 +62,7 @@ import { webCheckoutAllowed } from '../../src/billing/distribution';
 import { plainError } from '../../src/api/errors';
 import { askForRatingAfterWin } from '../../src/askForRating';
 import { greetingLine, hourIn, todayLine } from '../../src/content/greeting';
-import { GATE_WORDS, ITEM_KIND_WORDS, MODE_WORDS, TODAY_COPY, VERDICT_WORDS, lockedLines, radarTag, shortDate, todaySubtitle } from '../../src/content/words';
+import { GATE_WORDS, ITEM_KIND_WORDS, MODE_WORDS, TODAY_COPY, VERDICT_WORDS, lockedLines, radarTag, shortDate, todaySubtitle, wordFor } from '../../src/content/words';
 
 function timeLabel(value?: string) {
   if (!value) return undefined;
@@ -151,7 +151,7 @@ export default function TodayScreen() {
     <Card key={item.id} tone={item.kind === 'plan_action' ? 'accent' : 'default'}>
       {label ? <Label tone="accent">{label}</Label> : null}
       <Row wrap gap="xs">
-        <Pill tone={item.status === 'done' ? 'success' : 'neutral'}>{item.status === 'done' ? 'Done' : item.scope === 'mvd' ? 'Minimum version' : ITEM_KIND_WORDS[item.kind]}</Pill>
+        <Pill tone={item.status === 'done' ? 'success' : 'neutral'}>{item.status === 'done' ? 'Done' : item.scope === 'mvd' ? 'Minimum version' : wordFor(ITEM_KIND_WORDS, item.kind)}</Pill>
         {item.durationMinutes ? <Pill>{`${item.durationMinutes} min`}</Pill> : null}
         {areaShort(item.pillar) ? <Pill>{areaShort(item.pillar)}</Pill> : null}
       </Row>
@@ -521,7 +521,7 @@ export default function TodayScreen() {
                 </Stack>
               ))}
               {reviewRows.length ? <PillarRollUpLine graph={graph} review={reviewRows.map((row) => ({ ...row, score: scoreOf(row.pillar) }))} recovery={recovery} /> : null}
-              <KeyValue label="How APM scores today" value={VERDICT_WORDS[todayLoop.closePreview.computedVerdict] ?? 'Missed'} />
+              <KeyValue label="How APM scores today" value={wordFor(VERDICT_WORDS, todayLoop.closePreview.computedVerdict)} />
               {todayLoop.checkedIn ? (
                 <>
                   <Label>Your call (optional: you have the final say)</Label>
@@ -563,7 +563,7 @@ function ContinuityStrip({ days }: { days: ReadonlyArray<{ day: string; verdict?
     <Card tone="muted">
       <Label>Last 7 days</Label>
       <Row gap="sm" wrap>
-        {days.map((d) => <Icon key={d.day} name={icon(d.verdict)} size={22} tone={tone(d.verdict)} label={`${shortDate(d.day)}: ${d.verdict ? VERDICT_WORDS[d.verdict] : 'not closed'}`} />)}
+        {days.map((d) => <Icon key={d.day} name={icon(d.verdict)} size={22} tone={tone(d.verdict)} label={`${shortDate(d.day)}: ${d.verdict ? wordFor(VERDICT_WORDS, d.verdict) : 'not closed'}`} />)}
       </Row>
       <Row gap="sm" wrap>
         <Row gap="xxs"><Icon name="check-circle" size={14} tone="success" /><Small tone="inkMuted">Full day</Small></Row>

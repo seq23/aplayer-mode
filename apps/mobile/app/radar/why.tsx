@@ -12,7 +12,7 @@ import {
 } from '../../src/components/ui';
 import { CalendarFlexibility } from '../../src/components/CalendarFlexibility';
 import { useSession } from '../../src/state/session';
-import { radarTag, SOURCE_WORDS } from '../../src/content/words';
+import { radarTag, SOURCE_WORDS, wordFor } from '../../src/content/words';
 import { useLifeGraph } from '../../src/state/lifeGraph';
 
 const reasonText: Record<string, string> = {
@@ -82,7 +82,7 @@ export default function RadarWhyScreen() {
         {item.sourceRefs.map((source, index) => (
           <KeyValue
             key={`${source.sourceType}-${source.sourceRef ?? index}`}
-            label={SOURCE_WORDS[source.sourceType]}
+            label={wordFor(SOURCE_WORDS, source.sourceType)}
             value={source.label ?? source.sourceRef ?? 'What APM already knew'}
           />
         ))}

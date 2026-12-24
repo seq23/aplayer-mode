@@ -249,7 +249,7 @@ test('the Radar explanation and your data show no engine ids', async () => {
   const data = await screen('app/settings/privacy/data.tsx');
   assert.doesNotMatch(data, /value=\{[a-zA-Z]+\.provenance\.sourceType\}|\{[a-zA-Z]+\.provenance\.(kind|sourceType)\}<\/Pill>|value=\{commitment\.status\}|label="Pillar"|goal\.health\.replace/);
   const debrief = await screen('src/components/review/WeeklyDebriefSections.tsx');
-  assert.match(debrief, /Source: \$\{SOURCE_WORDS\[item\.sourceType\]\}/);
+  assert.match(debrief, /Source: \$\{wordFor\(SOURCE_WORDS, item\.sourceType\)\}/);
   const plan = await screen('app/settings/plan.tsx');
   assert.doesNotMatch(plan, /turns`/);
 });
@@ -308,8 +308,8 @@ test('Life areas and the data screen say kinds and states in words, not engine v
   for (const path of ['app/settings/life.tsx', 'app/settings/privacy/data.tsx']) {
     const source = await screen(path);
     assert.doesNotMatch(source, /item\.kind\.replaceAll|[>=]\{item\.status\}|User stated|canonical|life-area state|Correction requirement/, path);
-    assert.match(source, /\{LIFE_KIND_WORDS\[item\.kind\]\}/, path);
-    assert.match(source, /LIFE_STATUS_WORDS\[item\.status\]/, path);
+    assert.match(source, /\{wordFor\(LIFE_KIND_WORDS, item\.kind\)\}/, path);
+    assert.match(source, /wordFor\(LIFE_STATUS_WORDS, item\.status\)/, path);
   }
   assert.match(await screen('app/settings/life.tsx'), /value=\{repeatWords\(item\.recurrence\)\}/);
   for (const word of [...Object.values(words.LIFE_KIND_WORDS), ...Object.values(words.LIFE_STATUS_WORDS)]) assert.match(word, /^[A-Z][a-z ]+$/);
@@ -319,4 +319,33 @@ test("Life areas' boxes keep their name on screen", async () => {
   const boxes = (await screen('app/settings/life.tsx')).split('\n').filter((line) => line.includes('<TextField'));
   assert.equal(boxes.length, 10);
   for (const box of boxes) assert.match(box, / label="[^"]{6,}"/);
+});
+
+const LABELS = { 0: 'Observe', 1: 'Remind', 2: 'Recommend', 3: 'Prepare', 4: 'Approve & execute', 5: 'Autopilot' };
+
+test('a value this build does not know is written as its own words', () => {
+  assert.equal(words.wordFor(words.SOURCE_WORDS, 'apple_health'), 'Apple health');
+  assert.equal(words.wordFor(words.RUN_WORDS, 'constructor'), 'Constructor');
+  assert.equal(words.wordFor(words.RUN_WORDS, 'needs_you'), 'Needs you');
+});
+
+test('a missing or empty value reads Not known, never blank or "undefined"', () => {
+  for (const value of [undefined, null, '', '_']) assert.equal(words.wordFor(words.KNOWN_WORDS, value), 'Not known');
+  assert.equal(words.permissionWords(6, LABELS), 'Not known');
+});
+
+test('a repeat frequency this build does not know is written as words', () => {
+  assert.equal(words.repeatWords({ frequency: 'every_quarter', interval: 2 }), 'Every quarter');
+});
+
+test('no screen reads a word map by itself without a fallback', async () => {
+  const files = [
+    'app/(tabs)/today.tsx', 'app/diary.tsx', 'app/radar/why.tsx', 'app/settings/autopilot.tsx', 'app/settings/life.tsx',
+    'app/settings/privacy/data.tsx', 'src/components/review/WeeklyDebriefSections.tsx', 'src/content/words.ts',
+  ];
+  for (const file of files) {
+    const bare = [...(await screen(file)).matchAll(/[A-Z_]+_WORDS\[[^\]]*\](?!\s*\?\?)/g)].map((match) => match[0]);
+    // The diary's mode list is this build's own ids, not a server value.
+    assert.deepEqual(bare.filter((read) => read !== 'DIARY_KIND_WORDS[id]'), [], file);
+  }
 });

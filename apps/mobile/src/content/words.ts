@@ -92,6 +92,16 @@ export const PROMISE_STATUS_WORDS: Readonly<Record<CommitmentStatus, string>> = 
   corrected: 'Corrected', deferred: 'Put off for later',
 };
 
+/**
+ * The word for a value the server sent. The server can be newer than the installed app, so a
+ * value this build does not know is written as its own words: never blank, never "undefined".
+ */
+export function wordFor<K extends string>(map: Readonly<Record<K, string>>, value: K): string {
+  if (Object.prototype.hasOwnProperty.call(map, value)) return map[value];
+  const words = String(value ?? '').replaceAll('_', ' ').trim();
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : 'Not known';
+}
+
 /** What one Autopilot run came to. `claimed` is a run APM has started and not finished. */
 export const RUN_WORDS: Readonly<Record<AutopilotDoneItem['status'], string>> = {
   claimed: 'Started', verified: 'Done', failed: 'Did not work', reverted: 'Undone', needs_you: 'Needs you',
@@ -114,13 +124,15 @@ export const LIFE_STATUS_WORDS: Readonly<Record<LifeAdminStatus, string>> = {
 /** "Every year", "Every 2 weeks": never "Every 1 yearly". */
 export function repeatWords({ frequency, interval = 1 }: LifeAdminItem['recurrence']): string {
   if (!frequency) return 'No';
-  const unit = { daily: 'day', weekly: 'week', monthly: 'month', yearly: 'year' }[frequency];
+  const units: Readonly<Record<string, string>> = { daily: 'day', weekly: 'week', monthly: 'month', yearly: 'year' };
+  if (!Object.prototype.hasOwnProperty.call(units, frequency)) return wordFor(units, frequency);
+  const unit = units[frequency];
   return interval === 1 ? `Every ${unit}` : `Every ${interval} ${unit}s`;
 }
 
 /** The permission she gave for one kind of action. 0 is none at all, never a number. */
 export function permissionWords(level: AutonomyLevel, labels: Readonly<Record<AutonomyLevel, string>>): string {
-  return level === 0 ? 'Not given' : labels[level];
+  return level === 0 ? 'Not given' : labels[level] ?? 'Not known';
 }
 
 /** The plan line in Settings and the account menu while there is no plan answer: never a guess. */
@@ -198,7 +210,7 @@ const SEVERITY_WORDS: Readonly<Record<string, string>> = { low: '', medium: '', 
 /** "Slipping · important", never "slipping · high". */
 export function radarTag(type: string, severity: string): string {
   const what = RADAR_TYPE_WORDS[type] ?? 'Heads up';
-  const how = SEVERITY_WORDS[severity];
+  const how = wordFor(SEVERITY_WORDS, severity);
   return how ? `${what} · ${how}` : what;
 }
 

@@ -5,7 +5,7 @@ import type { LifeAdminItem, LifeAdminKind, LifeRelationship } from '@apm/domain
 import { Body, Button, Card, CardTitle, ChoiceRow, ErrorState, Fill, KeyValue, Muted, Pill, Row, Screen, SectionTitle, TextField, uiStyles } from '../../src/components/ui';
 import { useLifeGraph } from '../../src/state/lifeGraph';
 import { PLAN_PRICES } from '@apm/policy';
-import { dayWords, LIFE_KIND_WORDS, LIFE_STATUS_WORDS, repeatWords } from '../../src/content/words';
+import { dayWords, LIFE_KIND_WORDS, LIFE_STATUS_WORDS, repeatWords, wordFor } from '../../src/content/words';
 import { plainError } from '../../src/api/errors';
 
 const kinds = (Object.entries(LIFE_KIND_WORDS) as Array<[LifeAdminKind, string]>).map(([id, label]) => ({ id, label }));
@@ -425,8 +425,8 @@ export default function LifeOsScreen() {
           {activeItems.map((item) => (
             <Card key={item.id} tone={item.importance >= 4 ? 'warning' : 'default'}>
               <View style={uiStyles.row}>
-                <Pill>{LIFE_KIND_WORDS[item.kind]}</Pill>
-                <Pill>{LIFE_STATUS_WORDS[item.status]}</Pill>
+                <Pill>{wordFor(LIFE_KIND_WORDS, item.kind)}</Pill>
+                <Pill>{wordFor(LIFE_STATUS_WORDS, item.status)}</Pill>
               </View>
               <CardTitle>{item.title}</CardTitle>
               {item.startsAt ? <KeyValue label="Scheduled" value={dayWords(formatDate(item.startsAt, timezone)) || 'Not set'} /> : null}
