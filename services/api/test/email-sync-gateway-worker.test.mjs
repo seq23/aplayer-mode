@@ -130,7 +130,7 @@ test('mail reading off (no vetted route may extract): no mail is fetched and no 
   try {
     const result = await email.syncEmailSignals({ env, accessToken: 'jwt', userId: USER, connectionId: CONN });
     assert.deepEqual(result, { provider: 'microsoft', messagesProcessed: 0, signalsStored: 0 });
-    assert.ok(!seen.some((call) => call.includes('graph.microsoft.com')), 'no mail is fetched');
+    assert.ok(!seen.some((call) => new URL(call.split(' ')[1]).hostname === 'graph.microsoft.com'), 'no mail is fetched');
     assert.ok(!seen.some((call) => call.startsWith('PATCH')), 'no sync is claimed');
   } finally { globalThis.fetch = original; }
 });
