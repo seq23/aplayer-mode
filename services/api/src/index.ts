@@ -692,12 +692,13 @@ app.get('/v1/mail-forwarding', async (c) => {
   return c.json(await getForwarding(c.env as ApiEnv, user.id));
 });
 
-// Turn on, or { "newAddress": true } to kill the old address and issue another.
+// Turn on, or { "newAddress": true } to kill the old address and issue another. A first turn-on also
+// carries { "consentVersion" }: the wording the member just agreed to.
 app.post('/v1/mail-forwarding', async (c) => {
   const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
   const body = await c.req.json().catch(() => ({}));
   try {
-    return c.json(await turnOnForwarding(c.env as ApiEnv, user, body?.newAddress === true));
+    return c.json(await turnOnForwarding(c.env as ApiEnv, user, body?.newAddress === true, body?.consentVersion));
   } catch (error) {
     if (error instanceof MailForwardingError) return c.json({ error: error.code }, error.status);
     throw error;

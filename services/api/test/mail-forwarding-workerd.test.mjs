@@ -46,6 +46,8 @@ let h; let mf;
 /** What the outside world does this test: the model's answer and which part is down. */
 const world = { answer: {}, modelStatus: 200, dbDown: false, modelCalls: [], fetches: 0 };
 const users = new Map();
+const itemsAsked = (call) => JSON.parse(call.messages[1].content.match(/\[\{"id".*?\}\]/s)[0]);
+const clearAll = (items) => ({ items: items.map(({ id }) => ({ id, asksForMoney: false })) });
 
 const json = (value, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } });
 const where = (params, values) => {
@@ -113,15 +115,20 @@ async function outside(request) {
   world.fetches += 1;
   if (url.hostname === 'openrouter.ai') {
     world.modelCalls.push(JSON.parse(await request.text()));
-    if (world.modelStatus !== 200) return json({ error: { message: 'CANARY-PROVIDER-ERROR' } }, world.modelStatus);
-    return json({ choices: [{ message: { content: typeof world.answer === 'string' ? world.answer : JSON.stringify(world.answer) } }], usage: { prompt_tokens: 5, completion_tokens: 5, cost: 0.0001 } });
+    const call = world.modelCalls.at(-1);
+    // The second reader (money) answers on its own; by default it clears every item.
+    const money = call.response_format?.json_schema?.name === 'apm_money_requests';
+    const status = money ? world.moneyStatus : world.modelStatus;
+    if (status !== 200) return json({ error: { message: 'CANARY-PROVIDER-ERROR' } }, status);
+    const answer = money ? world.money(itemsAsked(call)) : world.answer;
+    return json({ choices: [{ message: { content: typeof answer === 'string' ? answer : JSON.stringify(answer) } }], usage: { prompt_tokens: 5, completion_tokens: 5, cost: 0.0001 } });
   }
   if (url.hostname !== 'example.supabase.co') return json({ error: 'unexpected host' }, 599);
   if (url.pathname === '/auth/v1/user') {
     const user = users.get(request.headers.get('authorization').slice(7));
     return user ? json(user) : json({}, 401);
   }
-  if (world.dbDown) return json({ message: 'CANARY-DB-ERROR' }, 503);
+  if (world.dbDown || (world.consentDown && url.pathname.endsWith('/consent_records'))) return json({ message: 'CANARY-DB-ERROR' }, 503);
   try {
     return await postgrest(url, request.method, request.headers, await request.text());
   } catch (error) {
@@ -147,6 +154,8 @@ const route = (user, method, path, body, env = ON) => call({ op: 'route', method
 const count = async (table, userId) => (await h.admin(`select count(*)::int as n from public.${table} where user_id = $1`, [userId])).rows[0].n;
 const outcomes = async (userId) => (await h.admin('select outcome from public.mail_forwarding_receipts where user_id = $1 order by created_at', [userId])).rows.map((row) => row.outcome);
 
+// The wording's version, pinned here: a new version must be a deliberate change in both places.
+const CONSENT = '2026-12-23';
 let seq = 0;
 /** A member on a paid plan with forwarding turned on through the real route. */
 async function member({ plan = 'life_os', on = true } = {}) {
@@ -159,7 +168,7 @@ async function member({ plan = 'life_os', on = true } = {}) {
   const user = { id, email, token };
   if (on) {
     await h.admin(`update public.subscription_entitlements set plan = 'life_os' where user_id = $1`, [id]);
-    const turned = await route(user, 'POST', '/v1/mail-forwarding');
+    const turned = await route(user, 'POST', '/v1/mail-forwarding', { consentVersion: CONSENT });
     assert.equal(turned.status, 200, JSON.stringify(turned));
     user.address = turned.body.address;
     await h.admin('update public.subscription_entitlements set plan = $2 where user_id = $1', [id, plan]);
@@ -180,7 +189,7 @@ function forward(user, body, { headers = [stamp()], from = user.email, subject =
   return [...head, ...content, ''].join('\r\n');
 }
 const send = (user, raw, extra = {}) => call({ op: 'email', to: user.address, raw, env: ON, ...extra });
-const reset = (answer = { signals: [], subscriptions: [] }) => Object.assign(world, { answer, modelStatus: 200, dbDown: false, modelCalls: [], fetches: 0 });
+const reset = (answer = { signals: [], subscriptions: [] }) => Object.assign(world, { answer, modelStatus: 200, moneyStatus: 200, money: clearAll, dbDown: false, consentDown: false, modelCalls: [], fetches: 0 });
 
 const ASK = 'Can you send the signed proposal by Friday?';
 const BODY = `---------- Forwarded message ---------\r\nFrom: Client <client@example.com>\r\n\r\nHi, CANARYBODY here. ${ASK}\r\nThanks`;
@@ -199,8 +208,9 @@ test('a hand forward becomes the same commitment Outlook mail makes, on the no-t
   assert.match(commitment[0].source_ref, /^fwd:[0-9a-f]{64}$/);
   // A due date on the far side of the 1 November clock change keeps the offset the model gave.
   assert.equal(new Date(commitment[0].due_at).toISOString(), '2026-11-06T23:00:00.000Z');
-  assert.equal(world.modelCalls.length, 1);
-  const sent = world.modelCalls[0];
+  assert.equal(world.modelCalls.length, 2, 'one read, then the money check');
+  const [sent, checked] = world.modelCalls;
+  assert.deepEqual([checked.model, checked.provider], [sent.model, sent.provider], 'the money check uses the same pinned no-training route');
   assert.match(sent.model, /mistral/i);
   assert.equal(sent.provider.data_collection, 'deny');
   assert.match(JSON.stringify(sent.messages), /-0500/, 'the member\'s own offset reaches the model');
@@ -296,11 +306,6 @@ test('mail text cannot invent an ask, carry a link onto the screen or ask for mo
     ask({ summary: 'Open https://attacker.example/pay now' }),
     ask({ summary: 'Call +1 (555) 010-9999 today' }),
     ask({ summary: 'Pay the invoice', asksForMoney: true }),
-    // The model's flag says no money; code reads the words anyway.
-    ask({ summary: 'Wire funds to acct 1234' }),
-    ask({ summary: 'Buy gift cards for the client today' }),
-    ask({ summary: 'Send $500 to the vendor today' }),
-    ask({ summary: 'Handle this for the client', quote: 'Please pay the deposit by Friday.' }),
     ask({ summary: 'Unsure ask', confidence: 0.4 }),
     ask({ summary: 'The real ask' }),
   ], subscriptions: [{ service: 'Ghost Service', amount: 9, currency: 'USD', date: '2026-10-30', cadence: 'monthly', finding: 'price_rise', quote: ASK, confidence: 0.9 }] });
@@ -394,6 +399,36 @@ test('floods, oversized and deeply nested mail are stopped before parsing or a m
   assert.equal(world.modelCalls.length, 0);
 });
 
+test('money asks are stopped by a second reader, whatever the first one flagged', async () => {
+  const user = await member();
+  reset({ signals: [ask({ summary: 'Settle up with the vendor' }), ask({ summary: 'The real ask' })], subscriptions: [] });
+  // Both flagged "no money" by the first read; the second reads the email and refuses one.
+  world.money = (items) => ({ items: items.map(({ id, summary }) => ({ id, asksForMoney: summary === 'Settle up with the vendor' })) });
+  await send(user, forward(user, BODY));
+  const titles = (await h.admin('select summary from public.message_signals where user_id = $1', [user.id])).rows.map((row) => row.summary);
+  assert.deepEqual(titles, ['The real ask']);
+  assert.match(world.modelCalls[1].messages[1].content, /CANARYBODY/, 'the second reader judges against the email itself');
+  reset({ signals: [], subscriptions: [] });
+  await send(user, forward(user, BODY));
+  assert.equal(world.modelCalls.length, 1, 'nothing to check, no second call');
+});
+
+test('the money check being down, garbled or incomplete keeps nothing: never "no money request"', async () => {
+  for (const broken of [{ moneyStatus: 500 }, { money: () => 'sure, all fine' }, { money: () => ({ items: [] }) }, { money: () => ({ items: [{ id: 0 }] }) }]) {
+    const user = await member();
+    reset({ signals: [ask(), ask({ summary: 'The second ask' })], subscriptions: [] });
+    Object.assign(world, broken);
+    const raw = forward(user, BODY);
+    const first = await send(user, raw);
+    assert.equal(first.threw, 'mail_forwarding_temporary', JSON.stringify(broken));
+    const second = await send(user, raw);
+    assert.equal(second.rejected, 'This address does not accept mail.');
+    assert.equal(await count('message_signals', user.id), 0);
+    assert.deepEqual(await outcomes(user.id), ['retry', 'dropped_failed']);
+    assert.doesNotMatch(first.logs.join('\n') + second.logs.join('\n'), /CANARY|Send the signed/);
+  }
+});
+
 test('an outage drops and counts: never stored raw, never accepted unproven, never quoted in a log', async () => {
   const user = await member();
   reset({ signals: [ask()], subscriptions: [] });
@@ -483,4 +518,68 @@ test('account deletion takes every forwarding table with it; old rows are swept'
   assert.equal(await count('mail_forwarding_receipts', user.id) + await count('mail_forwarding_subscription_facts', user.id), 0);
   await h.admin('delete from auth.users where id = $1', [user.id]);
   for (const table of tables) assert.equal(await count(table, user.id), 0, table);
+});
+
+const consents = async (userId) => (await h.admin(`select decision, policy_version from public.consent_records
+  where user_id = $1 and kind = 'mail_forwarding' order by recorded_at, id`, [userId])).rows;
+
+test('no address until the member agrees to the wording in force, and the server keeps the record', async () => {
+  reset();
+  const user = await member({ on: false });
+  for (const body of [undefined, {}, { consentVersion: true }, { consentVersion: '2026-01-01' }, { consented: true, newAddress: true }]) {
+    const refused = await route(user, 'POST', '/v1/mail-forwarding', body);
+    assert.equal(refused.status, 403, JSON.stringify(body));
+    assert.equal(refused.body.error, 'mail_forwarding_consent_required');
+  }
+  assert.equal(await count('mail_forwarding_addresses', user.id), 0);
+  assert.deepEqual(await consents(user.id), []);
+  assert.equal((await route(user, 'GET', '/v1/mail-forwarding')).body.consented, false);
+
+  const agreed = await route(user, 'POST', '/v1/mail-forwarding', { consentVersion: CONSENT });
+  assert.equal(agreed.status, 200, JSON.stringify(agreed));
+  assert.equal(agreed.body.consented, true);
+  assert.deepEqual(await consents(user.id), [{ decision: 'granted', policy_version: CONSENT }]);
+  // A new address under a standing yes asks nothing again and writes nothing more.
+  assert.equal((await route(user, 'POST', '/v1/mail-forwarding', { newAddress: true })).status, 200);
+  assert.equal((await consents(user.id)).length, 1);
+  await assert.rejects(h.as(user.id, `select public.apm_service_mail_forwarding_consent($1, $2)`, [user.id, CONSENT]), /permission denied/);
+  await assert.rejects(h.as(user.id, `insert into public.consent_records (user_id, kind, decision, policy_version) values ($1, 'mail_forwarding', 'granted', $2)`, [user.id, CONSENT]), /permission denied|row-level/);
+});
+
+test('turning off withdraws the yes, so turning on again asks again', async () => {
+  reset();
+  const user = await member();
+  assert.equal((await route(user, 'DELETE', '/v1/mail-forwarding', undefined, OFF)).status, 200);
+  assert.deepEqual((await consents(user.id)).map((row) => row.decision), ['granted', 'withdrawn']);
+  assert.equal((await route(user, 'POST', '/v1/mail-forwarding')).body.error, 'mail_forwarding_consent_required');
+  // Off twice records nothing more.
+  assert.equal((await route(user, 'DELETE', '/v1/mail-forwarding')).status, 200);
+  assert.equal((await consents(user.id)).length, 2);
+});
+
+test('mail that arrives without a current yes is refused unread; a consent read that fails reads nothing either', async () => {
+  for (const [decision, version] of [['withdrawn', CONSENT], ['granted', '2026-01-01']]) {
+    const user = await member();
+    await h.admin(`insert into public.consent_records (user_id, kind, decision, policy_version, recorded_at)
+      values ($1, 'mail_forwarding', $2, $3, now() + interval '1 second')`, [user.id, decision, version]);
+    reset({ signals: [ask()], subscriptions: [] });
+    const out = await send(user, forward(user, BODY));
+    assert.ok(out.rejected, `${decision} ${version} is turned away`);
+    assert.equal(out.read, false, 'the message body is never opened');
+    assert.equal(world.modelCalls.length, 0);
+    assert.equal(await count('message_signals', user.id), 0);
+    assert.deepEqual(await outcomes(user.id), ['refused_consent']);
+    const seen = (await route(user, 'GET', '/v1/mail-forwarding')).body;
+    assert.equal(seen.consented, false);
+    assert.equal(seen.unreadLast30Days, 1);
+  }
+  const user = await member();
+  reset({ signals: [ask()], subscriptions: [] });
+  world.consentDown = true;
+  const out = await send(user, forward(user, BODY));
+  world.consentDown = false;
+  assert.ok(out.threw || out.rejected, 'unknown is never a yes');
+  assert.equal(out.read, false);
+  assert.equal(world.modelCalls.length, 0);
+  assert.equal(await count('message_signals', user.id), 0);
 });
