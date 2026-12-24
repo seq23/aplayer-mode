@@ -2,6 +2,11 @@
 // EXPO_PUBLIC_APM_PREVIEW=1: sample data, no real sign-in, no purchase, no production API call). Each screen is saved at
 // the App Store's 6.9" iPhone size (440 x 956 points at 3x = 1320 x 2868) as <name>.png plus <name>.txt (what the
 // screen says), for compose.mjs. The clock is held at Monday 30 Nov 2026, 7:40 a.m. so Today greets the morning.
+// NO RETOUCHING (22 Dec 2026): never cover, repaint or edit anything inside the app's screen. A store picture is a real
+// capture of the app; a frame, background or caption outside the screen is fine. If a real screen shows wording we do
+// not want in the store, use another real screen or state, and report the wording so it is fixed in the app. Two steps
+// below still break this and are to be removed once the preview itself is right: shot() rewrites "(sample)" and "your
+// sample calendar", and the live-call walk hides the preview's "silent sample call" line.
 //   node scripts/store-shots/capture.mjs <out dir> [preview url]
 // Needs playwright resolvable from apps/mobile and Chrome installed. Exit 1 when any screen is missed (Rule 0).
 import { chromium } from 'playwright';
@@ -60,7 +65,8 @@ await p.getByLabel(/code/i).last().fill('123456');
 await p.getByText('Verify and continue').first().click(); await p.waitForTimeout(4000);
 await step('today-first-hour', async () => { await p.getByText('Show my plan for today').first().click(); await shot(p, 'today-first-hour'); });
 const page = (name, route, then) => step(name, async () => { await p.goto(U + route); await p.waitForTimeout(2500); if (then) await then(); await shot(p, name); });
-await page('radar', '/radar');
+// Radar is shot with its cards at the top, the screen's intro sentence out of view (the picture live on Google Play).
+await page('radar', '/radar', () => scrollTo(p, 'NEEDS ATTENTION', 66));
 await page('goals', '/goals');
 await page('coach-session', '/apm', () => p.getByText('Start coaching').first().click());
 await page('life-areas', '/settings/life', () => scrollTo(p, 'RELATIONSHIPS', 40).then(() => scrollTo(p, 'Jordan (sample)', 60)));

@@ -5,7 +5,7 @@
     { "screen": "coach-cindy", "kicker": "Your AI coach", "head": "Your coach ==picks up.==", "note": "With Autopilot or Virtual AI Coach" },
     { "screen": "live-call", "kicker": "Live voice and video calls", "head": "Think out loud. ==She answers.==", "note": "AI coach · live voice & video calls" },
     { "screen": "today-first-hour", "kicker": "Today", "head": "One priority ==before 9 a.m.==", "note": "Included with Executive Roundtable" },
-    { "screen": "radar", "kicker": "Radar", "head": "It remembers ==what you promised.==", "note": "Included with Executive Roundtable" },
+    { "screen": "radar", "kicker": "Radar", "head": "It remembers ==what you promised.==", "note": "Bills and relationships with Executive Suite" },
     { "screen": "intake-games", "kicker": "About 4 minutes", "head": "Easy taps to ==a working plan.== No essays." },
     { "screen": "goals", "kicker": "Goals", "head": "Goal to plan ==to daily steps.==", "note": "Included with Executive Roundtable" },
     { "screen": "coach-session", "kicker": "Text coaching", "head": "Stuck? Talk it through, ==one question at a time.==", "note": "With Autopilot or Virtual AI Coach" },
@@ -17,7 +17,7 @@
     { "screen": "coach-cindy", "slug": "ai-coach", "kicker": "Your AI coach", "head": "Your coach ==picks up.==", "note": "With Autopilot or Virtual AI Coach" },
     { "screen": "live-call", "slug": "live-call", "kicker": "Live voice and video calls", "head": "Think out loud. ==She answers.==", "note": "AI coach · live voice & video calls" },
     { "screen": "today-first-hour", "slug": "today", "kicker": "Today", "head": "One priority ==before 9 a.m.==", "note": "Included with Executive Roundtable" },
-    { "screen": "radar", "slug": "radar", "kicker": "Radar", "head": "It remembers ==what you promised.==", "note": "Included with Executive Roundtable" },
+    { "screen": "radar", "slug": "radar", "kicker": "Radar", "head": "It remembers ==what you promised.==", "note": "Bills and relationships with Executive Suite" },
     { "screen": "intake-games", "slug": "easy-start", "kicker": "About 4 minutes", "head": "Easy taps to ==a working plan.== No essays." },
     { "screen": "life-areas", "slug": "life-areas", "kicker": "Life areas", "head": "Birthdays, bills, travel. ==Off your mind.==", "note": "Included with Executive Suite" },
     { "screen": "autopilot", "slug": "autopilot", "kicker": "Autopilot", "head": "It acts only inside ==rules you set.==", "note": "Included with Autopilot · it never spends money" }
