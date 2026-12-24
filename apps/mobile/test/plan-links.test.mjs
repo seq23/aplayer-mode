@@ -20,8 +20,9 @@ const stubs = {
     export const useEffect = (effect, deps) => h().effect(effect, deps);`,
   'react/jsx-runtime': `export const jsx = (type, props) => ({ type, props }); export const jsxs = jsx; export const Fragment = 'Fragment';`,
   'expo-router': `export const router = { replace: (to) => globalThis.__world.routes.push(['replace', to]), push: (to) => globalThis.__world.routes.push(['push', to]) };
+    export const Stack = { Screen: 'StackScreen' };
     export const useLocalSearchParams = () => globalThis.__world.params;`,
-  ui: `export const Body = 'Body', Button = 'Button', Card = 'Card', LoadingState = 'LoadingState', Screen = 'Screen';`,
+  ui: `export const Body = 'Body', Button = 'Button', Card = 'Card', HeaderSlot = 'HeaderSlot', LinkButton = 'LinkButton', LoadingState = 'LoadingState', Screen = 'Screen';`,
   apmApi: `const call = (name) => (...args) => { const w = globalThis.__world; w.calls.push(name); return w.api[name](...args); };
     export const fetchBillingOffering = call('offering'); export const fetchFoundingPlaces = call('places'); export const fetchProductPlan = call('plan');`,
   session: `export const useSession = () => globalThis.__world.session;`,

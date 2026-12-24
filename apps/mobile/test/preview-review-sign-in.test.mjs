@@ -18,7 +18,7 @@ const mockModules = {
   'expo-linking': 'export const createURL = () => "";',
   'expo-web-browser': 'export const maybeCompleteAuthSession = () => {};',
   'expo-apple-authentication': 'export const signInAsync = async () => { throw new Error("no Apple sheet in the preview"); }; export const AppleAuthenticationScope = {};',
-  'auth/supabase': 'export const getSupabaseClient = () => { throw new Error("no Supabase in the preview"); }; export const isSupabaseConfigured = () => false;',
+  'auth/supabase': 'export const getSupabaseClient = () => { throw new Error("no Supabase in the preview"); }; export const isSupabaseConfigured = () => false; export const resetSupabaseClient = async () => {};',
   'billing/purchases': 'export const forgetBillingUser = async () => {}; export const identifyBillingUser = async () => {};',
   'integrations/push': 'export const disableApmPushForSignOut = async () => {};',
   'integrations/authStart': 'export const authStartUrl = () => ""; export const openAuthSheet = async () => ({ type: "cancel" });',
