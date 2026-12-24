@@ -33,6 +33,7 @@ test.before(async () => {
   assert.ok(files.includes('0090_coaching_route.sql'));
   for (const name of files.filter((file) => file <= '0020_coaching_modes_and_tracks.sql')) await db.exec(await migration(name));
   await db.exec(await migration('0090_coaching_route.sql'));
+  await db.exec(await migration('0129_apodex_route_disabled.sql'));
 });
 
 test('0090 adds the paid ZDR coaching candidates and approves nothing', async () => {

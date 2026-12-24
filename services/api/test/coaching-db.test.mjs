@@ -200,6 +200,7 @@ test('Coaching sessions carry the state-machine phase; a stopped session is neve
 });
 
 test('The coaching model route stays candidate: 0020 prepares, never promotes', async () => {
+  await db.exec(await migration('0129_apodex_route_disabled.sql'));
   const routes = (await admin('select route_id, status, policy_notes from public.model_routes order by route_id')).rows;
   assert.ok(routes.length >= 3);
   assert.ok(routes.every((r) => r.status !== 'approved'), 'no route is approved by a migration');
