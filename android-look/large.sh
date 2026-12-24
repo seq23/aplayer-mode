@@ -7,6 +7,7 @@ adb install -r "$APK" || exit 1
 PKG=$(adb shell pm list packages -3 | tr -d '\r' | sed 's/^package://' | grep -v '^dev\.mobile\.maestro' | head -1)
 echo "package: $PKG" | tee "$OUT/package.txt"
 [ -n "$PKG" ] || exit 1
+adb shell settings put global hide_error_dialogs 1
 adb shell settings put system font_scale 2.0
 echo "font_scale: $(adb shell settings get system font_scale)" | tee -a "$OUT/package.txt"
 adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 >/dev/null
