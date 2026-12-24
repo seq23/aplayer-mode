@@ -448,6 +448,9 @@ export function isValidModelQuestion(text: string): boolean {
   return value.length >= 8 && value.length <= 300 && questionMarks(value) === 1 && value.endsWith('?') && !/morning sequence/i.test(value);
 }
 
+/** How a reply names the step it closes on. The voice note reads this line even when it shortens the rest. */
+export const STEP_LEAD = 'Here’s the move: ';
+
 export function isValidModelSynthesis(text: string, mode: OperatingModeKey): boolean {
   const value = text.trim();
   if (value.length < 20 || value.length > 1200 || questionMarks(value) !== 0) return false;

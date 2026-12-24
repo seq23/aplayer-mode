@@ -17,6 +17,7 @@ import {
   type CoachPhase,
   type CoachSessionState,
   type CoachTurn,
+  STEP_LEAD,
 } from './coach/machine';
 import { MODE_LIBRARY, type ModeState } from './coach/modes';
 import { COACH_PERSONA_PROFILES } from './coach/personas';
@@ -117,7 +118,7 @@ function isOneLineStep(step: string): boolean {
 /** The reply names the step it closes on, so the person reads the same move the app stores. */
 function replyWithStep(text: string, step: string): string {
   const bare = step.replace(/[.!]+$/, '');
-  return text.toLowerCase().includes(bare.toLowerCase()) ? text : `${text}\nHere’s the move: ${bare}.`;
+  return text.toLowerCase().includes(bare.toLowerCase()) ? text : `${text}\n${STEP_LEAD}${bare}.`;
 }
 
 /**

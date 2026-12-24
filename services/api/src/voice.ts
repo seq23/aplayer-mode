@@ -7,6 +7,7 @@ import {
 import type { ApiEnv } from './env';
 import { serviceRpc } from './db';
 import { assessSafety } from './coach/safety';
+import { STEP_LEAD } from './coach/machine';
 import { parseElevenLabsAgentMap, resolvePersonaForUser } from './coach/personas';
 import { claimCoachMediaCall, recordCoachMediaUsage } from './paidCalls';
 
@@ -43,6 +44,14 @@ export function truncateForVoiceNote(
 ): { spokenText: string; truncated: boolean } {
   const clean = raw.replace(/\s+/g, ' ').trim();
   if (clean.length <= maxChars) return { spokenText: clean, truncated: false };
+
+  // The closing step is the reply's last line: a long reply gives up part of its body, never the step.
+  const at = raw.lastIndexOf(`\n${STEP_LEAD}`);
+  const step = at > 0 ? raw.slice(at).replace(/\s+/g, ' ').trim() : '';
+  if (step && step.length < maxChars / 2) {
+    const body = truncateForVoiceNote(raw.slice(0, at), maxChars - step.length - 1);
+    return { spokenText: `${body.spokenText} ${step}`, truncated: true };
+  }
 
   const slice = clean.slice(0, maxChars);
   const lastSentenceEnd = Math.max(slice.lastIndexOf('. '), slice.lastIndexOf('! '), slice.lastIndexOf('? '));
