@@ -141,6 +141,40 @@ function harness({ installed = true, rpcErrors = {}, tracks = [], os = {} } = {}
 
 const request = (path, init = {}) => app.fetch(new Request(`https://api.test${path}`, { ...init, headers: { 'content-type': 'application/json' } }), env);
 
+test('the plan route says "No plan yet" for the row sign-up writes, and keeps the name of a plan that ended', async () => {
+  const h = harness();
+  try {
+    // Migration 0044: every new member who is not allowlisted gets exactly this row.
+    const signedUp = { user_id: USER, plan: 'beta', status: 'expired', provider: null, current_period_end: null };
+    h.store.subscription_entitlements = [signedUp];
+    const fresh = (await (await request('/v1/product/plan')).json()).entitlement;
+    assert.equal(fresh.hasPlan, false);
+    assert.equal(fresh.displayName, 'No plan yet');
+    h.store.subscription_entitlements = [{ ...signedUp, current_period_end: '2026-09-01T00:00:00Z' }];
+    const ended = (await (await request('/v1/product/plan')).json()).entitlement;
+    assert.equal(ended.hasPlan, true);
+    assert.notEqual(ended.displayName, 'No plan yet');
+  } finally { h.restore(); }
+});
+
+test('the web preview answers the plan route in the same shape, so its pictures match the real screen', async () => {
+  const { sampleServer } = await import('../../../apps/mobile/test/sample-server.mjs');
+  const h = harness();
+  try {
+    for (const [status, issueAt] of [['active', null], ['past_due', '2026-12-20T00:00:00Z'], ['cancelled', null]]) {
+      // The database never holds past_due without the billing-issue time (the billing SQL sets both).
+      h.store.subscription_entitlements = [{ user_id: USER, plan: 'autopilot', status, provider: 'app_store', billing_period: 'monthly', offer: 'standard', current_period_end: null, billing_issue_at: issueAt }];
+      const real = await (await request('/v1/product/plan')).json();
+      const preview = await (await sampleServer({ graph: { entitlement: { userId: USER, plan: 'autopilot', status, provider: 'app_store', billingPeriod: 'monthly' } } })).previewRequest('/v1/product/plan');
+      assert.deepEqual(Object.keys(preview.billing).sort(), Object.keys(real.billing).sort(), status);
+      for (const key of ['store', 'period', 'renews', 'billingIssue', 'cancelAtPeriodEnd']) assert.equal(preview.billing[key], real.billing[key], `${status} billing.${key}`);
+      assert.equal(real.billing.billingIssue, status === 'past_due', `${status} real route`);
+      // What the plan screen reads from the entitlement: the real route sends it, so the sample does.
+      for (const key of ['plan', 'status', 'hasPlan', 'displayName', 'capabilities']) assert.deepEqual(preview.entitlement[key], real.entitlement[key], `${status} entitlement.${key}`);
+    }
+  } finally { h.restore(); }
+});
+
 test('Today never runs dry: a planless active goal is planned once (backfill) and Today prints its foreground action', async () => {
   const h = harness();
   try {
@@ -452,7 +486,11 @@ test('weekly debrief: Execution Score, Foreground Focus, Friction and one adjust
   try {
     await request('/v1/me/today');
     const preview = await (await request('/v1/reviews/weekly')).json();
-    assert.equal(preview.debrief.executionScore.of, 7);
+    // Her plan started today and the day is still open, so no day is hers to miss yet.
+    assert.equal(preview.debrief.executionScore.of, 0);
+    backdate(h.store);
+    const running = await (await request('/v1/reviews/weekly')).json();
+    assert.equal(running.debrief.executionScore.of, 7, 'a plan already running is read over all seven days');
     assert.equal(preview.debrief.diaryQuestion, 'Did you log any major breakthroughs in your Diary to review now?');
     await request('/v1/reviews/weekly', { method: 'POST', body: JSON.stringify({ adjustment: 'Walk before work on Mondays' }) });
     const saved = h.calls.rpc.find((c) => c.fn === 'apm_save_weekly_review');

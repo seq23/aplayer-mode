@@ -8,6 +8,7 @@ import { billingPeriodWords, coachDuplicateBillingCopy, storeManageUrl } from '.
 import { appDistribution, billingAvailability, managementUrl } from '../../src/billing/purchases';
 import { webCheckoutAllowed } from '../../src/billing/distribution';
 import { openExternal } from '../../src/links/external';
+import { idlePlanLine } from '../../src/content/words';
 import { PLAN_SCREEN } from '../../src/content/sell';
 import { PLAN_STATUS_WORDS as STATUS_WORDS } from '../../src/billing/planSummary';
 import { useSession } from '../../src/state/session';
@@ -73,8 +74,12 @@ export default function PlanScreen() {
                 {billing.pendingPlan ? <Body muted>Changes to {product?.plans.find((plan) => plan.plan === billing.pendingPlan)?.displayName ?? product?.coachPlans?.find((plan) => plan.plan === billing.pendingPlan)?.displayName ?? billing.pendingPlan} at your next renewal.</Body> : null}
               </>
             ) : null}
-            <KeyValue label="The most APM may do on its own" value={entitlement.maxAutonomyLabel} />
-            <Body muted>{entitlement.promise}</Body>
+            {idlePlanLine(entitlement) === undefined ? (
+              <>
+                <KeyValue label="The most APM may do on its own" value={entitlement.maxAutonomyLabel} />
+                <Body muted>{entitlement.promise}</Body>
+              </>
+            ) : idlePlanLine(entitlement) ? <Body>{idlePlanLine(entitlement)}</Body> : null}
           </>
         ) : null}
       </Card>

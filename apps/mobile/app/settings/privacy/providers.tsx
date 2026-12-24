@@ -14,6 +14,7 @@ import {
 import { fetchMediaProviders, fetchModelRoutes, type MediaProviderPolicyView } from '../../../src/api/apmApi';
 import { useSession } from '../../../src/state/session';
 import { plainError } from '../../../src/api/errors';
+import { idWords } from '../../../src/content/words';
 
 interface RouteView {
   route_id?: string;
@@ -82,8 +83,8 @@ export default function ProvidersScreen() {
                 {provider.training_allowed === false ? 'No training' : provider.training_allowed ? 'Training allowed' : 'Training not confirmed'}
               </Pill>
             </View>
-            <KeyValue label="Purposes" value={(provider.purposes ?? []).join(', ') || 'Not recorded'} />
-            <KeyValue label="Data classes" value={(provider.data_classes_allowed ?? []).join(', ') || 'None'} />
+            <KeyValue label="Purposes" value={idWords(provider.purposes) || 'Not recorded'} />
+            <KeyValue label="Data classes" value={idWords(provider.data_classes_allowed) || 'None'} />
             <KeyValue label="Public-model training permitted" value={provider.training_allowed === false ? 'No' : provider.training_allowed ? 'Yes' : 'Not confirmed by the vendor'} />
             <KeyValue label="Retention" value={mediaRetentionLabel(provider.retention)} />
             <KeyValue label="Last privacy review" value={provider.last_policy_reviewed_at || 'Not recorded'} />
@@ -102,8 +103,8 @@ export default function ProvidersScreen() {
             </View>
             <KeyValue label="Provider route" value={route.provider_id ?? 'Unknown'} />
             <KeyValue label="Cost class" value={route.cost_class ?? 'Unknown'} />
-            <KeyValue label="Capabilities" value={(route.capabilities ?? []).join(', ') || 'Not recorded'} />
-            <KeyValue label="Private-data classes" value={(route.data_classes_allowed ?? []).join(', ') || 'None'} />
+            <KeyValue label="Capabilities" value={idWords(route.capabilities) || 'Not recorded'} />
+            <KeyValue label="Private-data classes" value={idWords(route.data_classes_allowed) || 'None'} />
             <KeyValue label="Public-model training permitted" value={route.training_allowed ? 'Yes' : 'No'} />
             <KeyValue label="Retention" value={route.retention ?? 'Unknown'} />
             <KeyValue label="Last privacy review" value={route.last_policy_reviewed_at ?? 'Not recorded'} />

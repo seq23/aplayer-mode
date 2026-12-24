@@ -981,6 +981,14 @@ export interface SubscriptionEntitlement {
   includesVirtualCoach?: boolean;
 }
 
+/**
+ * Sign-up writes a placeholder row for every member who is not allowlisted (migration 0044):
+ * plan 'beta', 'expired', no provider, no end date. That is "never had a plan", not "ended".
+ */
+export function neverHadPlan(entitlement: Pick<SubscriptionEntitlement, 'plan' | 'status' | 'provider' | 'currentPeriodEnd'> | null | undefined): boolean {
+  return !entitlement || (entitlement.plan === 'beta' && entitlement.status === 'expired' && !entitlement.provider && !entitlement.currentPeriodEnd);
+}
+
 export interface Household {
   id: UUID;
   createdBy: UUID;

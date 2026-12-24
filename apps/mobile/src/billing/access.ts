@@ -3,7 +3,7 @@
 // (services/api/src/billing.ts), and private.apm_has_core_access (0044) so the app
 // never offers a button the server will refuse: a new account with no plan sees "pick a
 // plan", never a check-in that fails (docs/35 E5).
-import type { SubscriptionEntitlement } from '@apm/domain';
+import { neverHadPlan, type SubscriptionEntitlement } from '@apm/domain';
 import type { CoachAccessTier, CoachPersonaId } from '@apm/policy';
 
 export interface CoachAddonState {
@@ -120,14 +120,38 @@ export function standaloneOsOptInCopy(surface: 'today' | 'radar' | 'goals'): { t
  * true in a store build that can buy in-app AND in the web app / sideload APK (card
  * checkout, docs/33 §9): those must never be told to go to a store app.
  */
-export function noPlanCopy(canBuyHere: boolean): { title: string; body: string; action: string } {
+export function noPlanCopy(canBuyHere: boolean, entitlement?: SubscriptionEntitlement): { label: string; title: string; body: string; action: string } {
+  // A member who had a plan is never told "Day 1 is ready" again, and one who never had a plan is
+  // never told it ended.
+  const status = neverHadPlan(entitlement) ? undefined : entitlement?.status;
+  if (status === 'past_due') {
+    return {
+      label: 'Payment problem',
+      title: 'Your last payment did not go through.',
+      body: 'Everything you set up is saved. Open your plan to see how to fix the payment.',
+      action: 'Open my plan',
+    };
+  }
+  if (status) {
+    return {
+      // An active or trialing row with nothing on it did not "end"; say only what is true.
+      label: status === 'expired' || status === 'cancelled' ? 'Your plan ended' : 'No plan is on',
+      title: canBuyHere ? 'Pick a plan to carry on.' : 'Plans are chosen in the iPhone or Android app.',
+      body: canBuyHere
+        ? 'Everything you set up is saved. A plan turns your daily agenda, check-ins and coaching rhythm back on.'
+        : 'Everything you set up is saved to your account. Open A Player Mode on your phone, sign in the same way, and pick a plan there.',
+      action: canBuyHere ? 'See plans' : 'See what each plan does',
+    };
+  }
   return canBuyHere
     ? {
+        label: 'Day 1 is ready',
         title: 'Your OS is ready. Pick a plan to start Day 1.',
         body: 'Everything you set up is saved. A plan turns on your daily agenda, check-ins and coaching rhythm.',
         action: 'See plans',
       }
     : {
+        label: 'Day 1 is ready',
         title: 'Your OS is ready. Plans are chosen in the iPhone or Android app.',
         body: 'Everything you set up is saved to your account. Open A Player Mode on your phone, sign in the same way, and pick a plan there. Day 1 starts the moment you do.',
         action: 'See what each plan does',

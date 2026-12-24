@@ -262,7 +262,7 @@ test('Today: the greeting and the date are in HER time zone and locale, never UT
   assert.equal(greet.greetingLine(15, undefined), 'Good afternoon.');
   assert.match(today, /title=\{greetingLine\(hourIn\(now, graph\.identity\.timezone\), name\)\}/);
   assert.doesNotMatch(today, /'there'/);
-  assert.match(today, /subtitle=\{`\$\{todayLine\(now, graph\.identity\.timezone\)\} · /);
+  assert.match(today, /subtitle=\{todaySubtitle\(todayLine\(now, graph\.identity\.timezone\), /);
   assert.doesNotMatch(today, /new Date\(\)\.getHours\(\)/, 'never the device clock alone');
 });
 

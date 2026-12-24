@@ -415,7 +415,7 @@ function planResponse() {
       coachAddon: null,
     },
     coachPlans: coachPlanCatalog(),
-    billing: raw.provider === 'app_store' ? { store: 'app_store', period: raw.billingPeriod ?? null, founding: false, periodEnd: null, renews: usable, cancelAtPeriodEnd: false, billingIssue: false, pendingPlan: null } : null,
+    billing: raw.provider === 'app_store' ? { store: 'app_store', period: raw.billingPeriod ?? null, founding: false, periodEnd: null, renews: usable, cancelAtPeriodEnd: false, billingIssue: raw.status === 'past_due', pendingPlan: null } : null,
     plans: (Object.keys(productPlanPolicies) as ProductPlan[]).map((plan) => {
       const item = productPlanPolicies[plan];
       const max = maxAutonomyForPlan(plan, 'calendar');

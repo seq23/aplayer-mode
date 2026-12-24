@@ -28,9 +28,9 @@ test.before(async () => {
   outDir = await mkdtemp(join(tmpdir(), 'apm-web-billing-'));
   await build({
     entryPoints: { distribution: join(appDir, 'src/billing/distribution.ts'), checkout: join(appDir, 'src/billing/webCheckout.ts'), access: join(appDir, 'src/billing/access.ts') },
-    bundle: true, format: 'esm', platform: 'neutral', outdir: outDir, logLevel: 'silent', packages: 'external',
+    bundle: true, format: 'esm', platform: 'neutral', outdir: outDir, logLevel: 'silent',
   });
-  dist = await import(pathToFileURL(join(outDir, 'distribution.js')).href);
+  dist =await import(pathToFileURL(join(outDir, 'distribution.js')).href);
   checkout = await import(pathToFileURL(join(outDir, 'checkout.js')).href);
   access = await import(pathToFileURL(join(outDir, 'access.js')).href);
   envHelper = await import(pathToFileURL(join(appDir, 'scripts/web-billing-env.mjs')).href);

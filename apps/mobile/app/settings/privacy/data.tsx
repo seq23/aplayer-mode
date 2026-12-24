@@ -17,6 +17,7 @@ import { fetchRetainedAutopilotState, fetchRetainedLifeOsState } from '../../../
 import { useLifeGraph } from '../../../src/state/lifeGraph';
 import { useSession } from '../../../src/state/session';
 import { plainError } from '../../../src/api/errors';
+import { dayWords, ownerWords } from '../../../src/content/words';
 
 export default function YourDataScreen() {
   const { graph } = useLifeGraph();
@@ -100,9 +101,9 @@ export default function YourDataScreen() {
         <Card key={commitment.id}>
           <View style={uiStyles.row}><Pill>Commitment</Pill><Pill>{commitment.provenance.sourceType}</Pill></View>
           <CardTitle>{commitment.title}</CardTitle>
-          <KeyValue label="Owner" value={commitment.owner} />
+          <KeyValue label="Owner" value={ownerWords(commitment.owner)} />
           <KeyValue label="Status" value={commitment.status} />
-          <KeyValue label="Due" value={commitment.dueAt ?? 'No due date'} />
+          <KeyValue label="Due" value={dayWords(commitment.dueAt) || 'No due date'} />
           <KeyValue label="Confidence" value={`${Math.round((commitment.provenance.confidence ?? 1) * 100)}%`} />
         </Card>
       )) : <Card><Body muted>No commitments are stored yet.</Body></Card>}
@@ -116,8 +117,8 @@ export default function YourDataScreen() {
             <View style={uiStyles.row}><Pill>Relationship</Pill><Pill tone="success">{relationship.provenance.kind}</Pill></View>
             <CardTitle>{person?.name ?? 'Person'}</CardTitle>
             <KeyValue label="Relationship" value={person?.relationship ?? 'Not set'} />
-            <KeyValue label="Birthday" value={relationship.birthday ?? 'Not set'} />
-            <KeyValue label="Next contact" value={relationship.nextContactAt ?? 'Not set'} />
+            <KeyValue label="Birthday" value={dayWords(relationship.birthday) || 'Not set'} />
+            <KeyValue label="Next contact" value={dayWords(relationship.nextContactAt) || 'Not set'} />
             <KeyValue label="Source" value={relationship.provenance.sourceType} />
           </Card>
         );
@@ -128,7 +129,7 @@ export default function YourDataScreen() {
           <View style={uiStyles.row}><Pill>Life areas</Pill><Pill>{item.kind.replaceAll('_', ' ')}</Pill></View>
           <CardTitle>{item.title}</CardTitle>
           <KeyValue label="Status" value={item.status} />
-          <KeyValue label="Next date" value={item.dueAt ?? item.startsAt ?? 'Not set'} />
+          <KeyValue label="Next date" value={dayWords(item.dueAt ?? item.startsAt) || 'Not set'} />
           <KeyValue label="Source" value={item.provenance.sourceType} />
         </Card>
       )) : <Card><Body muted>No life-area administration items are stored.</Body></Card>}

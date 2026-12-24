@@ -1,3 +1,4 @@
+import { neverHadPlan } from '@apm/domain';
 import { setupMinutes } from '@apm/planning';
 
 // Plain words for the daily screens (docs/36): every engine key a person could see on Today,
@@ -10,6 +11,9 @@ export const TODAY_COPY = {
   subtitle: 'Your plan for today is ready. Start with the first thing; APM keeps track of the rest.',
   subtitleRecovery: 'Today is a light day. One small thing counts. Nothing is owed from yesterday.',
   subtitleNoOs: 'Answer a few quick questions and APM writes your plan for today.',
+  // No plan on: one warm line and nothing promised. The plan card below does the inviting.
+  subtitleNoPlan: 'It is good to have you here.',
+  subtitlePlanOff: 'Welcome back.',
   checkInLabel: 'Before you start',
   checkInLabelHard: 'Before you start',
   checkInQuestion: 'How is your energy right now, 1 to 10?',
@@ -22,8 +26,8 @@ export const TODAY_COPY = {
   checkInQuestionNoScore: 'Ready to start your day?',
   checkInBodyNoScore: 'Your plan for today appears next. APM asks how your energy is only if you allow health data in Settings → Privacy → Consumer health data.',
   priorityLabel: 'Do this first',
-  afterCheckIn: 'Unlocks after you answer the energy question above.',
   afterPlan: 'Pick a plan to unlock. Tap the plan button above.',
+  afterPayment: 'Fix the payment to unlock. Tap the plan button above.',
   planBeingBuilt: 'Your plan is being built. Your first step toward this goal shows here as soon as it is ready.',
   noGoal: 'No step toward a goal today. Add a goal in Goals and APM plans it.',
   drift: "Welcome back. Want APM to set up today's plan and restart the day?",
@@ -35,6 +39,81 @@ export const TODAY_COPY = {
   approvalButton: 'Yes, do it',
   approvalBusy: 'Doing it…',
 } as const;
+
+/**
+ * The line under Today's greeting. It says only what this account has today: until the account has
+ * been read it is the date alone (a failed read is not "no plan"), and only a plan that is on gets
+ * "your plan for today is ready".
+ */
+export function todaySubtitle(date: string, today: { read: boolean; planOpen: boolean; hasGoal: boolean; recovery: boolean; entitlement: Parameters<typeof neverHadPlan>[0] }): string {
+  if (!today.read) return date;
+  const line = !today.planOpen
+    ? neverHadPlan(today.entitlement) ? TODAY_COPY.subtitleNoPlan : TODAY_COPY.subtitlePlanOff
+    : !today.hasGoal ? TODAY_COPY.subtitleNoOs
+    : today.recovery ? TODAY_COPY.subtitleRecovery : TODAY_COPY.subtitle;
+  return `${date} · ${line}`;
+}
+
+/**
+ * What a locked row on Today points at. The energy question exists only with the health-data
+ * consent; without it the one thing on the screen is the button, so name the button.
+ */
+export function lockedLines(askScore: boolean): { item: string; rest: string } {
+  const step = askScore ? 'answer the energy question' : `tap “${TODAY_COPY.checkInButton}”`;
+  return { item: `Unlocks after you ${step} above.`, rest: `The rest of today appears after you ${step}.` };
+}
+
+/** A saved date or timestamp as a person reads it, never the raw ISO string. */
+export function dayWords(value: string | undefined | null, locale?: string): string {
+  if (!value) return '';
+  // A birthday can be a month and a day with no year: say it that way, never invent a year.
+  const yearless = /^(?:--)?(\d{2}-\d{2})$/.exec(value)?.[1];
+  // Anything else that Date would guess a year for is shown as written.
+  if (!yearless && !/^\d{4}-\d{2}-\d{2}/.test(value)) return value;
+  const dayOnly = Boolean(yearless) || /^\d{4}-\d{2}-\d{2}$/.test(value);
+  const date = new Date(dayOnly ? `${yearless ? `2000-${yearless}` : value}T12:00:00Z` : value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleDateString(locale, { day: 'numeric', month: 'short', ...(yearless ? {} : { year: 'numeric' }), ...(dayOnly ? { timeZone: 'UTC' } : {}) });
+}
+
+/** Engine ids (`live_voice_coaching`) as words. */
+export function idWords(values: readonly string[] | undefined): string {
+  return (values ?? []).map((value) => value.replaceAll('_', ' ')).join(', ');
+}
+
+/** Who a promise belongs to: the member is "You", never "user". */
+export function ownerWords(owner: string): string {
+  return owner === 'user' ? 'You' : owner;
+}
+
+/**
+ * The line a plan card shows when nothing runs, in place of what the plan would do on its own.
+ * Undefined while the plan runs; empty for a failed payment (the billing card already says it).
+ */
+export function idlePlanLine(entitlement: NonNullable<Parameters<typeof neverHadPlan>[0]> & { hasPlan?: boolean; capabilities: readonly string[] }): string | undefined {
+  if (entitlement.capabilities.length) return undefined;
+  // hasPlan is what the server says; the row's own shape covers a server that still says true.
+  if (entitlement.hasPlan === false || neverHadPlan(entitlement)) return 'Choose a plan below to turn your daily plan on. Everything you set up is saved.';
+  if (entitlement.status === 'past_due') return '';
+  if (entitlement.status === 'active' || entitlement.status === 'trialing') return 'Nothing runs on its own right now. Choose a plan below to turn your daily plan on.';
+  return 'Your plan has ended. Nothing runs on its own. Choose a plan below to turn your daily plan back on.';
+}
+
+/** The weekly review's two headline lines. A member's first week counts only the days she has had. */
+export function debriefLines(score: { counted: number; of: number; percent: number }, daysWithForegroundDone: number): { title: string; foreground: string } {
+  if (!score.of) return { title: 'Your first week is just starting', foreground: 'Its daily step shows here once you close a day.' };
+  const days = score.of === 1 ? 'day' : 'days';
+  return {
+    title: `${score.counted} of ${score.of} ${days} counted (${score.percent}%)`,
+    foreground: `You did its daily step on ${daysWithForegroundDone} of ${score.of} ${days}.`,
+  };
+}
+
+/** The main goal's line in the video recap. A week with no judged day has nothing to count yet. */
+export function recapGoalLine(label: string | undefined, score: { of: number }, daysWithForegroundDone: number): string | undefined {
+  if (!label || !score.of) return undefined;
+  return `Main goal: ${label}, completed on ${daysWithForegroundDone} of ${score.of} ${score.of === 1 ? 'day' : 'days'}.`;
+}
 
 /** What an agenda item is, in words (never the engine's `kind`). */
 export const ITEM_KIND_WORDS: Readonly<Record<'plan_action' | 'plan_floor' | 'next_action' | 'track_floor' | 'carry_forward', string>> = {

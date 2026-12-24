@@ -196,8 +196,8 @@ export function weeklyReviewDue(input: { today: string; reviewDay?: string; revi
 export interface WeeklyDebrief {
   weekStart: string;
   weekEnd: string;
-  executionScore: { counted: number; fullDays: number; mvdDays: number; misses: number; unclosed: number; of: 7; percent: number };
-  foregroundFocus: { label?: string; daysWithForegroundDone: number; of: 7 };
+  executionScore: { counted: number; fullDays: number; mvdDays: number; misses: number; unclosed: number; of: number; percent: number };
+  foregroundFocus: { label?: string; daysWithForegroundDone: number; of: number };
   friction: string[];
   trackSignals: Array<Pick<TrackFlag, 'code' | 'message'>>;
   diary: Array<Pick<DiaryEntry, 'kind' | 'body' | 'localDay'>>;
@@ -232,6 +232,7 @@ export function suggestWeeklyAdjustment(input: {
 }): { text: string; reason: string } {
   const name = (day: string) => WEEKDAY_NAME[new Date(`${day}T00:00:00Z`).getUTCDay()]!;
   const list = (names: string[]) => names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+  if (!input.pastDays.length) return { text: 'Do today’s first step. That is the whole job for now.', reason: 'Your first week is just starting.' };
   const unclosed = input.pastDays.filter((day) => !input.verdictOf(day));
   const missed = input.pastDays.filter((day) => input.verdictOf(day) === 'miss');
   if (unclosed.length >= 3) {
@@ -241,8 +242,8 @@ export function suggestWeeklyAdjustment(input: {
     const days = [...new Set([...missed, ...unclosed].sort().map(name))];
     return { text: `Plan ${list(days)} as a light day in advance: pick its one minimum step the night before.`, reason: `${list(days)} did not count this week. A light day still counts.` };
   }
-  if (input.foregroundLabel && input.foregroundDays < 4) {
-    return { text: `Do the daily step for "${input.foregroundLabel}" first, before anything else on the agenda.`, reason: `Your main goal moved on ${input.foregroundDays} of ${input.pastDays.length} days.` };
+  if (input.foregroundLabel && input.foregroundDays < Math.ceil((input.pastDays.length * 4) / 7)) {
+    return { text: `Do the daily step for "${input.foregroundLabel}" first, before anything else on the agenda.`, reason: `Your main goal moved on ${input.foregroundDays} of ${input.pastDays.length} ${input.pastDays.length === 1 ? 'day' : 'days'}.` };
   }
   if (input.replans >= 2) {
     return { text: 'Leave a 30-minute open block every afternoon for what comes up.', reason: `You replanned mid-day ${input.replans} times.` };
@@ -264,7 +265,7 @@ export function weeklyDebrief(input: {
   goals?: ReadonlyArray<Pick<Goal, 'id' | 'title' | 'status' | 'pillar'>>;
   milestones?: ReadonlyArray<Pick<Milestone, 'id' | 'goalId' | 'title' | 'status'>>;
   evidence?: ReadonlyArray<Pick<Evidence, 'id' | 'kind' | 'summary' | 'sourceType' | 'sourceRef' | 'relatedGoalId' | 'relatedActionId' | 'createdAt'>>;
-  goalPlans?: ReadonlyArray<Pick<StoredGoalPlan, 'id' | 'goalId'>>;
+  goalPlans?: ReadonlyArray<Pick<StoredGoalPlan, 'id' | 'goalId'> & { startDate?: string }>;
   personalOS?: Pick<PersonalOS, 'hardBoundaries' | 'nonNegotiables' | 'trackSettings'>;
   yearPlan?: DebriefYearPlanInput | null;
   yearPlans?: ReadonlyArray<DebriefYearPlanInput>;
@@ -276,8 +277,14 @@ export function weeklyDebrief(input: {
   existingReview?: Pick<WeeklyReview, 'weekStart' | 'adjustment' | 'version'>;
 }): WeeklyDebrief {
   const weekStart = weekStartFor(input.today);
-  const days = Array.from({ length: 7 }, (_, index) => addDays(weekStart, index));
   const record = (day: string) => input.dayRecords.find((candidate) => candidate.day === day);
+  // Days before her first plan or saved day are not hers to miss, and her first day is not
+  // judged while it is still open. With neither on record, all seven days are read.
+  const firstDay = [...(input.goalPlans ?? []).map((plan) => plan.startDate), ...input.dayRecords.map((entry) => entry.day)]
+    .filter((day): day is string => Boolean(day)).sort()[0];
+  const days = Array.from({ length: 7 }, (_, index) => addDays(weekStart, index))
+    .filter((day) => !firstDay || record(day)?.verdict || (day >= firstDay && !(day === firstDay && day === input.today)));
+  const of = days.length;
   const fullDays = days.filter((day) => record(day)?.verdict === 'full_day').length;
   const mvdDays = days.filter((day) => record(day)?.verdict === 'mvd').length;
   const misses = days.filter((day) => record(day)?.verdict === 'miss').length;
@@ -292,7 +299,7 @@ export function weeklyDebrief(input: {
   if (missedWeekdays.length) friction.push(`Days that did not count: ${[...new Set(missedWeekdays)].join(', ')}.`);
   const replans = days.reduce((sum, day) => sum + (record(day)?.replans?.length ?? 0), 0);
   if (replans) friction.push(`${replans} declared mid-day replan${replans === 1 ? '' : 's'}.`);
-  if (input.foreground && foregroundDays < 4) friction.push(`The foreground moved on ${foregroundDays} of 7 days.`);
+  if (input.foreground && foregroundDays < Math.ceil((of * 4) / 7)) friction.push(`The foreground moved on ${foregroundDays} of ${of} ${of === 1 ? 'day' : 'days'}.`);
   if (!friction.length) friction.push('No friction pattern this week. Keep it boring.');
   const suggestedAdjustment = suggestWeeklyAdjustment({
     pastDays: days,
@@ -338,8 +345,8 @@ export function weeklyDebrief(input: {
   return {
     weekStart,
     weekEnd: input.today,
-    executionScore: { counted, fullDays, mvdDays, misses, unclosed, of: 7, percent: Math.round((counted / 7) * 100) },
-    foregroundFocus: { ...(input.foreground ? { label: input.foreground.label } : {}), daysWithForegroundDone: foregroundDays, of: 7 },
+    executionScore: { counted, fullDays, mvdDays, misses, unclosed, of, percent: of ? Math.round((counted / of) * 100) : 0 },
+    foregroundFocus: { ...(input.foreground ? { label: input.foreground.label } : {}), daysWithForegroundDone: foregroundDays, of },
     friction,
     trackSignals: (input.trackFlags ?? []).filter((flag) => flag.code !== 'operator.plan_stands').map(({ code, message }) => ({ code, message })),
     diary: input.diary.filter((entry) => entry.localDay >= weekStart && entry.localDay <= input.today),

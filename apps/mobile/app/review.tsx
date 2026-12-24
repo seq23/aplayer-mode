@@ -45,7 +45,7 @@ import { coachAccessTier } from '../src/billing/access';
 import { useLifeGraph } from '../src/state/lifeGraph';
 import { useSession } from '../src/state/session';
 import { plainError } from '../src/api/errors';
-import { shortDate } from '../src/content/words';
+import { debriefLines, recapGoalLine, shortDate } from '../src/content/words';
 import { openExternal } from '../src/links/external';
 
 const MAX_CLIP_POLLS = 15;
@@ -109,8 +109,8 @@ export default function WeeklyReviewScreen() {
     setClipState('rendering');
     // Existing video recap payload only: never send promise, team, or quarter details to media vendors.
     const summaryText = [
-      `This week ${debrief.executionScore.counted} of 7 days counted (${debrief.executionScore.percent}%).`,
-      debrief.foregroundFocus.label ? `Main goal: ${debrief.foregroundFocus.label}, completed on ${debrief.foregroundFocus.daysWithForegroundDone} of 7 days.` : undefined,
+      `This week: ${debriefLines(debrief.executionScore, debrief.foregroundFocus.daysWithForegroundDone).title}.`,
+      recapGoalLine(debrief.foregroundFocus.label, debrief.executionScore, debrief.foregroundFocus.daysWithForegroundDone),
       debrief.friction[0] ? `Key friction: ${debrief.friction[0]}.` : undefined,
     ].filter(Boolean).join(' ');
 
@@ -265,7 +265,7 @@ export default function WeeklyReviewScreen() {
 
           <Card tone="accent">
             <Label>{`How the week went · ${shortDate(debrief.weekStart)} to ${shortDate(debrief.weekEnd)}`}</Label>
-            <CardTitle>{`${debrief.executionScore.counted} of 7 days counted (${debrief.executionScore.percent}%)`}</CardTitle>
+            <CardTitle>{debriefLines(debrief.executionScore, debrief.foregroundFocus.daysWithForegroundDone).title}</CardTitle>
             <KeyValue label="Full days" value={String(debrief.executionScore.fullDays)} />
             <KeyValue label="Light days (they count)" value={String(debrief.executionScore.mvdDays)} />
             <KeyValue label="Misses" value={String(debrief.executionScore.misses)} />
@@ -274,7 +274,7 @@ export default function WeeklyReviewScreen() {
           <Card>
             <Label>Your main goal</Label>
             <CardTitle>{debrief.foregroundFocus.label ?? 'No main goal yet'}</CardTitle>
-            <Body>{`You did its daily step on ${debrief.foregroundFocus.daysWithForegroundDone} of 7 days.`}</Body>
+            <Body>{debriefLines(debrief.executionScore, debrief.foregroundFocus.daysWithForegroundDone).foreground}</Body>
           </Card>
           <Card>
             <Label>What got in the way</Label>

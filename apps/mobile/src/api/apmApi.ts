@@ -81,8 +81,8 @@ export interface TodayLoopView {
 export interface WeeklyDebriefView {
   weekStart: string;
   weekEnd: string;
-  executionScore: { counted: number; fullDays: number; mvdDays: number; misses: number; unclosed: number; of: 7; percent: number };
-  foregroundFocus: { label?: string; daysWithForegroundDone: number; of: 7 };
+  executionScore: { counted: number; fullDays: number; mvdDays: number; misses: number; unclosed: number; of: number; percent: number };
+  foregroundFocus: { label?: string; daysWithForegroundDone: number; of: number };
   friction: string[];
   trackSignals: Array<{ code: string; message: string }>;
   diary: Array<{ kind: string; body: string; localDay: string }>;
