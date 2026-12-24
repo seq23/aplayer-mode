@@ -1,9 +1,9 @@
 -- The shared ElevenLabs limit counts the calendar month (UTC), as members' minutes do (0111), and
--- the owner's warning also totals voice notes and watches the video limit.
+-- the owner's warning also says how much of the use is voice notes and watches the video limit.
 --
 -- Before: minutes reset on the 1st but the limit counted the last 31 days, so a paying member could be
 -- refused a call on the 1st. The limit's amount does not change. Tavus (video) keeps the last
--- 31 days: it bills on its own date. Voice notes are totalled for the owner only; they hold no call.
+-- 31 days: it bills on its own date. Voice notes already count in the limit (0112); they are only named here.
 -- Every function below is its latest definition (0112, 0115, 0125) with only those edits; grants stay.
 
 create or replace function private.apm_coach_cap_since(p_provider text, p_window_days integer)
@@ -244,7 +244,7 @@ begin
     from (select sum(s.cost_microusd) as cost from private.coach_provider_spend s
            where s.provider = 'elevenlabs' and s.created_at >= v_since) d
    where d.cost is not null;
-  -- Voice notes spend the same ElevenLabs credit. Told to the owner only: no call is held by them.
+  -- The voice notes inside v_used (0112 copies every one into coach_provider_spend), named for the owner.
   select coalesce(sum(e.cost_microusd), 0) into v_notes
     from public.coach_media_usage_events e
    where e.kind = 'voice_note' and e.provider = 'elevenlabs' and e.created_at >= v_since;
@@ -297,7 +297,7 @@ as $$
     select null, case when p_rearm then 'coach.voice_cap_rearm' else 'coach.voice_cap_alert' end,
            'system', 'voice-cap-alert', 'voice_cap', l
       from unnest(p_levels) as l
-     where l in ('calls_full','calls_cindy','oversold','total_high','video_full')
+     where l in ('calls_full','calls_cindy','oversold','video_full')
     returning 1
   )
   select count(*)::integer from written;

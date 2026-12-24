@@ -8,8 +8,8 @@
  *  - calls_full / calls_cindy: at most one more full-length call of that kind fits, so the one
  *    after it would be refused.
  *  - oversold: members were promised more minutes per month than the limit covers.
- *  - total_high: calls plus coach voice notes (the same vendor) leave at most one more full call. A
- *    total for the owner only: voice notes are not held by the limit and refuse nobody.
+ * Coach voice notes (the same vendor) are copied into the same spend record, so they are already in
+ * the amount used (migration 0112). The limit refuses calls only, never a voice note.
  *  - video_full: at most one more full video call fits (only while video is on). Its own email.
  *  - unreadable numbers: "couldn't check", at most once a day. Never "fine".
  *
@@ -29,7 +29,7 @@ import { payingCoachMember } from './voiceCap';
 /** The owner's developer address (her ruling, 14 Dec 2026: it may be in a repo). */
 export const VOICE_CAP_ALERT_TO = 'seq.taylor@gmail.com';
 
-export type VoiceCapLevel = 'calls_full' | 'calls_cindy' | 'oversold' | 'total_high' | 'video_full';
+export type VoiceCapLevel = 'calls_full' | 'calls_cindy' | 'oversold' | 'video_full';
 
 export interface VoiceCapStatus {
   usedMicroUsd: number;
@@ -39,7 +39,7 @@ export interface VoiceCapStatus {
   rearmed: number;
   /** When recorded voice-call use leaves the limit: one entry, on the 1st of next month (UTC). */
   drops: { at: string; microUsd: number }[];
-  /** Coach voice notes on ElevenLabs this month. Not part of usedMicroUsd. */
+  /** The coach voice notes inside usedMicroUsd this month. */
   noteMicroUsd: number;
   videoUsedMicroUsd: number;
   /** When recorded video use leaves the rolling window, oldest first. */
@@ -72,8 +72,6 @@ export function voiceCapLevelsTrue(status: VoiceCapStatus, capMicroUsd: number, 
     ? KINDS.filter((kind) => callsThatFit(status.usedMicroUsd, capMicroUsd, callHold(kind, rate)) <= 1).map((kind) => kind.level)
     : [];
   if (status.promisedSeconds * rate > capMicroUsd) low.push('oversold');
-  if (status.members > 0 && status.noteMicroUsd > 0
-    && callsThatFit(status.usedMicroUsd + status.noteMicroUsd, capMicroUsd, callHold(KINDS[0], rate)) <= 1) low.push('total_high');
   if (status.members > 0 && videoCapMicroUsd !== null && callsThatFit(status.videoUsedMicroUsd, videoCapMicroUsd, VIDEO_HOLD) <= 1) low.push('video_full');
   return low;
 }
@@ -105,9 +103,7 @@ export function voiceCapEmail(levels: VoiceCapLevel[], status: VoiceCapStatus, c
   });
   const levelsOfCalls = levels.filter((level) => level === 'calls_full' || level === 'calls_cindy');
   const subject = !levelsOfCalls.length
-    ? levels.includes('total_high')
-      ? "A Player Mode: voice calls and voice notes together are near the calls' limit"
-      : 'A Player Mode: members were promised more voice minutes than the limit covers'
+    ? 'A Player Mode: members were promised more voice minutes than the limit covers'
     : calls.some((call) => call.fit === 0) ? "A Player Mode: members' voice calls are being refused" : "A Player Mode: members' voice calls are nearly out";
   const text = [
     `The app's own limit for members' live voice calls (ElevenLabs) is ${dollars(capMicroUsd)} per calendar month (UTC), about ${minutes(capMicroUsd / rate)} minutes in total. ${dollars(status.usedMicroUsd)} is used.`,
@@ -120,7 +116,7 @@ export function voiceCapEmail(levels: VoiceCapLevel[], status: VoiceCapStatus, c
     "Buying ElevenLabs credit does not reopen these calls; this is the app's own limit.",
     'The limit stays as you set it.',
     status.noteMicroUsd > 0
-      ? `Coach voice notes also use ElevenLabs: ${dollars(status.noteMicroUsd)} this month, ${dollars(status.usedMicroUsd + status.noteMicroUsd)} with calls. This limit does not hold voice notes, and calls are refused on call use only.`
+      ? `Coach voice notes spend the same credit: ${dollars(status.noteMicroUsd)} of the amount used is voice notes. The limit refuses calls only, never a voice note.`
       : 'No coach voice notes are on record this month.',
     'The real ElevenLabs balance is not read.',
   ].join('\n');

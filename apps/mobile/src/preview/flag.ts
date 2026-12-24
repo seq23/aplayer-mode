@@ -42,3 +42,5 @@ function storeShots(): boolean {
 export const STORE_SHOTS = PREVIEW && storeShots();
 /** What follows a sample row's name. */
 export const SAMPLE_MARK = STORE_SHOTS ? '' : ' (sample)';
+/** The sample calendar's name. */
+export const SAMPLE_CALENDAR = STORE_SHOTS ? 'Calendar' : 'Sample calendar';

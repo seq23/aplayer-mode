@@ -38,6 +38,7 @@ test.before(async () => {
 });
 test.after(async () => { if (outDir) await rm(outDir, { recursive: true, force: true }); });
 test.beforeEach(async () => {
+  await h.admin('delete from public.coach_media_usage_events');
   await h.admin('delete from private.coach_provider_spend');
   await h.admin('delete from private.coach_live_calls');
   await h.admin('delete from private.coach_provider_spend');
@@ -428,21 +429,21 @@ test('voice calls count the calendar month (UTC) in the real open path; video ke
   assert.equal((await openVoice(caller, 4_000_000)).reason, 'provider_cap', 'the 1st at 00:00 UTC is this month');
 });
 
-test('voice notes are totalled for the owner and warned about, and never refuse a call', async () => {
+test('voice notes count toward the calls limit: the owner is told how much, and they can use it up', async () => {
   const caller = await handSet();
   await note(caller, 3_000_000, new Date(monthStart().getTime() - 1000));
   const f = fake();
-  assert.deepEqual((await run(f)).emailed, [], "last month's notes are not this month's total");
+  assert.deepEqual((await run(f)).emailed, [], "last month's notes are not this month's use");
   await note(caller, 500_000);
-  assert.deepEqual((await run(f)).emailed, ['total_high']);
+  assert.deepEqual((await run(f)).emailed, ['calls_full']);
   const [mail] = f.emails;
-  assert.match(mail.subject, /calls and voice notes together are near/);
-  assert.match(mail.text, /Full 15-minute calls \(Virtual AI Coach\) left: 2\./);
-  assert.match(mail.text, /Coach voice notes also use ElevenLabs: \$0\.50 this month, \$0\.50 with calls\. This limit does not hold voice notes, and calls are refused on call use only\./);
+  assert.match(mail.text, /\$0\.50 is used\./);
+  assert.match(mail.text, /Full 15-minute calls \(Virtual AI Coach\) left: 1\./);
+  assert.match(mail.text, /Coach voice notes spend the same credit: \$0\.50 of the amount used is voice notes\. The limit refuses calls only, never a voice note\./);
   assert.doesNotMatch(mail.text, NO_ADVICE);
   assert.deepEqual((await run(f)).emailed, [], 'told once');
   await note(caller, 9_000_000);
-  assert.equal((await openVoice(caller, 4_000_000)).opened, true, 'notes are not held by the limit');
+  assert.equal((await openVoice(caller, 4_000_000)).reason, 'provider_cap', 'notes used the limit up');
 });
 
 test('the video limit warns in its own email while video is on, and only then', async () => {
