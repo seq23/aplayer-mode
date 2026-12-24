@@ -8,7 +8,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { COACH_AI_DISCLOSURE_LINE, COACH_LIVE_NOTICE, type CoachAccessTier, type LiveCallPurpose } from '@apm/policy';
 import type { CoachPersonaRosterItem } from '../../api/apmApi';
-import { PREVIEW, PREVIEW_COPY } from '../../preview/flag';
+import { PREVIEW, PREVIEW_COPY, STORE_SHOTS } from '../../preview/flag';
 import { startVideoOrVoice, videoFallbackLine, type CallView, type CoachCallMode } from '../../media/avatarSession';
 import { callRuntimePlatform, openAppSettings } from '../../media/callRuntime';
 import { formatCallClock, formatRemainingMinutes } from '../../media/liveVoiceClient';
@@ -264,7 +264,7 @@ function CallScreen({ persona, view, elapsedSeconds, visible, fallbackLine, onMu
           )}
 
           {view.mode === 'video' ? <Small tone="onCallMuted">{status}</Small> : null}
-          {PREVIEW ? <Small tone="onCallMuted">{PREVIEW_COPY.sampleCall}</Small> : null}
+          {PREVIEW && !STORE_SHOTS ? <Small tone="onCallMuted">{PREVIEW_COPY.sampleCall}</Small> : null}
           <Small tone="onCallMuted">{view.disclosure ?? persona.aiDisclosureLine ?? COACH_AI_DISCLOSURE_LINE}</Small>
           <CoachCharacterNotice personaId={persona.id} onCall />
 

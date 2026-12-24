@@ -35,6 +35,23 @@ test('store and web builds point at the same API and the hosted Terms and Privac
   assert.ok(web.includes(`EXPO_PUBLIC_APM_API_URL="${API}"`));
 });
 
+test('the legal pages use the app fonts and muted ink, from files on this site', async () => {
+  const css = await read('public/legal.css');
+  const fonts = [...css.matchAll(/url\('\/fonts\/([A-Za-z0-9_]+\.ttf)'\)/g)].map((found) => found[1]);
+  assert.deepEqual(fonts, ['Outfit_600SemiBold.ttf', 'NunitoSans_400Regular.ttf', 'NunitoSans_700Bold.ttf']);
+  const deploy = await read('../../scripts/deploy-web-production.sh');
+  for (const font of fonts) {
+    assert.ok((await read(`public/fonts/${font}`)).length > 1000, font);
+    assert.ok(deploy.includes(`fonts/${font}`), `the web deploy checks ${font} is in the export`);
+  }
+  assert.match(await read('public/fonts/OFL.txt'), /SIL Open Font License/);
+  assert.doesNotMatch(css, /https?:/);
+  assert.match(css, /body \{[^}]*font: 17px\/1\.6 'Nunito Sans'/);
+  assert.match(css, /h1, h2, h3 \{ font-family: 'Outfit'/);
+  const tokens = await read('src/theme/tokens.ts');
+  for (const muted of css.matchAll(/--muted: (#[0-9A-F]{6});/g)) assert.ok(tokens.includes(`inkMuted: '${muted[1]}'`), muted[1]);
+});
+
 test('the legal pages are real, dated, and name the entity and contact', async () => {
   const dated = { 'public/terms/index.html': '2026-12-22', 'public/privacy/index.html': '2026-12-23', 'public/privacy/consumer-health/index.html': '2026-10-08' };
   for (const [page, date] of Object.entries(dated)) {

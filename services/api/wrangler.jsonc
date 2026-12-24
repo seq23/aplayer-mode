@@ -75,7 +75,7 @@
         // Tavus live video: ON (her ruling 4 Dec 2026; Cindy's face rdf19260ff42, TAVUS_PAL_MAP set,
         // TEST call passed 5 Dec). Served only while COACH_LIVE_VOICE_ENABLED is on (its fallback).
         "COACH_LIVE_VIDEO_ENABLED": "true",
-        // Account-wide spend per vendor over a rolling 31 days, below each funded wallet
+        // Account-wide spend per vendor (Tavus: a rolling 31 days; ElevenLabs: the calendar month, UTC), below each funded wallet
         // (Tavus Starter: $22 = its 120 metered minutes a month; ElevenLabs pay-as-you-go balance, which video
         // calls also draw on, so video stops while one voice call's worth would not fit). Change with the plan.
         // ElevenLabs is not set here: it is $4, or $9 while a member pays for a coach (policy personas.ts).

@@ -1,0 +1,69 @@
+// The store-screen state of the web preview (src/preview/flag.ts): with it stored, the real sample server
+// and the sample phone calendars carry no "(sample)" mark, so the capture script has nothing to edit on a
+// screen. Without it (every ordinary preview) the marks stay. And the capture script edits no screen.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import { build } from 'esbuild';
+
+const appDir = fileURLToPath(new URL('../', import.meta.url));
+
+async function load(stored) {
+  const bundle = await build({
+    stdin: { contents: "export { previewRequest } from './src/preview/server'; export { listPhoneCalendars } from './src/integrations/deviceCalendar'; export { STORE_SHOTS, PREVIEW_SHOTS_KEY } from './src/preview/flag';", resolveDir: appDir, loader: 'ts' },
+    platform: 'node', format: 'cjs', bundle: true, write: false, logLevel: 'silent',
+    define: { 'process.env.EXPO_PUBLIC_APM_PREVIEW': '"1"', __DEV__: 'false' },
+    plugins: [{
+      name: 'stand-ins',
+      setup(b) {
+        b.onResolve({ filter: /(intake\/storage|^react-native$|^expo-)/ }, (a) => ({ path: a.path.endsWith('storage') ? 'storage' : 'native', namespace: 'stand-in' }));
+        b.onLoad({ filter: /.*/, namespace: 'stand-in' }, (a) => ({
+          loader: 'js',
+          contents: a.path === 'storage'
+            ? 'const m = new Map(); export const readSync = (k) => m.get(k) ?? null; export const writeSync = (k, v) => { m.set(k, v); }; export const removeSync = (k) => { m.delete(k); };'
+            : "export const Platform = { OS: 'web' };",
+        }));
+      },
+    }],
+  });
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (key) => stored[key] ?? null } });
+  try {
+    const module = { exports: {} };
+    new Function('module', 'exports', 'require', bundle.outputFiles[0].text)(module, module.exports, createRequire(import.meta.url));
+    return module.exports;
+  } finally {
+    if (before) Object.defineProperty(globalThis, 'localStorage', before);
+    else delete globalThis.localStorage;
+  }
+}
+
+async function everything(app) {
+  await app.previewRequest('/v1/preview/reset', { method: 'POST' });
+  await app.previewRequest('/v1/preview/sample-account', { method: 'POST' });
+  const today = await app.previewRequest('/v1/me/today');
+  return JSON.stringify([today, await app.listPhoneCalendars()]);
+}
+
+test('an ordinary preview marks its sample rows', async () => {
+  const app = await load({});
+  assert.equal(app.STORE_SHOTS, false);
+  assert.match(await everything(app), /\(sample\)/);
+});
+
+test('with the store-shot state stored, no sample row or calendar is marked', async () => {
+  const app = await load({ 'apm.preview.shots.v1': '1' });
+  assert.equal(app.PREVIEW_SHOTS_KEY, 'apm.preview.shots.v1');
+  assert.equal(app.STORE_SHOTS, true);
+  const text = await everything(app);
+  assert.match(text, /Dentist check-up/);
+  assert.doesNotMatch(text, /sample\)|sample calendar/i);
+});
+
+test('the capture asks for that state and edits nothing on a screen', async () => {
+  const capture = await readFile(new URL('../scripts/store-shots/capture.mjs', import.meta.url), 'utf8');
+  assert.match(capture, /localStorage\.setItem\('apm\.preview\.shots\.v1', '1'\)/);
+  assert.doesNotMatch(capture, /nodeValue\s*=[^=]|innerHTML\s*=|textContent\s*=|\.style\.|addStyleTag/);
+});

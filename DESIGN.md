@@ -116,11 +116,11 @@ Screens are built only from the primitives in `apps/mobile/src/components/ui.tsx
 - Cut live headings, the athletes card or the Mind, Body, Spirit pillars.
 - Put engineering words on screen ("LLM", "deterministic", "Life Graph" and the rest of lint rule 7).
 
-## Known differences (brand vs code, not settled here)
+## Settled differences
 
-These are listed for the owner to decide; this file does not pick a side.
+The four differences listed when this file was written are closed (24 Dec 2026):
 
-1. **Logo bars:** the skill says five bars become one "at 32 px and under"; the code says "under 40 pt" (`ui.tsx:81`).
-2. **Moss buttons:** the skill limits Moss to kickers, links and the Founding 100 badge, with Ink the one primary pill; the code has a filled Moss `accent` button (`ui.tsx:308`, described in `tokens.ts:32`), used in 3 places, plus Moss for progress and success (`ui.tsx:486`, `tokens.ts:86`).
-3. **Danger use:** the skill says errors only; the code also uses Danger for destructive buttons (`ui.tsx:311`), and the live call's hang-up button uses a separate red `#B64A38` (`tokens.ts:94`).
-4. **Legal pages:** `apps/mobile/public/legal.css:4` uses the system font stack, not Outfit / Nunito Sans, and its muted text is `#5E5A53` (`legal.css:1`) instead of `inkMuted` `#655F57` (`tokens.ts:70`).
+- **Logo bars:** one bar under 40 pt (`ui.tsx:81`).
+- **Moss buttons:** a filled Moss button is allowed for a secondary confirm (`ui.tsx:308`); Ink stays the one primary pill.
+- **Danger:** errors and destructive buttons, including hang up (`ui.tsx:311`, `tokens.ts:94`).
+- **Legal pages:** `apps/mobile/public/legal.css` uses Outfit and Nunito Sans, served from `public/fonts/`, and the `inkMuted` values from `tokens.ts`.
