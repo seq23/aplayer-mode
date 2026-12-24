@@ -226,8 +226,11 @@ test('the same message twice is read once', async () => {
   const user = await member();
   reset({ signals: [ask()], subscriptions: [] });
   const raw = forward(user, BODY);
-  await send(user, raw); const again = await send(user, raw);
-  assert.deepEqual([again.rejected, again.threw, world.modelCalls.length], [null, null, 1]);
+  await send(user, raw);
+  // One read and, because it found a request, one money check. The repeat adds neither.
+  assert.equal(world.modelCalls.length, 2);
+  const again = await send(user, raw);
+  assert.deepEqual([again.rejected, again.threw, world.modelCalls.length], [null, null, 2]);
   assert.deepEqual(await outcomes(user.id), ['done', 'duplicate']);
   assert.equal(await count('commitments', user.id), 1);
 });
@@ -370,10 +373,10 @@ test('a guessed address, a member without a plan, and an unconfirmed email get n
   assert.deepEqual([out.rejected, out.read, await outcomes(lapsed.id)], ['This address does not accept mail.', false, ['refused_plan']]);
   assert.equal(world.modelCalls.length, 0);
   const free = await member({ plan: 'chief_of_staff', on: false });
-  assert.equal((await route(free, 'POST', '/v1/mail-forwarding')).status, 403);
+  assert.equal((await route(free, 'POST', '/v1/mail-forwarding', { consentVersion: CONSENT })).body.error, 'mail_forwarding_plan_required');
   const unconfirmed = await member({ on: false });
   await h.admin('update auth.users set email_confirmed_at = null where id = $1', [unconfirmed.id]);
-  assert.equal((await route(unconfirmed, 'POST', '/v1/mail-forwarding')).body.error, 'mail_forwarding_email_unconfirmed');
+  assert.equal((await route(unconfirmed, 'POST', '/v1/mail-forwarding', { consentVersion: CONSENT })).body.error, 'mail_forwarding_email_unconfirmed');
   assert.equal(await count('mail_forwarding_addresses', unconfirmed.id), 0);
 });
 

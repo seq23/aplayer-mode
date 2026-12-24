@@ -1247,3 +1247,22 @@ export async function reviewerSignIn(input: { email: string; code?: string }): P
   if (!response.ok) return null;
   return response.json() as Promise<{ review: true; session?: { access_token: string; refresh_token: string } }>;
 }
+
+// Forwarding one email at a time to APM (docs/42). The server holds the switch and the consent record.
+export interface MailForwarding {
+  available: boolean;
+  consented: boolean;
+  on: boolean;
+  address: string | null;
+  mailbox: string | null;
+  paused: boolean;
+  unreadLast30Days: number;
+  subscriptions: { id: string; service: string; amount: number; currency: string; cadence: string; date: string }[];
+}
+export async function fetchMailForwarding(accessToken: string): Promise<MailForwarding> { return request<MailForwarding>('/v1/mail-forwarding', accessToken); }
+/** consentVersion on a first turn-on; newAddress kills the old address at once. */
+export async function turnOnMailForwarding(input: { consentVersion?: string; newAddress?: boolean }, accessToken: string): Promise<MailForwarding> {
+  return request<MailForwarding>('/v1/mail-forwarding', accessToken, { method: 'POST', body: JSON.stringify(input) });
+}
+export async function turnOffMailForwarding(accessToken: string): Promise<void> { await request('/v1/mail-forwarding', accessToken, { method: 'DELETE' }); }
+export async function deleteForwardedSubscription(id: string, accessToken: string): Promise<void> { await request(`/v1/mail-forwarding/facts/${encodeURIComponent(id)}`, accessToken, { method: 'DELETE' }); }

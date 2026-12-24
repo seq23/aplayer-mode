@@ -4,7 +4,18 @@ A member forwards one email by hand to their own private address. It becomes the
 subscription flags that the mail connector writes. No Gmail API, no OAuth scope, no Google review.
 
 **It ships switched off**: `MAIL_FORWARDING_INGEST` is `"false"` in every environment of
-`services/api/wrangler.jsonc`. There is no screen and no public wording yet.
+`services/api/wrangler.jsonc`. The web screen
+(`/settings/privacy/forwarding`, linked from the Privacy Center only while the API says it is available or
+on) and the privacy page wording exist. **At switch-on, in the same change**, take "not switched on yet" out
+of `apps/mobile/public/privacy/index.html` and `apps/mobile/app/settings/privacy/how-ai-works.tsx`.
+
+## Consent comes first
+
+The words are in `packages/planning/src/mailForwarding.ts` (`MAIL_FORWARDING_CONSENT_VERSION`). The server
+records consent (`consent_records`, kind `mail_forwarding`, migration 0127) and checks it before a message
+is read; with no current consent the message is refused unread (`refused_consent`), and `POST` without the
+current `consentVersion` returns 403 `mail_forwarding_consent_required`. A change to the words changes the
+version, so members are asked again.
 
 ## What happens to one message
 
@@ -13,11 +24,12 @@ subscription flags that the mail connector writes. No Gmail API, no OAuth scope,
 | Address `me+<26 characters>@in.aplayermode.com` | switch off, unknown, turned off, paused, deletion requested |
 | Limits (before reading) | over 10 in 10 minutes, 50 a day per member, 2,000 a day in all, over 1 MiB |
 | Plan | not Executive Suite or Autopilot (same rule as Outlook alerts) |
+| Consent | the member has not agreed to the current words, or turned forwarding off |
 | Sender | a header line is not a plain `Name:` line or a folded continuation, there is a stray CR or NUL, line endings are mixed in the headers, or there is not exactly one From; the first `Authentication-Results` field is not Cloudflare's (`mx.cloudflare.net`) with `dmarc=pass` for the From domain, or From is not the member's confirmed account email |
 | Repeat | the same Message-ID was already read |
 | Safety stop | sign-in code, password reset, security alert or sign-in link, in the subject, either body or a link target. A sign-in link over 2,048 characters is dropped unread |
 | Model | the pinned no-training mail route only (`SUITE_MAIL_ROUTE`); no approved route means nothing is kept |
-| After the model | the quote is not in the email, the ask means paying money (the model says so, or a word check in code does), the summary has a link, address or phone number, confidence under 0.65 |
+| After the model | the quote is not in the email, the ask means paying money (the read says so, or a second model read of the ask does; a missing answer keeps nothing), the summary has a link, address or phone number, confidence under 0.65 |
 
 Ten refusals for size, format or sender in one hour pause the address; turning forwarding on again lifts
 the pause.
@@ -36,7 +48,7 @@ A temporary failure (database, model) asks the sender's server to try once more,
 
 All four tables are in the account export and are deleted with the account.
 
-API (signed-in member): `GET`, `POST` (turn on; `{"newAddress": true}` replaces the address) and `DELETE`
+API (signed-in member): `GET`, `POST` (turn on with `{"consentVersion": ...}`; `{"newAddress": true}` replaces the address) and `DELETE`
 `/v1/mail-forwarding`; `DELETE /v1/mail-forwarding/facts/:id`.
 
 ## What Cloudflare keeps
@@ -77,7 +89,7 @@ Not done by the code change. Not yet tried: whether a subaddressed rule works on
 
 1. Snapshot DNS first and keep the output:
    `for n in aplayermode.com mail.aplayermode.com send.mail.aplayermode.com in.aplayermode.com; do echo "== $n"; dig +short MX $n; dig +short TXT $n; done`
-2. Migrations 0123 and 0124 are applied by the production deploy. Check which Supabase project the Worker under test
+2. Migrations 0123, 0124 and 0127 are applied by the production deploy. Check which Supabase project the Worker under test
    reads before turning anything on.
 3. Cloudflare dashboard, Email Routing for `aplayermode.com`: add the subdomain `in` (it adds MX and TXT
    for `in.` only). Turn on subaddressing. Add one rule: `me@in.aplayermode.com` to the Worker under test.

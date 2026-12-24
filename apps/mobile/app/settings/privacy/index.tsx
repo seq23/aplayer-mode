@@ -1,4 +1,8 @@
+import { useEffect, useState } from 'react';
+import { Platform } from 'react-native';
 import { router } from 'expo-router';
+import { fetchMailForwarding } from '../../../src/api/apmApi';
+import { useSession } from '../../../src/state/session';
 import {
   Body,
   Card,
@@ -63,6 +67,20 @@ const destinations = [
   },
 ] as const;
 
+/** The forwarding row is web only, and shows only while the server offers it or the member has it on. */
+function ForwardingRow() {
+  const { accessToken } = useSession();
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    fetchMailForwarding(accessToken ?? '').then((state) => setShown(state.available || state.on)).catch(() => setShown(false));
+  }, [accessToken]);
+  if (!shown) return null;
+  return (
+    <ListRow title="Forward an email to APM" detail="Your private address for emails you choose to forward, and how to turn it off." icon="mail" accessibilityLabel="Open Forward an email to APM" onPress={() => router.push('/settings/privacy/forwarding')} />
+  );
+}
+
 export default function PrivacyCenterScreen() {
   return (
     <Screen
@@ -80,6 +98,7 @@ export default function PrivacyCenterScreen() {
       {destinations.map((item) => (
         <ListRow key={item.title} title={item.title} detail={item.detail} icon={item.icon} accessibilityLabel={`Open ${item.title}`} onPress={() => router.push(item.href)} />
       ))}
+      <ForwardingRow />
     </Screen>
   );
 }
