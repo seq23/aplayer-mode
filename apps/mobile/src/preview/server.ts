@@ -432,10 +432,13 @@ function planResponse() {
   };
 }
 
+/** The classes production has switched on (AUTOPILOT_ENABLED_CLASSES, migration 0106): a store picture shows no other as on. */
+const LIVE_CLASSES = ['calendar.create', 'calendar.reschedule'];
+
 function autopilot() {
   const classes: AutopilotActionClassState[] = Object.values(standingActionClasses).map((policy) => ({
     actionClass: policy.actionClass, domain: policy.domain, connectorKind: policy.connector, actionType: policy.actionType, reversible: policy.reversible,
-    undoMethod: policy.undo, undoLabel: policy.undoLabel, activationStatus: 'active',
+    undoMethod: policy.undo, undoLabel: policy.undoLabel, activationStatus: !STORE_SHOTS || LIVE_CLASSES.includes(policy.actionClass) ? 'active' : 'inactive',
   }));
   return {
     autopilot: { entitled: s.graph.entitlement?.plan === 'autopilot', masterPaused: s.autopilotPaused, classes, rules: s.rules, executions: [] },
@@ -443,7 +446,7 @@ function autopilot() {
       const permission = s.graph.permissions.find((p) => p.domain === policy.domain && p.actionType === policy.actionType);
       return { actionClass: policy.actionClass, domain: policy.domain, autonomyLevel: permission?.enabled ? permission.autonomyLevel : 0 };
     }),
-    supported: Object.values(standingActionClasses),
+    supported: Object.values(standingActionClasses).filter((policy) => !STORE_SHOTS || policy.connector !== 'email'),
     neverStanding: forbiddenStandingActions,
   };
 }

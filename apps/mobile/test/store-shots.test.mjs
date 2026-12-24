@@ -71,6 +71,21 @@ test('a store picture shows no email proposal, because production sends no email
   assert.equal(await emails(await load({ 'apm.preview.shots.v1': '1' })), 0);
 });
 
+test('a store picture of Autopilot shows only what production runs: no email rule, only the enabled classes on', async () => {
+  const wrangler = await readFile(new URL('../../../services/api/wrangler.jsonc', import.meta.url), 'utf8');
+  const enabled = wrangler.slice(wrangler.indexOf('"production"')).match(/"AUTOPILOT_ENABLED_CLASSES":\s*"([^"]+)"/)[1].split(',').sort();
+  const view = async (app) => {
+    await everything(app);
+    const { supported, autopilot } = await app.previewRequest('/v1/autopilot');
+    return {
+      email: supported.filter((policy) => policy.connector === 'email').length,
+      on: autopilot.classes.filter((c) => c.activationStatus === 'active' && supported.some((policy) => policy.actionClass === c.actionClass)).map((c) => c.actionClass).sort(),
+    };
+  };
+  assert.ok((await view(await load({}))).email > 0, 'the ordinary preview keeps the email rules CI walks');
+  assert.deepEqual(await view(await load({ 'apm.preview.shots.v1': '1' })), { email: 0, on: enabled });
+});
+
 test('the capture asks for that state and edits nothing on a screen', async () => {
   const capture = await readFile(new URL('../scripts/store-shots/capture.mjs', import.meta.url), 'utf8');
   assert.match(capture, /localStorage\.setItem\('apm\.preview\.shots\.v1', '1'\)/);

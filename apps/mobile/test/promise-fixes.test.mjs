@@ -101,6 +101,19 @@ test('plan copy and store listings promise no inbox action while production leav
   assert.match(policy.productPlanPolicies.autopilot.promise, /moves and books calendar time on its own/);
 });
 
+test('"No surprise messages" holds: a move tells the people invited, and production sends no email', async () => {
+  const catalog = await read('apps/mobile/src/billing/catalog.ts');
+  const trust = catalog.slice(catalog.indexOf('export function trustLines'), catalog.indexOf('export function subscriptionDisclosure'));
+  assert.match(trust, /title: 'No surprise messages', body: 'When APM moves a meeting, your calendar sends its usual update to the people invited\./);
+  // Fact 1: both move paths carry the calendar's update to the people invited.
+  assert.match(await read('services/api/src/actionEngine.ts'), /fetch\(google \? `\$\{url\}\?sendUpdates=all` : url/, "Autopilot's move asks Google to send the update");
+  const suite = await read('services/api/src/suiteCalendar.ts');
+  assert.match(suite, /sendUpdates=\$\{notify \? 'all' : 'none'\}/);
+  assert.match(suite, /otherAttendees\(live\) > 0 && !notify/, 'a meeting with other people never moves without the update');
+  // Fact 2: no email leaves APM. Switching it on rewrites this line in the same change.
+  assert.notEqual((await productionVars()).ACTION_EMAIL_EXECUTION, 'true', 'email sending is on: rewrite the "No surprise messages" trust line');
+});
+
 test('the Gmail gap is named wherever mail is offered (Outlook Mail only until Gmail ships)', async () => {
   const radar = await read('apps/mobile/app/(tabs)/radar.tsx');
   assert.match(radar, /Connect your calendar and it watches that too/);

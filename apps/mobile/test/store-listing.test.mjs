@@ -278,7 +278,7 @@ test('the preview workflow walks the notes\' Executive Suite labels in tap-throu
 
 // Her brief 5 Dec 2026: the listings sell the AI Coach at the prices the app, server and database charge
 // (read from @apm/policy, never typed here), say "yearly" for every pay-ahead plan, describe the live calls
-// as built (video when available, the minutes the server caps) and name no rival (Guideline 2.3.7).
+// as built (live voice and video, the minutes the server caps) and name no rival (Guideline 2.3.7).
 export async function coachListingProblems(text) {
   const policy = await readFile(new URL('../../../packages/policy/src/index.ts', import.meta.url), 'utf8');
   const personas = await readFile(new URL('../../../packages/policy/src/personas.ts', import.meta.url), 'utf8');

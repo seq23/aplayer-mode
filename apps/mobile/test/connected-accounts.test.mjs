@@ -139,7 +139,7 @@ test('the screens use those lines, so they change back by themselves when a swit
     ['app/(tabs)/today.tsx', ['nothingSlippingBody(featuresOf(productPlan))']],
     ['src/components/intake/Interstitials.tsx', ['repliesCarryLine(']],
     ['app/settings/privacy/connections.tsx', ['offerMail(', 'mailSectionDetail(', 'mailAccountNote(', 'calendarRefreshNote(']],
-    ['app/settings/autopilot.tsx', ['Email actions are switched off']],
+    ['app/settings/autopilot.tsx', ['This one works by email, so it stays saved without running']],
     ['app/settings/privacy/autonomy.tsx', ['emailActions']],
   ]) {
     const src = await screen(path);

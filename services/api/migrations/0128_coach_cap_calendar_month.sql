@@ -238,8 +238,8 @@ begin
                     where c.draw_provider = 'elevenlabs' and c.status <> 'settled' and c.created_at < now() - interval '30 minutes'), 0)
     into v_used;
 
-  -- When recorded use leaves the rolling window, a day at a time (the last row of the day, so a
-  -- date given to her is never early).
+  -- Recorded use comes back all at once, on the first of next month (UTC), so a date given to
+  -- her is never early.
   select coalesce(jsonb_agg(jsonb_build_object('at', (v_since at time zone 'UTC' + interval '1 month') at time zone 'UTC', 'microUsd', d.cost)), '[]'::jsonb) into v_drops
     from (select sum(s.cost_microusd) as cost from private.coach_provider_spend s
            where s.provider = 'elevenlabs' and s.created_at >= v_since) d
