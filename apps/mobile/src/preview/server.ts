@@ -228,7 +228,7 @@ function sampleSurroundings(graph: LifeGraphSnapshot): LifeGraphSnapshot {
           idempotencyKey: 'suite:subscription_cancel:preview', reason: 'Subscription price may have gone up', createdAt: stamp(), updatedAt: stamp(),
           payload: { suiteProposal: 'subscription_cancel', finding: 'price_rise', aiGenerated: true, title: 'Streamline Music', to: 'billing@streamline.example',
             account: 'Sample inbox', expiresAt: tomorrowAt(23, 59) } },
-      ]),
+      ] satisfies LifeGraphSnapshot['actions']),
       { id: id(), userId: USER, domain: 'calendar', actionType: 'calendar.reschedule', status: 'prepared', requiresApproval: true, approvalAvailable: true,
         idempotencyKey: 'suite:calendar_fix:preview', reason: 'Resolve a calendar clash', createdAt: stamp(), updatedAt: stamp(),
         payload: { suiteProposal: 'calendar_fix', title: 'Equipment inventory', account: SAMPLE_CALENDAR, timezone: graph.identity.timezone ?? 'UTC',
