@@ -74,6 +74,11 @@ test('the weekly review says the member\'s own day count', async () => {
   assert.equal(words.debriefLines({ counted: 0, of: 0, percent: 0 }, 0).title, 'Your first week is just starting');
   const review = await screen('app/review.tsx');
   assert.match(review, /debriefLines\(debrief\.executionScore/);
+  assert.match(review, /recapGoalLine\(debrief\.foregroundFocus\.label, debrief\.executionScore/);
+  assert.equal(words.recapGoalLine('Sleep by 11', { of: 0 }, 0), undefined);
+  assert.equal(words.recapGoalLine('Sleep by 11', { of: 1 }, 1), 'Main goal: Sleep by 11, completed on 1 of 1 day.');
+  assert.equal(words.recapGoalLine('Sleep by 11', { of: 7 }, 4), 'Main goal: Sleep by 11, completed on 4 of 7 days.');
+  assert.equal(words.recapGoalLine(undefined, { of: 7 }, 4), undefined);
   assert.doesNotMatch(review, /of 7 days/);
 });
 
@@ -142,4 +147,58 @@ test('one day is a day, not days', () => {
   const first = planning.weeklyDebrief({ today: '2026-10-08', completions: [], diary: [], foreground: { planId: 'p1', label: 'Sleep by 11' }, dayRecords: [{ day: '2026-10-08', verdict: 'full_day', replans: [] }], goalPlans: [{ id: 'p1', goalId: 'g1', startDate: '2026-10-08' }] });
   assert.equal(first.suggestedAdjustment.reason, 'Your main goal moved on 0 of 1 day.');
   assert.ok(first.friction.includes('The foreground moved on 0 of 1 day.'));
+});
+
+// The line under Today's greeting, one test per state an account can be in. Each state is the row the
+// server really holds; whether the plan is on comes from the app's own access rule.
+const greet = (entitlement, extra = {}) => words.todaySubtitle('Thu', {
+  read: true, planOpen: access.hasDailyLoopAccess(entitlement, new Date('2026-12-24T12:00:00Z')), hasGoal: true, recovery: false, entitlement, ...extra,
+});
+const PROMISES = /plan for today|keeps track|writes your plan/;
+const row = (extra) => ({ userId: 'u', plan: 'life_os', provider: 'app_store', ...extra });
+const signUpRow = { userId: 'u', plan: 'beta', status: 'expired', provider: null, currentPeriodEnd: null };
+
+test('greeting, no plan yet: one warm line and nothing promised', () => {
+  for (const entitlement of [undefined, signUpRow]) {
+    for (const hasGoal of [true, false]) {
+      assert.equal(greet(entitlement, { hasGoal }), 'Thu · It is good to have you here.');
+    }
+    assert.doesNotMatch(greet(entitlement, { recovery: true }), PROMISES);
+  }
+});
+
+test('greeting, trial: the plan is on, so today is ready', () => {
+  const trial = { ...signUpRow, status: 'trialing', currentPeriodEnd: '2027-01-07T00:00:00Z' };
+  assert.equal(greet(trial), `Thu · ${words.TODAY_COPY.subtitle}`);
+  assert.equal(greet(trial, { hasGoal: false }), `Thu · ${words.TODAY_COPY.subtitleNoOs}`);
+  assert.equal(greet(trial, { recovery: true }), `Thu · ${words.TODAY_COPY.subtitleRecovery}`);
+});
+
+test('greeting, active plan: today is ready', () => {
+  assert.equal(greet(row({ status: 'active' })), `Thu · ${words.TODAY_COPY.subtitle}`);
+});
+
+test('greeting, payment failed: welcomed back, nothing promised', () => {
+  assert.equal(greet(row({ status: 'past_due' })), 'Thu · Welcome back.');
+  assert.doesNotMatch(greet(row({ status: 'past_due' }), { recovery: true }), PROMISES);
+});
+
+test('greeting, ended plan: welcomed back, nothing promised', () => {
+  const ended = [row({ status: 'expired' }), row({ status: 'cancelled' }), { ...signUpRow, currentPeriodEnd: '2026-11-01T00:00:00Z' }, { ...signUpRow, status: 'active', currentPeriodEnd: '2026-11-01T00:00:00Z' }];
+  for (const entitlement of ended) assert.equal(greet(entitlement), 'Thu · Welcome back.', entitlement.status);
+});
+
+test('greeting, plan state not read: the date alone, never "no plan"', async () => {
+  for (const planOpen of [true, false]) {
+    for (const hasGoal of [true, false]) assert.equal(greet(undefined, { read: false, planOpen, hasGoal }), 'Thu');
+  }
+  // Still loading, a failed load or signed out all count as not read on the screen itself.
+  const today = await screen('app/(tabs)/today.tsx');
+  assert.match(today, /subtitle=\{todaySubtitle\(todayLine\(now, graph\.identity\.timezone\), \{ read: isDurable && \(Boolean\(todayLoop\) \|\| syncStatus === 'ready'\), planOpen: loopOpen,/);
+});
+
+test('a locked row after a failed payment says to fix the payment, not to pick a plan', async () => {
+  assert.match(words.TODAY_COPY.afterPayment, /^Fix the payment to unlock\./);
+  const today = await screen('app/(tabs)/today.tsx');
+  assert.match(today, /graph\.entitlement\?\.status === 'past_due' \? TODAY_COPY\.afterPayment : TODAY_COPY\.afterPlan/);
 });

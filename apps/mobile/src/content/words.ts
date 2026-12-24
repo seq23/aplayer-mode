@@ -11,6 +11,9 @@ export const TODAY_COPY = {
   subtitle: 'Your plan for today is ready. Start with the first thing; APM keeps track of the rest.',
   subtitleRecovery: 'Today is a light day. One small thing counts. Nothing is owed from yesterday.',
   subtitleNoOs: 'Answer a few quick questions and APM writes your plan for today.',
+  // No plan on: one warm line and nothing promised. The plan card below does the inviting.
+  subtitleNoPlan: 'It is good to have you here.',
+  subtitlePlanOff: 'Welcome back.',
   checkInLabel: 'Before you start',
   checkInLabelHard: 'Before you start',
   checkInQuestion: 'How is your energy right now, 1 to 10?',
@@ -24,6 +27,7 @@ export const TODAY_COPY = {
   checkInBodyNoScore: 'Your plan for today appears next. APM asks how your energy is only if you allow health data in Settings → Privacy → Consumer health data.',
   priorityLabel: 'Do this first',
   afterPlan: 'Pick a plan to unlock. Tap the plan button above.',
+  afterPayment: 'Fix the payment to unlock. Tap the plan button above.',
   planBeingBuilt: 'Your plan is being built. Your first step toward this goal shows here as soon as it is ready.',
   noGoal: 'No step toward a goal today. Add a goal in Goals and APM plans it.',
   drift: "Welcome back. Want APM to set up today's plan and restart the day?",
@@ -35,6 +39,20 @@ export const TODAY_COPY = {
   approvalButton: 'Yes, do it',
   approvalBusy: 'Doing it…',
 } as const;
+
+/**
+ * The line under Today's greeting. It says only what this account has today: until the account has
+ * been read it is the date alone (a failed read is not "no plan"), and only a plan that is on gets
+ * "your plan for today is ready".
+ */
+export function todaySubtitle(date: string, today: { read: boolean; planOpen: boolean; hasGoal: boolean; recovery: boolean; entitlement: Parameters<typeof neverHadPlan>[0] }): string {
+  if (!today.read) return date;
+  const line = !today.planOpen
+    ? neverHadPlan(today.entitlement) ? TODAY_COPY.subtitleNoPlan : TODAY_COPY.subtitlePlanOff
+    : !today.hasGoal ? TODAY_COPY.subtitleNoOs
+    : today.recovery ? TODAY_COPY.subtitleRecovery : TODAY_COPY.subtitle;
+  return `${date} · ${line}`;
+}
 
 /**
  * What a locked row on Today points at. The energy question exists only with the health-data
@@ -89,6 +107,12 @@ export function debriefLines(score: { counted: number; of: number; percent: numb
     title: `${score.counted} of ${score.of} ${days} counted (${score.percent}%)`,
     foreground: `You did its daily step on ${daysWithForegroundDone} of ${score.of} ${days}.`,
   };
+}
+
+/** The main goal's line in the video recap. A week with no judged day has nothing to count yet. */
+export function recapGoalLine(label: string | undefined, score: { of: number }, daysWithForegroundDone: number): string | undefined {
+  if (!label || !score.of) return undefined;
+  return `Main goal: ${label}, completed on ${daysWithForegroundDone} of ${score.of} ${score.of === 1 ? 'day' : 'days'}.`;
 }
 
 /** What an agenda item is, in words (never the engine's `kind`). */

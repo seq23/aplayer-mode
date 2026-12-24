@@ -62,7 +62,7 @@ import { webCheckoutAllowed } from '../../src/billing/distribution';
 import { plainError } from '../../src/api/errors';
 import { askForRatingAfterWin } from '../../src/askForRating';
 import { greetingLine, hourIn, todayLine } from '../../src/content/greeting';
-import { GATE_WORDS, ITEM_KIND_WORDS, MODE_WORDS, TODAY_COPY, VERDICT_WORDS, lockedLines, radarTag, shortDate } from '../../src/content/words';
+import { GATE_WORDS, ITEM_KIND_WORDS, MODE_WORDS, TODAY_COPY, VERDICT_WORDS, lockedLines, radarTag, shortDate, todaySubtitle } from '../../src/content/words';
 
 function timeLabel(value?: string) {
   if (!value) return undefined;
@@ -160,7 +160,7 @@ export default function TodayScreen() {
       {item.status === 'open' && executionOpen && phaseOpen ? <Button label={busyItemId === item.id ? 'Recording…' : 'Mark done'} busy={busyItemId === item.id} disabled={busy && busyItemId !== item.id} onPress={() => completeItem(item)} /> : null}
       {item.status === 'open' && executionOpen && phaseOpen && todayLoop?.locked ? <Button label="Can't do this as written? Rewrite it" variant="ghost" onPress={() => reprint([item.id])} /> : null}
       {/* No plan (or a lapsed one) hides the check-in: never point at a question that is not there. */}
-      {item.status === 'open' && !executionOpen && !todayLoop?.closed ? <Body muted>{loopOpen ? locked.item : TODAY_COPY.afterPlan}</Body> : null}
+      {item.status === 'open' && !executionOpen && !todayLoop?.closed ? <Body muted>{loopOpen ? locked.item : graph.entitlement?.status === 'past_due' ? TODAY_COPY.afterPayment : TODAY_COPY.afterPlan}</Body> : null}
       {accessToken ? <ReportThis what="item" send={(reason) => reportContent({ kind: 'plan_item', ref: item.id, reason }, accessToken)} /> : null}
     </Card>
   );
@@ -254,7 +254,7 @@ export default function TodayScreen() {
     <Screen
       eyebrow="Today"
       title={greetingLine(hourIn(now, graph.identity.timezone), name)}
-      subtitle={`${todayLine(now, graph.identity.timezone)} · ${primaryGoal ? recovery ? TODAY_COPY.subtitleRecovery : TODAY_COPY.subtitle : TODAY_COPY.subtitleNoOs}`}
+      subtitle={todaySubtitle(todayLine(now, graph.identity.timezone), { read: isDurable && (Boolean(todayLoop) || syncStatus === 'ready'), planOpen: loopOpen, hasGoal: Boolean(primaryGoal), recovery, entitlement: graph.entitlement })}
     >
       {/* Summary first (docs/35 U9): where the day stands, then the ONE next step; the rest is folded below. */}
       {/* Only what tells her something: a non-standard mode and the done count. "Standard" and

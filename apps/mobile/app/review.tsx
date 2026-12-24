@@ -45,7 +45,7 @@ import { coachAccessTier } from '../src/billing/access';
 import { useLifeGraph } from '../src/state/lifeGraph';
 import { useSession } from '../src/state/session';
 import { plainError } from '../src/api/errors';
-import { debriefLines, shortDate } from '../src/content/words';
+import { debriefLines, recapGoalLine, shortDate } from '../src/content/words';
 import { openExternal } from '../src/links/external';
 
 const MAX_CLIP_POLLS = 15;
@@ -110,7 +110,7 @@ export default function WeeklyReviewScreen() {
     // Existing video recap payload only: never send promise, team, or quarter details to media vendors.
     const summaryText = [
       `This week: ${debriefLines(debrief.executionScore, debrief.foregroundFocus.daysWithForegroundDone).title}.`,
-      debrief.foregroundFocus.label ? `Main goal: ${debrief.foregroundFocus.label}, completed on ${debrief.foregroundFocus.daysWithForegroundDone} of ${debrief.executionScore.of} days.` : undefined,
+      recapGoalLine(debrief.foregroundFocus.label, debrief.executionScore, debrief.foregroundFocus.daysWithForegroundDone),
       debrief.friction[0] ? `Key friction: ${debrief.friction[0]}.` : undefined,
     ].filter(Boolean).join(' ');
 
