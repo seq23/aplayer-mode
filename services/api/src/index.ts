@@ -2651,7 +2651,7 @@ function multiAccountRefusal(c: any) {
     error: 'multi_account_requires_autopilot',
     requiredPlan: 'autopilot',
     requiredPlanName: PLAN_PRICES.autopilot.displayName,
-    message: `More than one calendar or inbox at once is part of ${PLAN_PRICES.autopilot.displayName}.`,
+    message: `${PLAN_PRICES.autopilot.displayName} runs more than one calendar or inbox at once, work and personal.`,
   }, 403);
 }
 function connectionErrorMessage(error: unknown): string {

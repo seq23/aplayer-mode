@@ -29,7 +29,7 @@ export interface Card { title: string; body: string }
 export const HERO = {
   eyebrow: 'A Player Mode',
   headline: 'Reduce your cognitive load.',
-  sub: 'Whatever game you\'re in, get into A Player Mode. Your personal executive operating system plans, sequences, prioritizes and catches you after bad days, so your brain stops holding every project, role, rule and restart alone.',
+  sub: 'Whatever game you\'re in, get into A Player Mode. Your five-person executive team plans your day, picks your one priority and catches you after bad days, so your brain stops holding every project, role, rule and restart alone.',
   emptyLine: `Running on empty? Tap Start. About ${QUICK_SETUP_MINUTES} minutes of taps to a plan you can start today.`,
   definitionTitle: 'What A-player mode means',
   definition: [
@@ -62,7 +62,7 @@ export const CONTINUITY = {
 export const FIVE_ROLES = {
   title: 'Your five-person executive team. One app.',
   lead: 'Five jobs most people do alone, played by AI and run for you every day.',
-  framing: 'They are roles played by AI, not people you hire, and not advice or therapy. You stay in charge of every decision.',
+  framing: 'You stay in charge: every decision is yours.',
   roles: [
     { title: 'Executive Coach', body: 'Calm, clear direction when you feel pressure, one question at a time.' },
     { title: 'Executive Assistant', body: 'Puts the day in order and shows you where to start.' },
@@ -122,7 +122,7 @@ const TRACK_PURPOSES: Readonly<Record<ActiveTrackKey, string>> = {
 
 export const TRACKS = {
   title: 'Tracks: filters that run in the background',
-  body: 'Tracks are not more tasks. They quietly shape what APM puts in front of you. APM suggests the ones that fit your game; you approve them.',
+  body: 'Tracks quietly shape what APM puts in front of you, with no extra tasks. APM suggests the ones that fit your game; you approve them.',
   tracks: (Object.keys(TRACK_DISPLAY_NAMES) as ActiveTrackKey[]).map((key) => ({ key, title: TRACK_DISPLAY_NAMES[key], body: TRACK_PURPOSES[key] })),
   spotlight: {
     key: 'billionaire_mindset' as ActiveTrackKey,
@@ -198,14 +198,14 @@ export interface WelcomePrice {
 export function welcomePrice(distribution: Distribution): WelcomePrice {
   if (distribution === 'store') {
     return {
-      short: `Subscription with a ${MONTHS}-month intro offer; your price shows on the plans screen. No free trial. Cancel any time.`,
-      line: `A subscription, no free trial. New members start on a ${MONTHS}-month introductory offer, and the first ${MEMBERS} members keep their founding price while they stay subscribed. Your exact price, in your currency, shows on the plans screen before you confirm. Cancel any time. You pick a plan after setup.`,
+      short: `Build your plan before you pay. ${MONTHS}-month intro offer; your price shows on the plans screen. Cancel any time. No free trial.`,
+      line: `New members start on a ${MONTHS}-month introductory offer, and the first ${MEMBERS} members keep their founding price while they stay subscribed. Your exact price, in your currency, shows on the plans screen before you confirm. You pick a plan after setup. Cancel any time. A subscription, no free trial.`,
       offer: `${MONTHS}-month intro offer · see plans`,
     };
   }
   return {
-    short: `Subscription: ${INTRO_PRICE}/month to start, then ${LIST_PRICE}/month after ${MONTHS} months (first ${MEMBERS} members keep ${INTRO_PRICE}). No free trial. Cancel any time.`,
-    line: `A subscription: ${INTRO_PRICE}/month to start, no free trial. The first ${MEMBERS} members keep ${INTRO_PRICE}/month while they stay subscribed; everyone else pays ${INTRO_PRICE}/month for ${MONTHS} months, then ${LIST_PRICE}/month. Cancel any time. You pick a plan after setup.`,
+    short: `Build your plan before you pay. ${INTRO_PRICE}/month to start, then ${LIST_PRICE}/month after ${MONTHS} months (first ${MEMBERS} members keep ${INTRO_PRICE}). Cancel any time. No free trial.`,
+    line: `${INTRO_PRICE}/month to start. The first ${MEMBERS} members keep ${INTRO_PRICE}/month while they stay subscribed; everyone else pays ${INTRO_PRICE}/month for ${MONTHS} months, then ${LIST_PRICE}/month. You pick a plan after setup. Cancel any time. A subscription, no free trial.`,
     offer: `Introductory offer: start at ${INTRO_PRICE}/month`,
   };
 }
@@ -320,7 +320,7 @@ export const PLAN_SCREEN = {
   plate: 'Every tier lifts load. Higher tiers lift more.',
   // Her ruling 5 Dec 2026: base plans yearly 2 months free; the coach alone yearly, the bundle every 6 months.
   annualLine: `Paying ahead: the three plans yearly, 2 months free; ${VIRTUAL_COACH_ADDON_PRICE.displayName} yearly, ${freeMonths(VIRTUAL_COACH_ADDON_PRICE)}; ${COACH_BUNDLE_PRICE.displayName} every 6 months, ${freeMonths(COACH_BUNDLE_PRICE)}.`,
-  autonomyLine: 'Buying a tier never grants autonomy: you switch on each permission yourself, and you can revoke it.',
+  autonomyLine: 'You stay in control: you switch on each permission yourself, and can turn it off any time.',
   betaLine: 'Closed beta: the prices are shown, nothing is charged.',
   limitLine: DAILY_AI_LIMIT_LINE,
 } as const;

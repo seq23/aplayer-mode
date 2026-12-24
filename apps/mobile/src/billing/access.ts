@@ -138,7 +138,7 @@ export function noPlanCopy(canBuyHere: boolean, entitlement?: SubscriptionEntitl
       label: status === 'expired' || status === 'cancelled' ? 'Your plan ended' : 'No plan is on',
       title: canBuyHere ? 'Pick a plan to carry on.' : 'Plans are chosen in the iPhone or Android app.',
       body: canBuyHere
-        ? 'Everything you set up is saved. A plan turns your daily agenda, check-ins and coaching rhythm back on.'
+        ? 'Pick a plan and your daily agenda, check-ins and coaching rhythm are back on. Everything you set up is saved.'
         : 'Everything you set up is saved to your account. Open A Player Mode on your phone, sign in the same way, and pick a plan there.',
       action: canBuyHere ? 'See plans' : 'See what each plan does',
     };
@@ -147,7 +147,7 @@ export function noPlanCopy(canBuyHere: boolean, entitlement?: SubscriptionEntitl
     ? {
         label: 'Day 1 is ready',
         title: 'Your OS is ready. Pick a plan to start Day 1.',
-        body: 'Everything you set up is saved. A plan turns on your daily agenda, check-ins and coaching rhythm.',
+        body: 'Your daily agenda, check-ins and coaching rhythm start when you pick a plan. Everything you set up is saved.',
         action: 'See plans',
       }
     : {
