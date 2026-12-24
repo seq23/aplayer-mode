@@ -351,7 +351,7 @@ export const CHECKS: Record<string, Check> = {
       openSettings(c);
       c.ui.tap(/See plans|Change plan/);
       waitScreen(c, PLAN_SCREEN.title, 'Plan / Paywall');
-      c.ui.waitFor((els) => !els.some((e) => /Loading your plan/i.test(e.text)), 20_000, 'Plan options finished loading', false);
+      c.ui.waitFor((els) => !els.some((e) => /Loading your plan|could not be read/i.test(e.text)), 20_000, 'Plan options finished loading', false);
       want(c, PLAN_PRICES.chief_of_staff.displayName, 'Tier 1 Executive Roundtable');
       want(c, PLAN_PRICES.life_os.displayName, 'Tier 2 Executive Suite');
       want(c, PLAN_PRICES.autopilot.displayName, 'Tier 3 Autopilot');

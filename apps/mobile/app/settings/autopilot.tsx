@@ -3,6 +3,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { View } from 'react-native';
 import type { AutopilotActionClass, AutopilotDoneItem, AutopilotRule, AutopilotRuleConstraints } from '@apm/domain';
 import { autopilotFailureSentence } from '@apm/domain';
+import { autonomyLabels } from '@apm/policy';
+import { permissionWords, RULE_WORDS, RUN_WORDS, wordFor } from '../../src/content/words';
 import { Body, Button, Card, CardTitle, Chip, ErrorState, KeyValue, ListItem, Pill, Screen, SectionTitle, TextField, uiStyles } from '../../src/components/ui';
 import { TimePicker } from '../../src/components/TimePickerField';
 import {
@@ -267,7 +269,7 @@ export default function AutopilotScreen() {
         <Card key={item.executionId ?? item.actionId} tone={item.kind === 'stopped' ? 'warning' : item.status === 'failed' ? 'danger' : 'default'}>
           <View style={uiStyles.row}>
             <CardTitle>{item.summary}</CardTitle>
-            <Pill tone={item.kind === 'stopped' || item.status === 'failed' ? 'warning' : undefined}>{item.kind === 'stopped' ? 'needs you' : item.status}</Pill>
+            <Pill tone={item.kind === 'stopped' || item.status === 'failed' ? 'warning' : undefined}>{item.kind === 'stopped' ? RUN_WORDS.needs_you : wordFor(RUN_WORDS, item.status)}</Pill>
           </View>
           <KeyValue label="When" value={new Date(item.at).toLocaleTimeString()} />
           {item.stoppedReason === 'payment_required' ? <Body muted>It asked for a card or deposit, so APM stopped. It is waiting in your life areas for your decision.</Body> : null}
@@ -280,12 +282,12 @@ export default function AutopilotScreen() {
         </Card>
       )) : <Card><Body muted>Nothing on Autopilot yet today. Every run lands here with Undo, or a clear "can't undo".</Body></Card>}
 
-      <SectionTitle>Kill switches</SectionTitle>
+      <SectionTitle>How to stop Autopilot</SectionTitle>
       <Card>
-        <Body muted>Three switches stop Autopilot, and stopping never needs your plan: the master pause above, each rule's own pause or revoke below, and a per-class switch the APM server holds. A class stays off until it passes security and runtime proof.</Body>
+        <Body muted>Three switches stop Autopilot, and stopping never needs your plan: the master pause above, each rule's own pause or revoke below, and a switch APM holds for each kind of action. A kind of action stays off until it has passed APM's safety checks.</Body>
         {overview.supported.map((policy) => {
           const cls = autopilot.classes.find((c) => c.actionClass === policy.actionClass);
-          return <KeyValue key={policy.actionClass} label={policy.label} value={cls?.activationStatus === 'active' ? 'Class on' : 'Class off · awaiting proof'} />;
+          return <KeyValue key={policy.actionClass} label={policy.label} value={cls?.activationStatus === 'active' ? 'Switched on' : 'Not switched on yet'} />;
         })}
       </Card>
 
@@ -299,13 +301,13 @@ export default function AutopilotScreen() {
           <View key={policy.actionClass} style={uiStyles.stack}>
             <SectionTitle>{policy.label}</SectionTitle>
             <Card>
-              <KeyValue label="Activation" value={cls?.activationStatus === 'active' ? 'Active' : 'Built · waiting on runtime proof'} />
-              <KeyValue label="Your permission" value={permissionLevel === 5 ? 'Level 5 · Autopilot' : `Level ${permissionLevel}`} />
+              <KeyValue label="APM's switch" value={cls?.activationStatus === 'active' ? 'Switched on' : 'Not switched on yet'} />
+              <KeyValue label="Your permission" value={permissionWords(permissionLevel, autonomyLabels)} />
               <KeyValue label="Undo" value={policy.reversible ? 'Available' : "Can't undo"} />
               <Body muted>{policy.undoLabel}</Body>
               {policy.available === false ? <Body muted>Email actions are switched off. APM does nothing with this rule.</Body> : null}
               {cls?.activationStatus !== 'active' ? (
-                <Body muted>You can set the rule now. APM will not act on it until this action class passes security and runtime proof.</Body>
+                <Body muted>You can set the rule now. APM will not act on it until it has passed APM's safety checks and is switched on.</Body>
               ) : null}
             </Card>
 
@@ -313,7 +315,7 @@ export default function AutopilotScreen() {
               <Card tone={rule.status === 'paused' || expired ? 'warning' : 'default'}>
                 <View style={uiStyles.row}>
                   <CardTitle>Your rule</CardTitle>
-                  <Pill tone={rule.status === 'active' && !expired ? undefined : 'warning'}>{expired ? 'expired' : rule.status}</Pill>
+                  <Pill tone={rule.status === 'active' && !expired ? undefined : 'warning'}>{wordFor(RULE_WORDS, expired ? 'expired' : rule.status)}</Pill>
                 </View>
                 <Body>{describe(rule)}</Body>
                 <KeyValue label="Expires" value={new Date(rule.expiresAt).toLocaleDateString()} />
@@ -343,17 +345,17 @@ export default function AutopilotScreen() {
                     <TimePicker label="Window end" value={draft.windowEnd} onChange={(v) => patchDraft(policy.actionClass, { windowEnd: v })} placeholder="Choose an end time" />
                   </>
                 ) : null}
-                <TextField value={draft.maxPerDay} onChangeText={(v) => patchDraft(policy.actionClass, { maxPerDay: v })} placeholder="Most per day" keyboardType="number-pad" />
+                <TextField value={draft.maxPerDay} onChangeText={(v) => patchDraft(policy.actionClass, { maxPerDay: v })} label="Most per day" keyboardType="number-pad" />
                 {policy.actionClass === 'calendar.create' ? (
                   <>
-                    <TextField value={draft.maxDurationMinutes} onChangeText={(v) => patchDraft(policy.actionClass, { maxDurationMinutes: v })} placeholder="Longest block · minutes" keyboardType="number-pad" />
-                    <TextField value={draft.horizonDays} onChangeText={(v) => patchDraft(policy.actionClass, { horizonDays: v })} placeholder="How far ahead · days" keyboardType="number-pad" />
+                    <TextField value={draft.maxDurationMinutes} onChangeText={(v) => patchDraft(policy.actionClass, { maxDurationMinutes: v })} label="Longest block · minutes" keyboardType="number-pad" />
+                    <TextField value={draft.horizonDays} onChangeText={(v) => patchDraft(policy.actionClass, { horizonDays: v })} label="How far ahead · days" keyboardType="number-pad" />
                     <Body muted>APM will never place a block over busy, tentative or out-of-office time.</Body>
                   </>
                 ) : null}
                 {policy.actionClass === 'email.draft' ? (
                   <>
-                    <TextField value={draft.domains} onChangeText={(v) => patchDraft(policy.actionClass, { domains: v })} autoCapitalize="none" placeholder="Allowed recipient domains · comma separated" />
+                    <TextField value={draft.domains} onChangeText={(v) => patchDraft(policy.actionClass, { domains: v })} autoCapitalize="none" label="Allowed recipient domains · comma separated" />
                     <Body muted>Drafts only: they wait in your mailbox for you.</Body>
                   </>
                 ) : null}
@@ -367,14 +369,14 @@ export default function AutopilotScreen() {
                         );
                       })}
                     </View>
-                    <TextField value={draft.recipients} onChangeText={(v) => patchDraft(policy.actionClass, { recipients: v })} autoCapitalize="none" placeholder="Allowed people · email addresses, comma separated" />
-                    <TextField value={draft.domains} onChangeText={(v) => patchDraft(policy.actionClass, { domains: v })} autoCapitalize="none" placeholder="Allowed domains · comma separated (optional)" />
-                    <TextField value={draft.maxPerRecipientPerDay} onChangeText={(v) => patchDraft(policy.actionClass, { maxPerRecipientPerDay: v })} placeholder="Most per person per day (1–3)" keyboardType="number-pad" />
+                    <TextField value={draft.recipients} onChangeText={(v) => patchDraft(policy.actionClass, { recipients: v })} autoCapitalize="none" label="Allowed people · email addresses, comma separated" />
+                    <TextField value={draft.domains} onChangeText={(v) => patchDraft(policy.actionClass, { domains: v })} autoCapitalize="none" label="Allowed domains · comma separated (optional)" />
+                    <TextField value={draft.maxPerRecipientPerDay} onChangeText={(v) => patchDraft(policy.actionClass, { maxPerRecipientPerDay: v })} label="Most per person per day (1–3)" keyboardType="number-pad" />
                     {draft.kinds.includes('template') ? (
                       <>
-                        <TextField value={draft.templateLabel} onChangeText={(v) => patchDraft(policy.actionClass, { templateLabel: v })} placeholder="Template name · e.g. Birthday" />
-                        <TextField value={draft.templateSubject} onChangeText={(v) => patchDraft(policy.actionClass, { templateSubject: v })} placeholder="Template subject" />
-                        <TextField value={draft.templateBody} onChangeText={(v) => patchDraft(policy.actionClass, { templateBody: v })} placeholder="Template message · sent exactly as written" multiline />
+                        <TextField value={draft.templateLabel} onChangeText={(v) => patchDraft(policy.actionClass, { templateLabel: v })} label="Template name · e.g. Birthday" />
+                        <TextField value={draft.templateSubject} onChangeText={(v) => patchDraft(policy.actionClass, { templateSubject: v })} label="Template subject" />
+                        <TextField value={draft.templateBody} onChangeText={(v) => patchDraft(policy.actionClass, { templateBody: v })} label="Template message · sent exactly as written" multiline />
                       </>
                     ) : null}
                     <Body muted>Only these kinds, only to these people. Follow-ups chase only what someone else owes you. A sent message can't be undone.</Body>
@@ -382,33 +384,33 @@ export default function AutopilotScreen() {
                 ) : null}
                 {policy.actionClass === 'calendar.reschedule' || policy.actionClass === 'calendar.decline' ? (
                   <>
-                    <TextField value={draft.keywords} onChangeText={(v) => patchDraft(policy.actionClass, { keywords: v })} autoCapitalize="none" placeholder="Also match titles containing · e.g. 1:1, sync" />
-                    <TextField value={draft.maxAttendees} onChangeText={(v) => patchDraft(policy.actionClass, { maxAttendees: v })} placeholder="Only meetings with at most N attendees" keyboardType="number-pad" />
-                    <TextField value={draft.protectedKeywords} onChangeText={(v) => patchDraft(policy.actionClass, { protectedKeywords: v })} autoCapitalize="none" placeholder="Never touch titles containing · e.g. board, interview" />
-                    <TextField value={draft.horizonDays} onChangeText={(v) => patchDraft(policy.actionClass, { horizonDays: v })} placeholder="How far ahead · days" keyboardType="number-pad" />
+                    <TextField value={draft.keywords} onChangeText={(v) => patchDraft(policy.actionClass, { keywords: v })} autoCapitalize="none" label="Also match titles containing · e.g. 1:1, sync" />
+                    <TextField value={draft.maxAttendees} onChangeText={(v) => patchDraft(policy.actionClass, { maxAttendees: v })} label="Only meetings with no more than this many people" keyboardType="number-pad" />
+                    <TextField value={draft.protectedKeywords} onChangeText={(v) => patchDraft(policy.actionClass, { protectedKeywords: v })} autoCapitalize="none" label="Never touch titles containing · e.g. board, interview" />
+                    <TextField value={draft.horizonDays} onChangeText={(v) => patchDraft(policy.actionClass, { horizonDays: v })} label="How far ahead · days" keyboardType="number-pad" />
                     {policy.actionClass === 'calendar.reschedule'
-                      ? <TextField value={draft.maxShiftDays} onChangeText={(v) => patchDraft(policy.actionClass, { maxShiftDays: v })} placeholder="Move at most N days" keyboardType="number-pad" />
-                      : <TextField value={draft.declineNote} onChangeText={(v) => patchDraft(policy.actionClass, { declineNote: v })} placeholder="Your polite note (optional; a kind default is used)" multiline />}
+                      ? <TextField value={draft.maxShiftDays} onChangeText={(v) => patchDraft(policy.actionClass, { maxShiftDays: v })} label="Furthest it may move a meeting · days" keyboardType="number-pad" />
+                      : <TextField value={draft.declineNote} onChangeText={(v) => patchDraft(policy.actionClass, { declineNote: v })} label="Your polite note (optional; a kind default is used)" multiline />}
                     <Body muted>Only events you mark flexible or that match these words. Focus blocks and your main goal's time are never moved or declined.</Body>
                   </>
                 ) : null}
                 {policy.actionClass === 'appointment.book' ? (
                   <>
-                    <TextField value={draft.providerLabel} onChangeText={(v) => patchDraft(policy.actionClass, { providerLabel: v })} placeholder="Provider · e.g. Riverside Clinic" />
-                    <TextField value={draft.providerEmail} onChangeText={(v) => patchDraft(policy.actionClass, { providerEmail: v })} autoCapitalize="none" placeholder="Their booking email" />
-                    <TextField value={draft.appointmentTypes} onChangeText={(v) => patchDraft(policy.actionClass, { appointmentTypes: v })} placeholder="Appointment types you allow · e.g. annual check-up" />
-                    <TextField value={draft.horizonDays} onChangeText={(v) => patchDraft(policy.actionClass, { horizonDays: v })} placeholder="How far ahead · days" keyboardType="number-pad" />
+                    <TextField value={draft.providerLabel} onChangeText={(v) => patchDraft(policy.actionClass, { providerLabel: v })} label="Provider · e.g. Riverside Clinic" />
+                    <TextField value={draft.providerEmail} onChangeText={(v) => patchDraft(policy.actionClass, { providerEmail: v })} autoCapitalize="none" label="Their booking email" />
+                    <TextField value={draft.appointmentTypes} onChangeText={(v) => patchDraft(policy.actionClass, { appointmentTypes: v })} label="Appointment types you allow · e.g. annual check-up" />
+                    <TextField value={draft.horizonDays} onChangeText={(v) => patchDraft(policy.actionClass, { horizonDays: v })} label="How far ahead · days" keyboardType="number-pad" />
                     <Body muted>FREE bookings only. Anything asking for a card or deposit stops and waits for you. Medical visits are scheduling only — APM never makes a clinical choice.</Body>
                   </>
                 ) : null}
                 {policy.actionClass === 'subscription.cancel' ? (
                   <>
-                    <TextField value={draft.domains} onChangeText={(v) => patchDraft(policy.actionClass, { domains: v })} autoCapitalize="none" placeholder="Provider domains · e.g. streamco.com" />
+                    <TextField value={draft.domains} onChangeText={(v) => patchDraft(policy.actionClass, { domains: v })} autoCapitalize="none" label="Provider domains · e.g. streamco.com" />
                     <Body muted>Saves money, never spends it: a fixed cancellation email, or a prepared request when the provider has no emailed route. Never signs up, upgrades or enters payment details.</Body>
                   </>
                 ) : null}
-                <TextField value={draft.expiresInDays} onChangeText={(v) => patchDraft(policy.actionClass, { expiresInDays: v })} placeholder="Rule lasts · days (max 90)" keyboardType="number-pad" />
-                <Body muted>Granting sets this permission to level 5 and creates the rule. Your plan alone never does this.</Body>
+                <TextField value={draft.expiresInDays} onChangeText={(v) => patchDraft(policy.actionClass, { expiresInDays: v })} label="Rule lasts · days (max 90)" keyboardType="number-pad" />
+                <Body muted>Granting this raises your permission to {autonomyLabels[5]} and creates the rule. Your plan alone never does this.</Body>
                 <Button
                   label={busy ? 'Saving…' : 'Grant standing authority'}
                   onPress={() => void act(async () => {
@@ -429,7 +431,7 @@ export default function AutopilotScreen() {
         <Card key={run.id}>
           <View style={uiStyles.row}>
             <CardTitle>{overview.supported.find((p) => p.actionClass === run.actionClass)?.label ?? run.actionClass}</CardTitle>
-            <Pill tone={run.status === 'failed' ? 'warning' : undefined}>{run.status}</Pill>
+            <Pill tone={run.status === 'failed' ? 'warning' : undefined}>{wordFor(RUN_WORDS, run.status)}</Pill>
           </View>
           {run.proposedStartsAt ? <KeyValue label="When" value={new Date(run.proposedStartsAt).toLocaleString()} /> : null}
           <KeyValue label="Ran" value={new Date(run.claimedAt).toLocaleString()} />

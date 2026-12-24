@@ -92,7 +92,7 @@ export default function AutonomyScreen() {
         </Card>
       ) : null}
 
-      <SectionTitle>Live domain permissions</SectionTitle>
+      <SectionTitle>What APM may do</SectionTitle>
       <View style={uiStyles.stack}>
         {shown.map((control) => {
           const key = `${control.domain}:${control.actionType}`;
@@ -107,9 +107,9 @@ export default function AutonomyScreen() {
                 <CardTitle>{control.title}</CardTitle>
                 <Pill>{labels[current]}</Pill>
               </View>
-              <KeyValue label="Current level" value={`${current} · ${labels[current]}`} />
-              <KeyValue label="Current product ceiling" value={`${limit} · ${labels[limit as AutonomyLevel]}`} />
-              <Body muted>Increasing a level is explicit. Level 4 still requires per-action approval; level 5 is standing authority within configured constraints.</Body>
+              <KeyValue label="Right now" value={labels[current]} />
+              <KeyValue label="The most your plan allows" value={labels[limit as AutonomyLevel]} />
+              <Body muted>APM moves up only when you raise it here. With Approve & execute it still asks you before each action. With Autopilot it may act without asking each time, inside the limits you set, until you take that back.</Body>
               {/* Only a real change is offered: at Observe there is nothing lower to reduce to. */}
               {accessToken && lower < current ? <Button label={busy === key ? 'Saving…' : `Reduce to ${labels[lower]}`} variant="secondary" onPress={() => void change(control.domain, control.actionType, lower)} /> : null}
               {control.domain === 'email' && !emailActions ? <Body muted>Email actions are switched off: APM sends nothing.</Body> : null}

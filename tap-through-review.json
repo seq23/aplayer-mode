@@ -1,7 +1,7 @@
 {
   "app": "A Player Mode",
   "brand": "a-player-mode",
-  "about": "The App Review notes' path (apps/mobile/store/app-review-notes.md), walked in the free web preview: the review sign-in, \"Goal checklists and task moves\" raised to \"4 · Approve & execute\", the Executive Suite \"Take a task off today\" card and its Approve, then the plan screen. A second file because tap-through.json holds 39 of the 40 steps one review takes. The preview's sample server is not production: the same steps on production are api-side tests (services/api/test/suite-proposals.test.mjs, production switches) plus the walk logged on the task sheet.",
+  "about": "The App Review notes' path (apps/mobile/store/app-review-notes.md), walked in the free web preview: the review sign-in, \"Goal checklists and task moves\" raised to \"Approve & execute\", the Executive Suite \"Take a task off today\" card and its Approve, then the plan screen. A second file because tap-through.json holds 39 of the 40 steps one review takes. The preview's sample server is not production: the same steps on production are api-side tests (services/api/test/suite-proposals.test.mjs, production switches) plus the walk logged on the task sheet.",
   "route_storage": {
     "apm.preview.session.v1": {
       "kind": "account"
@@ -109,7 +109,10 @@
           }
         },
         {
-          "see": "4 · Approve & execute",
+          "see": "Right now"
+        },
+        {
+          "see": "Reduce to Prepare",
           "id": "level-4"
         },
         {

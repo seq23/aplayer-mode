@@ -1,4 +1,4 @@
-import { neverHadPlan } from '@apm/domain';
+import { neverHadPlan, type AutopilotDoneItem, type AutopilotRule, type AutonomyLevel, type CommitmentStatus, type LifeAdminItem, type LifeAdminKind, type LifeAdminStatus, type ProvenanceKind, type SourceType } from '@apm/domain';
 import { setupMinutes } from '@apm/planning';
 
 // Plain words for the daily screens (docs/36): every engine key a person could see on Today,
@@ -76,6 +76,70 @@ export function dayWords(value: string | undefined | null, locale?: string): str
   return date.toLocaleDateString(locale, { day: 'numeric', month: 'short', ...(yearless ? {} : { year: 'numeric' }), ...(dayOnly ? { timeZone: 'UTC' } : {}) });
 }
 
+/** Where a saved item came from, in words (never the engine's `manual` or `system`). */
+export const SOURCE_WORDS: Readonly<Record<SourceType, string>> = {
+  conversation: 'You told APM', gmail: 'Gmail', outlook: 'Outlook Mail', calendar: 'Your calendar', manual: 'You added it', system: 'APM',
+};
+
+/** How APM came to know something. The privacy screen shows it, so it is said, not dropped. */
+export const KNOWN_WORDS: Readonly<Record<ProvenanceKind, string>> = {
+  stated: 'You said it', observed: 'APM saw it', inferred: 'APM worked it out', imported: 'Brought in',
+};
+
+export const PROMISE_STATUS_WORDS: Readonly<Record<CommitmentStatus, string>> = {
+  captured: 'Just added', understood: 'Noted', prioritized: 'In your priorities', scheduled: 'Scheduled',
+  executed: 'Done, not yet checked', verified: 'Done and checked', closed: 'Done', dismissed: 'Dismissed',
+  corrected: 'Corrected', deferred: 'Put off for later',
+};
+
+/**
+ * The word for a value the server sent. The server can be newer than the installed app, so a
+ * value this build does not know is written as its own words: never blank, never "undefined".
+ */
+export function wordFor<K extends string>(map: Readonly<Record<K, string>>, value: K): string {
+  if (Object.prototype.hasOwnProperty.call(map, value)) return map[value];
+  const words = String(value ?? '').replaceAll('_', ' ').trim();
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : 'Not known';
+}
+
+/** What one Autopilot run came to. `claimed` is a run APM has started and not finished. */
+export const RUN_WORDS: Readonly<Record<AutopilotDoneItem['status'], string>> = {
+  claimed: 'Started', verified: 'Done', failed: 'Did not work', reverted: 'Undone', needs_you: 'Needs you',
+};
+
+export const RULE_WORDS: Readonly<Record<AutopilotRule['status'] | 'expired', string>> = {
+  active: 'On', paused: 'Paused', revoked: 'Removed', expired: 'Expired',
+};
+
+/** The things Life areas carries, by kind and by where each one stands. */
+export const LIFE_KIND_WORDS: Readonly<Record<LifeAdminKind, string>> = {
+  appointment: 'Appointment', trip: 'Travel', bill: 'Bill', subscription: 'Subscription', meal_plan: 'Meal plan', shopping: 'Shopping',
+  health_routine: 'Health routine', recurring_obligation: 'Recurring obligation', family_obligation: 'Family obligation',
+};
+
+export const LIFE_STATUS_WORDS: Readonly<Record<LifeAdminStatus, string>> = {
+  open: 'To do', planned: 'Planned', scheduled: 'Scheduled', completed: 'Done', paused: 'Paused', cancelled: 'Cancelled',
+};
+
+/** "Every year", "Every 2 weeks": never "Every 1 yearly". */
+export function repeatWords({ frequency, interval = 1 }: LifeAdminItem['recurrence']): string {
+  if (!frequency) return 'No';
+  const units: Readonly<Record<string, string>> = { daily: 'day', weekly: 'week', monthly: 'month', yearly: 'year' };
+  if (!Object.prototype.hasOwnProperty.call(units, frequency)) return wordFor(units, frequency);
+  const unit = units[frequency];
+  return interval === 1 ? `Every ${unit}` : `Every ${interval} ${unit}s`;
+}
+
+/** The permission she gave for one kind of action. 0 is none at all, never a number. */
+export function permissionWords(level: AutonomyLevel, labels: Readonly<Record<AutonomyLevel, string>>): string {
+  return level === 0 ? 'Not given' : labels[level] ?? 'Not known';
+}
+
+/** The plan line in Settings and the account menu while there is no plan answer: never a guess. */
+export function planWaitingWords(unread: boolean): string {
+  return unread ? 'Your plan could not be read' : 'Loading your plan…';
+}
+
 /** Engine ids (`live_voice_coaching`) as words. */
 export function idWords(values: readonly string[] | undefined): string {
   return (values ?? []).map((value) => value.replaceAll('_', ' ')).join(', ');
@@ -146,7 +210,7 @@ const SEVERITY_WORDS: Readonly<Record<string, string>> = { low: '', medium: '', 
 /** "Slipping · important", never "slipping · high". */
 export function radarTag(type: string, severity: string): string {
   const what = RADAR_TYPE_WORDS[type] ?? 'Heads up';
-  const how = SEVERITY_WORDS[severity];
+  const how = wordFor(SEVERITY_WORDS, severity);
   return how ? `${what} · ${how}` : what;
 }
 

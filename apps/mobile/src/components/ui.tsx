@@ -353,7 +353,7 @@ export function Chip({ label, selected, onPress, role = 'checkbox', icon }: { la
   );
 }
 const chipStyles = ({ colors }: Theme) => ({
-  chip: { minHeight: tap.min, minWidth: tap.min, borderRadius: radius.pill, borderWidth: 1.5, borderColor: colors.line, backgroundColor: colors.surface, paddingHorizontal: spacing.md, paddingVertical: spacing.xs, flexDirection: 'row' as const, alignItems: 'center' as const, justifyContent: 'center' as const, gap: 6 },
+  chip: { minHeight: tap.min, minWidth: tap.min, maxWidth: '100%' as const, borderRadius: radius.pill, borderWidth: 1.5, borderColor: colors.line, backgroundColor: colors.surface, paddingHorizontal: spacing.md, paddingVertical: spacing.xs, flexDirection: 'row' as const, alignItems: 'center' as const, justifyContent: 'center' as const, gap: 6 },
   on: { backgroundColor: colors.chipOn, borderColor: colors.chipOn },
 });
 

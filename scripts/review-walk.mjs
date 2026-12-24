@@ -47,7 +47,7 @@ export async function walk() {
   if (health.status !== 200) stop('HEALTH_CONSENT_FAILED');
 
   const level = await call('/v1/permissions/life_graph/plan_logistics', { token, method: 'PUT', body: { autonomyLevel: 4, constraints: {}, enabled: true } });
-  say('"Goal checklists and task moves" at "4 · Approve & execute"', level.status === 200 ? `level ${level.json.permission?.autonomyLevel}` : `status ${level.status}`);
+  say('"Goal checklists and task moves" at "Approve & execute"', level.status === 200 ? `level ${level.json.permission?.autonomyLevel}` : `status ${level.status}`);
   if (level.status !== 200 || level.json.permission?.autonomyLevel !== 4) stop('PERMISSION_NOT_SET');
 
   const today = await call('/v1/today/check-in', { token, method: 'POST', body: { mood: 1 } });

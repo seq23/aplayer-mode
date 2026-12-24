@@ -236,7 +236,7 @@ test('Settings home names the current plan and its status, from the plan screen\
   assert.equal(summary.planSummary(undefined), undefined);
   const settings = await src('app/settings/index.tsx');
   assert.match(settings, /fetchProductPlan\(accessToken\)\.then\(\(next\) => \{ if \(active\) setProduct\(next\); \}\)/, 'the same GET /v1/product/plan the plan screen reads');
-  assert.match(settings, /<ListRow icon="credit-card" title=\{planSummary\(product\?\.entitlement\) \?\? 'Loading your plan…'\}[^>]*onPress=\{\(\) => router\.push\('\/settings\/plan'\)\}/);
+  assert.match(settings, /<ListRow icon="credit-card" title=\{planSummary\(product\?\.entitlement\) \?\? planWaitingWords\(planUnread\)\}[^>]*onPress=\{\(\) => router\.push\('\/settings\/plan'\)\}/);
   // One set of status words for both screens.
   const plan = await src('app/settings/plan.tsx');
   assert.match(plan, /import \{ PLAN_STATUS_WORDS as STATUS_WORDS \} from '\.\.\/\.\.\/src\/billing\/planSummary'/);

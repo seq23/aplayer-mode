@@ -21,7 +21,7 @@ A Player Mode (APM) is a daily planning app for busy adults with an AI coach: it
 - Tabs: Today ("Show my plan for today", then "Mark done"), Radar ("Why APM saw this"), Goals ("Add goal and build its plan"), Coach.
 - AI COACH: Cindy Mercer is a fictional, AI-generated coach, not a person. The app says so on her card and before every call. Text: Coach > "Start coaching". Live calls (the card shows minutes left): Coach > "Live call" > Voice call with Cindy Mercer, or Video call with Cindy Mercer. A one-time notice names ElevenLabs and Tavus; tap "Continue to the call" and allow the microphone (video: also the camera). "End call" hangs up. If video is busy, the call goes on as voice and says so.
 - Executive Suite and Autopilot (no Google or Microsoft account needed): Settings > Life areas has three items marked "(sample)".
-  1. Settings > Privacy & AI > Permissions & Autonomy > "Goal checklists and task moves": tap "Increase to" until it shows "4 · Approve & execute".
+  1. Settings > Privacy & AI > Permissions & Autonomy > "Goal checklists and task moves": tap "Increase to" until "Right now" shows "Approve & execute".
   2. Today: pick 1 or 2 as the morning score, tap "Show my plan for today". A "Take a task off today" card offers to move "Pick up groceries for the week (sample)" to a later day. Tap "Approve" and the task moves.
   3. Radar shows the sample car insurance renewal.
   4. Settings > Autopilot shows the standing rules, "Pause all Autopilot" and the done-list. It moves events only on a connected Google or Outlook calendar; emails and cancellations stay drafts sent on a tap.

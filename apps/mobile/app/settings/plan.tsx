@@ -8,7 +8,7 @@ import { billingPeriodWords, coachDuplicateBillingCopy, storeManageUrl } from '.
 import { appDistribution, billingAvailability, managementUrl } from '../../src/billing/purchases';
 import { webCheckoutAllowed } from '../../src/billing/distribution';
 import { openExternal } from '../../src/links/external';
-import { idlePlanLine } from '../../src/content/words';
+import { idlePlanLine, planWaitingWords } from '../../src/content/words';
 import { PLAN_SCREEN } from '../../src/content/sell';
 import { PLAN_STATUS_WORDS as STATUS_WORDS } from '../../src/billing/planSummary';
 import { useSession } from '../../src/state/session';
@@ -25,6 +25,9 @@ export default function PlanScreen() {
   const { status, accessToken } = useSession();
   const [product, setProduct] = useState<ProductPlanResponse>();
   const onProduct = useCallback((next: ProductPlanResponse) => setProduct(next), []);
+  // The plan answer that never came: said on the top card, with the way to ask again.
+  const [planError, setPlanError] = useState<string>();
+  const [attempt, setAttempt] = useState(0);
 
   const entitlement = product?.entitlement;
   const billing = product?.billing ?? null;
@@ -61,7 +64,13 @@ export default function PlanScreen() {
       ) : null}
 
       <Card tone="accent">
-        <CardTitle>{entitlement?.displayName ?? 'Loading your plan…'}</CardTitle>
+        <CardTitle>{entitlement?.displayName ?? planWaitingWords(Boolean(planError))}</CardTitle>
+        {!entitlement && planError ? (
+          <>
+            <Body>{planError}</Body>
+            <Button label="Try again" variant="secondary" onPress={() => { setPlanError(undefined); setAttempt((n) => n + 1); }} />
+          </>
+        ) : null}
         {entitlement ? (
           <>
             {entitlement.hasPlan === false ? null : <KeyValue label="Status" value={STATUS_WORDS[entitlement.status] ?? 'Not active'} />}
@@ -107,7 +116,7 @@ export default function PlanScreen() {
           ) : null}
           <KeyValue
             label="Voice notes left today"
-            value={`${Math.max(0, coachAccess.voiceNotesRemainingToday)} turns`}
+            value={`${Math.max(0, coachAccess.voiceNotesRemainingToday)}`}
           />
           {coachAccess.coachAddon ? (
             <>
@@ -126,7 +135,7 @@ export default function PlanScreen() {
         </Card>
       ) : null}
 
-      <PlanChoice onProduct={onProduct} />
+      <PlanChoice key={attempt} onProduct={onProduct} onLoadFailed={setPlanError} />
 
     </Screen>
   );
