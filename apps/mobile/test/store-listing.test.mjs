@@ -185,8 +185,7 @@ async function appText() {
 }
 export function unquotedLabels(notes, source) {
   const said = [...notes.matchAll(/"([^"\n]+)"/g)].map((m) => m[1]);
-  // "3 · Prepare": the level number is drawn beside the label (autonomy.tsx `${current} · ${labels[current]}`).
-  return said.filter((label) => !source.includes(label.replace(/^\d · /, '')));
+  return said.filter((label) => !source.includes(label));
 }
 
 test('the review notes fit App Store Connect and every label they quote is in the build', async () => {
@@ -207,18 +206,24 @@ test('the label check fails on a button the app does not have (negative proof)',
 
 // App Review 27 Nov 2026 (F1): the notes told the reviewer to stop at "3 · Prepare", and the server
 // shows Approve only at the level an approval asks for (approvalAvailable, services/api/src/index.ts).
-// The level the notes name for the Executive Suite step is read here, never assumed.
+// The level the notes name for the Executive Suite step is read here, never assumed. The screen names
+// levels in words, so the number comes from the screen's own list (autonomy.tsx `labels`).
+const autonomyScreen = await readFile(new URL('../app/settings/privacy/autonomy.tsx', import.meta.url), 'utf8');
+const levelBlock = autonomyScreen.match(/const labels: Record<AutonomyLevel, string> = \{([\s\S]*?)\};/)?.[1] ?? '';
+const levelOf = new Map([...levelBlock.matchAll(/(\d): '([^']+)'/g)].map((m) => [m[2], Number(m[1])]));
 export function notesSuiteLevel(notes) {
   const line = notes.split('\n').find((l) => l.includes('"Goal checklists and task moves"'));
-  return Number(line?.match(/until it shows "(\d) · [^"]+"/)?.[1] ?? NaN);
+  return levelOf.get(line?.match(/until "Right now" shows "([^"]+)"/)?.[1]) ?? NaN;
 }
 test('the notes raise "Goal checklists and task moves" to the level Approve needs on the server', async () => {
   const server = await readFile(new URL('../../../services/api/src/index.ts', import.meta.url), 'utf8');
   const needed = Number(server.match(/approvalAvailable:[\s\S]{0,400}?requestedLevel: (\d)/)?.[1]);
   assert.ok(needed >= 1, 'read the level an approval asks for');
   assert.equal(notesSuiteLevel(textBlocks[0]), needed);
-  assert.equal(notesSuiteLevel('tap "Increase to" until it shows "3 · Prepare"'), NaN, 'a line without the control name is not read');
-  assert.equal(notesSuiteLevel('"Goal checklists and task moves": tap "Increase to" until it shows "3 · Prepare".'), 3);
+  assert.equal(levelOf.size, 6, 'read the six levels the screen names');
+  assert.equal(notesSuiteLevel('tap "Increase to" until "Right now" shows "Prepare"'), NaN, 'a line without the control name is not read');
+  assert.equal(notesSuiteLevel('"Goal checklists and task moves": tap "Increase to" until "Right now" shows "Prepare".'), 3);
+  assert.equal(notesSuiteLevel('"Goal checklists and task moves": tap "Increase to" until "Right now" shows "3 · Prepare".'), NaN, 'a numbered name is not on the screen');
 });
 
 // App Review 27 Nov 2026 (F3, Guideline 3.1.2): an auto-renewing subscription's listing names each
@@ -268,7 +273,7 @@ test('the preview workflow walks the notes\' Executive Suite labels in tap-throu
   const suite = textBlocks[0].split('\n').filter((l) => /^\s+[12]\. /.test(l)).join('\n');
   const labels = [...suite.matchAll(/"([^"\n]+)"/g)].map((m) => m[1]).filter((l) => !/\(sample\)/.test(l));
   assert.ok(labels.length >= 4, `read the Suite step labels: ${labels}`);
-  for (const label of labels) assert.ok(walked.includes(label.replace(/^\d · /, '')), `the flow reaches "${label}"`);
+  for (const label of labels) assert.ok(walked.includes(label), `the flow reaches "${label}"`);
 });
 
 // Her brief 5 Dec 2026: the listings sell the AI Coach at the prices the app, server and database charge
