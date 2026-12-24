@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { AccessibilityInfo, Platform, StyleSheet, useColorScheme, type TextStyle } from 'react-native';
+import { AccessibilityInfo, Platform, StyleSheet, useColorScheme, useWindowDimensions, type TextStyle } from 'react-native';
 import { useFonts } from 'expo-font';
 import { Outfit_600SemiBold } from '@expo-google-fonts/outfit/600SemiBold';
 import { Outfit_700Bold } from '@expo-google-fonts/outfit/700Bold';
@@ -7,7 +7,7 @@ import { NunitoSans_400Regular } from '@expo-google-fonts/nunito-sans/400Regular
 import { NunitoSans_600SemiBold } from '@expo-google-fonts/nunito-sans/600SemiBold';
 import { NunitoSans_700Bold } from '@expo-google-fonts/nunito-sans/700Bold';
 import { readSync, writeSync } from '../intake/storage';
-import { FONT_FAMILIES, NATIVE_FALLBACK, palettes, typeScale, type FontRole, type Palette, type SchemeName, type TypeKey } from './tokens';
+import { FONT_FAMILIES, lineHeightFor, NATIVE_FALLBACK, palettes, typeScale, type FontRole, type Palette, type SchemeName, type TypeKey } from './tokens';
 
 /** System follows the phone; Light and Dark are the Settings override (Settings → Appearance). */
 export type SchemePreference = 'system' | 'light' | 'dark';
@@ -41,16 +41,16 @@ function family(role: FontRole, loaded: boolean): Pick<TextStyle, 'fontFamily' |
   return { fontFamily: NATIVE_FALLBACK[Platform.OS === 'android' ? 'android' : 'ios'][role], fontWeight: spec.weight };
 }
 
-function buildType(loaded: boolean): Theme['type'] {
+function buildType(loaded: boolean, fontScale: number): Theme['type'] {
   const out = {} as Theme['type'];
   for (const [key, spec] of Object.entries(typeScale) as Array<[TypeKey, (typeof typeScale)[TypeKey]]>) {
-    out[key] = { ...family(spec.role, loaded), fontSize: spec.size, lineHeight: spec.line, letterSpacing: spec.tracking, maxFontSizeMultiplier: spec.maxScale };
+    out[key] = { ...family(spec.role, loaded), fontSize: spec.size, lineHeight: lineHeightFor(spec, fontScale), letterSpacing: spec.tracking, maxFontSizeMultiplier: spec.maxScale };
   }
   return out;
 }
 
 const fallbackTheme: Theme = {
-  scheme: 'light', preference: 'system', setPreference: () => undefined, colors: palettes.light, type: buildType(false), reducedMotion: false,
+  scheme: 'light', preference: 'system', setPreference: () => undefined, colors: palettes.light, type: buildType(false, 1), reducedMotion: false,
 };
 const ThemeContext = createContext<Theme>(fallbackTheme);
 
@@ -67,6 +67,7 @@ export function useReducedMotion(): boolean {
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const system = useColorScheme();
+  const { fontScale } = useWindowDimensions();
   const [preference, setPreferenceState] = useState<SchemePreference>(readPreference);
   const [fontsLoaded, fontError] = useFonts({ Outfit_600SemiBold, Outfit_700Bold, NunitoSans_400Regular, NunitoSans_600SemiBold, NunitoSans_700Bold });
   const [waited, setWaited] = useState(false);
@@ -79,9 +80,9 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     preference,
     setPreference: (next) => { setPreferenceState(next); try { writeSync(PREFERENCE_KEY, next); } catch { /* memory only */ } },
     colors: palettes[scheme],
-    type: buildType(fontsLoaded),
+    type: buildType(fontsLoaded, fontScale),
     reducedMotion,
-  }), [scheme, preference, fontsLoaded, reducedMotion]);
+  }), [scheme, preference, fontsLoaded, fontScale, reducedMotion]);
 
   // Hold the first frame briefly for the fonts (no flash of the fallback), never longer.
   if (!fontsLoaded && !fontError && !waited) return null;
