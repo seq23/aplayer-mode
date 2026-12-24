@@ -320,7 +320,7 @@ export const PLAN_SCREEN = {
   plate: 'Every tier lifts load. Higher tiers lift more.',
   // Her ruling 5 Dec 2026: base plans yearly 2 months free; the coach alone yearly, the bundle every 6 months.
   annualLine: `Paying ahead: the three plans yearly, 2 months free; ${VIRTUAL_COACH_ADDON_PRICE.displayName} yearly, ${freeMonths(VIRTUAL_COACH_ADDON_PRICE)}; ${COACH_BUNDLE_PRICE.displayName} every 6 months, ${freeMonths(COACH_BUNDLE_PRICE)}.`,
-  autonomyLine: 'You stay in control: you switch on each permission yourself, and can turn it off any time.',
+  autonomyLine: 'You stay in control: buying a tier never grants autonomy. You switch on each permission yourself, and can turn it off any time.',
   betaLine: 'Closed beta: the prices are shown, nothing is charged.',
   limitLine: DAILY_AI_LIMIT_LINE,
 } as const;
