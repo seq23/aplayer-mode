@@ -37,7 +37,8 @@ test('store and web builds point at the same API and the hosted Terms and Privac
 
 test('the legal pages use the app fonts and muted ink, from files on this site', async () => {
   const css = await read('public/legal.css');
-  const fonts = [...css.matchAll(/url\('\/fonts\/([A-Za-z0-9_]+\.ttf)'\)/g)].map((found) => found[1]);
+  // Only a url inside an @font-face block loads a font.
+  const fonts = [...css.matchAll(/@font-face \{[^}]*url\('\/fonts\/([A-Za-z0-9_]+\.ttf)'\)[^}]*\}/g)].map((found) => found[1]);
   assert.deepEqual(fonts, ['Outfit_600SemiBold.ttf', 'NunitoSans_400Regular.ttf', 'NunitoSans_700Bold.ttf']);
   const deploy = await read('../../scripts/deploy-web-production.sh');
   for (const font of fonts) {
