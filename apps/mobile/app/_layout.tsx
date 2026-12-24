@@ -79,7 +79,6 @@ function ThemedStack() {
           <Stack.Screen name="settings/autopilot" options={{ title: 'Autopilot' }} />
           <Stack.Screen name="settings/notifications" options={{ title: 'Notifications' }} />
           <Stack.Screen name="settings/privacy/index" options={{ title: 'Privacy & AI' }} />
-          <Stack.Screen name="settings/privacy/forwarding" options={{ title: 'Forwarded email' }} />
           <Stack.Screen name="settings/privacy/how-ai-works" options={{ title: 'How APM Uses AI' }} />
           <Stack.Screen name="settings/privacy/providers" options={{ title: 'AI Providers' }} />
           <Stack.Screen name="settings/privacy/data" options={{ title: 'Your Data' }} />
