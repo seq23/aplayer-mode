@@ -13,14 +13,13 @@ env:
   EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: not-a-key
   EXPO_PUBLIC_APM_API_URL: https://api.test
 jobs:
-  limits:
+  mutations:
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22.13.0'
       - run: npm install --legacy-peer-deps --no-audit --no-fund > install.log 2>&1 || { tail -40 install.log; exit 1; }
-      - working-directory: apps/mobile
-        run: timeout 100 node --test --test-reporter=spec --test-timeout=25000 test/sign-in-limits.test.mjs > out.txt 2>&1 || echo "exit $?"; grep -E "RENDER LOOP|START|SEND|✔|✖|ℹ (pass|fail)|timed out|actual|expected" out.txt | head -120
+      - run: node tmp-pictures/mutate.mjs

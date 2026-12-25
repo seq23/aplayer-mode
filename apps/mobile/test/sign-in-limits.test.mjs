@@ -239,14 +239,12 @@ const SCREENS = {
   },
 };
 function start(os, answers) {
-  process._rawDebug('START', os, answers.length);
   const world = { os, sends: 0 };
   globalThis.__world = world;
   world.session = {
     status: 'signed_out', accessToken: undefined, user: undefined, isAnonymous: false, signOut: async () => {},
     sendEmailCode: async () => {
       const answer = answers[world.sends++];
-      process._rawDebug('SEND', world.sends, Boolean(answer));
       if (answer) throw await thrown(os, answer);
       return { review: false };
     },
