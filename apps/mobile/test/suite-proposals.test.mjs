@@ -9,7 +9,7 @@ import { createRequire } from 'node:module';
 const dir = fileURLToPath(new URL('../', import.meta.url));
 const require = createRequire(import.meta.url);
 const mockModules = {
-  'expo-router': 'export const router = {}; export const useLocalSearchParams = () => ({ id: globalThis.suiteTest.radarId });',
+  'expo-router': 'export const router = {}; export const useLocalSearchParams = () => ({ id: globalThis.suiteTest.radarId }); export const useFocusEffect = () => {};',
   'expo-store-review': 'export const isAvailableAsync = async () => false; export const requestReview = async () => {};',
   'react-native': "export const View = ({ children }) => children; export const Platform = { OS: 'web' };",
   'state/lifeGraph': 'export const useLifeGraph = () => globalThis.suiteTest.life;',
@@ -19,7 +19,7 @@ const mockModules = {
   'integrations/oauth': 'export const connectOAuthProvider = () => {};',
   'intake/storage': 'export const readSync = () => null; export const writeSync = () => {}; export const removeSync = () => {};',
   'integrations/deviceCalendar': 'export const chosenCalendars = () => []; export const listPhoneCalendars = () => []; export const syncChosenDeviceCalendars = () => {}; export const chooseCalendars = () => {}; export const removePhoneCalendarEvents = () => {};',
-  'api/apmApi': `export const reportContent = async () => {}; export const setPermission = async () => {};
+  'api/apmApi': `export const fetchMailForwarding = async () => ({ on: false }); export const reportContent = async () => {}; export const setPermission = async () => {};
     export const fetchFlexibleCalendarEvents = async () => ({ eventIds: [] });
     export const setAutopilotEventFlexible = async () => {};
     ${['approveExternalAction','rejectExternalAction','undoExternalAction','checkInToday','closeToday','completeAgendaAction','decideGoalPlan','replanToday','recordClinicianClearance','reprintToday','returnAndReset','reviewPlanGate','setTodayPhase','clearDeviceCalendarEvents','disconnectConnection','reactivateConnection','setConnectionLabel','setPrimaryConnection','syncCloudCalendar','syncEmailConnection','syncDeviceCalendarEvents'].map((name) => `export const ${name} = () => {};`).join('\n')}`,

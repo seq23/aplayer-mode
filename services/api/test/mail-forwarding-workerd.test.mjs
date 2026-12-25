@@ -357,6 +357,9 @@ test('every item the checks leave out is counted for the member, and only the nu
   // The same message again is not read again, so it is not counted again.
   await send(user, raw);
   assert.equal(await held(), 5);
+  // A read that did not finish is delivered again on its own record, so its number is not counted a second time.
+  await h.admin(`insert into public.mail_forwarding_receipts (user_id, outcome, held_back) values ($1, 'retry', 3)`, [user.id]);
+  assert.equal(await held(), 5);
   // A clean read adds nothing; after a week the notice goes.
   reset({ signals: [ask({ summary: 'Another clear ask' })], subscriptions: [] });
   await send(user, forward(user, BODY));
@@ -386,7 +389,7 @@ test('the whole path with forwarding on: consent first, an address, a forwarded 
   assert.match(user.address, /^me\+[a-z2-7]{26}@in\.aplayermode\.com$/);
   assert.deepEqual(await consents(user.id), [{ decision: 'granted', policy_version: CONSENT }]);
   // 3. A hand-forwarded recorded sample: one ask with no date, one money request.
-  reset({ signals: [ask({ dueAt: undefined }), ask({ summary: 'Settle up with the vendor', dueAt: undefined })], subscriptions: [] });
+  reset({ signals: [ask({ dueAt: null }), ask({ summary: 'Settle up with the vendor', dueAt: null })], subscriptions: [] });
   world.money = (items) => ({ items: items.map(({ id, summary }) => ({ id, asksForMoney: summary === 'Settle up with the vendor' })) });
   const raw = forward(user, BODY);
   const out = await send(user, raw);
