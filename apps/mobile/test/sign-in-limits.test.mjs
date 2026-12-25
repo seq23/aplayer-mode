@@ -164,6 +164,8 @@ function mount(type, props = {}) {
     },
   };
   function render() {
+    view.renders = (view.renders ?? 0) + 1;
+    if (view.renders > 300) { process._rawDebug('RENDER LOOP', type.name, JSON.stringify(view.slots.map((b) => ('value' in b ? b.value : b.deps))).slice(0, 700)); process.exit(3); }
     index = 0; pending = [];
     globalThis.__react = react;
     view.out = type(props);
@@ -237,12 +239,14 @@ const SCREENS = {
   },
 };
 function start(os, answers) {
+  process._rawDebug('START', os, answers.length);
   const world = { os, sends: 0 };
   globalThis.__world = world;
   world.session = {
     status: 'signed_out', accessToken: undefined, user: undefined, isAnonymous: false, signOut: async () => {},
     sendEmailCode: async () => {
       const answer = answers[world.sends++];
+      process._rawDebug('SEND', world.sends, Boolean(answer));
       if (answer) throw await thrown(os, answer);
       return { review: false };
     },

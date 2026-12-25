@@ -23,4 +23,4 @@ jobs:
           node-version: '22.13.0'
       - run: npm install --legacy-peer-deps --no-audit --no-fund > install.log 2>&1 || { tail -40 install.log; exit 1; }
       - working-directory: apps/mobile
-        run: timeout 120 node --test --test-reporter=spec --test-timeout=30000 test/sign-in-limits.test.mjs 2>&1 | tail -80
+        run: timeout 100 node --test --test-reporter=spec --test-timeout=25000 test/sign-in-limits.test.mjs > out.txt 2>&1; echo "exit $?"; grep -E "RENDER LOOP|START|SEND|✔|✖|ℹ (pass|fail)|timed out|actual|expected" out.txt | head -120
