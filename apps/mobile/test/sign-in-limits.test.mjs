@@ -21,6 +21,8 @@ const stubs = {
   'react-native': `export const Platform = { get OS() { return globalThis.__world.os; } };
     export const View = 'View'; export const KeyboardAvoidingView = 'KeyboardAvoidingView';`,
   'expo-router': `export const router = { replace: () => {}, push: () => {} };`,
+  // Required inside the Apple button only; the harness never renders that far.
+  'expo-apple-authentication': `export const AppleAuthenticationButton = 'AppleAuthenticationButton';`,
   ui: names('Body Button Card CardTitle ErrorState LinkButton LoadingState Muted QuestionTitle Reason Row Screen TextField'),
   theme: `export const radius = { pill: 99 }; export const tap = { primary: 52 }; export const useTheme = () => ({ scheme: 'light' });`,
   primitives: `export const intakeStyles = { stack: {} };`,
@@ -39,7 +41,7 @@ const stubs = {
     export const payFirstAllowed = () => true; export const pendingCheckout = () => undefined;
     export const claimUntilPaid = (call) => call(); export const returnCheckout = () => ({ id: 'checkout-1' });`,
 };
-const STUBBED = /^(react|react\/jsx-runtime|react-native|expo-router)$|\/(components\/ui|theme|primitives|preview\/flag|api\/apmApi|state\/session|state\/consent|state\/lifeGraph|billing\/access|billing\/distribution|billing\/purchases|billing\/webCheckout|billing\/precheckout)$|^\.\.\/ui$|^\.\/primitives$/;
+const STUBBED = /^(react|react\/jsx-runtime|react-native|expo-router|expo-apple-authentication)$|\/(components\/ui|theme|primitives|preview\/flag|api\/apmApi|state\/session|state\/consent|state\/lifeGraph|billing\/access|billing\/distribution|billing\/purchases|billing\/webCheckout|billing\/precheckout)$|^\.\.\/ui$|^\.\/primitives$/;
 
 let outDir; let rules; let panel; let billing;
 async function bundle(name, entry) {
