@@ -31,7 +31,7 @@ const PACKAGE = /^[a-z0-9_]{1,64}$/;
 
 /**
  * `<link>/<url-encoded app user id>?package_id=<package>`; undefined for anything malformed. A partner's
- * code rides along as custom metadata (https://www.revenuecat.com/docs/web/custom-metadata).
+ * code rides along as custom metadata (RevenueCat docs, linked in docs/43-PARTNER-TRACE.md).
  */
 export function webPurchaseUrl(link: string | undefined, packageId: string, appUserId: string): string | undefined {
   if (!link || !LINK.test(link) || !PACKAGE.test(packageId) || !appUserId || appUserId.length > 200) return undefined;

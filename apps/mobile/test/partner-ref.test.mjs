@@ -117,6 +117,6 @@ test('the app keeps the code at start, forgets it on account deletion, and no ot
     assert.equal(forgets.length, calls.length, `${relative(appDir, file)}: every deletion forgets the partner code`);
     if (/partnerRef|PartnerRef|partner_code/.test(text)) readers.push(relative(appDir, file).split('\\').join('/'));
   }
-  assert.ok(deletions >= 2, 'the deletion calls were found');
-  assert.deepEqual(readers.sort(), ['app/_layout.tsx', 'app/settings/index.tsx', 'src/billing/partnerRef.ts', 'src/billing/webCheckout.ts', 'src/components/consent/ConsentViews.tsx']);
+  assert.ok(deletions >= 3, 'the deletion calls were found');
+  assert.deepEqual(readers.sort(), ['app/_layout.tsx', 'app/settings/index.tsx', 'app/settings/privacy/export-delete.tsx', 'src/billing/partnerRef.ts', 'src/billing/webCheckout.ts', 'src/components/consent/ConsentViews.tsx']);
 });

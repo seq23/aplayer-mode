@@ -50,6 +50,7 @@ const stubs = {
   session: `export const SessionProvider = 'SessionProvider'; export const useSession = () => globalThis.__world.session;`,
   consent: `export const ConsentProvider = 'ConsentProvider'; export const useConsent = () => ({ ageConfirmed: true });`,
   robots: `export const applyRobots = () => {};`, askForRating: `export const noteAppOpened = async () => {};`,
+  partnerRef: `export const capturePartnerRef = () => {}; export const forgetPartnerRef = () => {}; export const storedPartnerRef = () => undefined;`,
   lifeGraph: `export const LifeGraphProvider = 'LifeGraphProvider';`, store: `export const IntakeProvider = 'IntakeProvider';`,
   ConsentViews: `export const ConsentGate = 'ConsentGate';`, AccountMenu: `export const AccountMenu = 'AccountMenu';`,
   OfflineGate: `export const OfflineGate = 'OfflineGate';`,
