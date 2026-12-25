@@ -9,6 +9,7 @@ import { plainError } from '../../api/errors';
 import { PREVIEW, PREVIEW_COPY } from '../../preview/flag';
 import { codeBoxFor } from './codeBox';
 import { signInOptions } from '../../auth/signInOptions';
+import { useResendWait } from '../../auth/useResendWait';
 
 /**
  * "Save your plan" (docs/34 §5): Apple (iOS only, first and at least as prominent as
@@ -31,13 +32,7 @@ export function AccountPanel({ title, sub, onDone, onLater, laterLabel = 'Back' 
   const [name, setName] = useState('');
   const [busy, setBusy] = useState<AccountProvider | 'send'>();
   const [error, setError] = useState<string>();
-  const [resendIn, setResendIn] = useState(0);
-
-  useEffect(() => {
-    if (resendIn <= 0) return undefined;
-    const t = setTimeout(() => setResendIn((n) => n - 1), 1000);
-    return () => clearTimeout(t);
-  }, [resendIn]);
+  const resend = useResendWait();
 
   // Each tap is one run; a run that was already released (sheet cancelled) never clears a newer one.
   const runId = useRef(0);
@@ -45,17 +40,25 @@ export function AccountPanel({ title, sub, onDone, onLater, laterLabel = 'Back' 
     if (busy) return;
     const id = ++runId.current;
     const release = () => { if (runId.current === id) { runId.current += 1; setBusy(undefined); } };
-    setBusy(provider); setError(undefined);
+    setBusy(provider); setError(undefined); resend.clear();
     try {
       const result = await call(release);
       if (result && result.outcome !== 'cancelled') onDone(result);
     } catch (cause) {
-      if (runId.current === id) setError(plainError(cause, 'That didn\'t work. Try again.'));
+      if (runId.current === id) { setError(plainError(cause, 'That didn\'t work. Try again.')); resend.refused(cause); }
     } finally { release(); }
   };
 
   const options = signInOptions(Platform.OS);
   const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+
+  // The ways in besides an emailed code: the first screen's buttons, and again under "we've sent all the codes".
+  const otherWays = (
+    <>
+      {options.includes('apple') ? <AppleButton busy={busy === 'apple'} onPress={() => void run('apple', signInWithApple)} /> : null}
+      {options.includes('google') ? <Button label={busy === 'google' ? 'Opening Google…' : 'Continue with Google'} variant="secondary" large onPress={() => void run('google', (release) => signInWithGoogle({ onSheetClosed: release }))} /> : null}
+    </>
+  );
 
   const box = codeBoxFor(review);
   if (stage === 'email' || stage === 'code') {
@@ -71,14 +74,15 @@ export function AccountPanel({ title, sub, onDone, onLater, laterLabel = 'Back' 
             <TextField accessibilityLabel="First name" value={name} onChangeText={setName} autoComplete="given-name" textContentType="givenName" placeholder="First name" />
           </>
         )}
-        {error ? <Reason>{error}</Reason> : null}
+        {error && error !== resend.stale ? <Reason>{error}</Reason> : null}
+        {resend.hourly ? otherWays : null}
         {stage === 'email' ? (
-          <Button label={busy === 'send' ? 'Sending…' : 'Email me a 6-digit code'} icon="mail" onPress={() => { if (validEmail) void run('send', async () => { setReview((await sendEmailCode(email)).review); setStage('code'); setResendIn(30); }); else setError('Enter a full email address.'); }} />
+          <Button label={busy === 'send' ? 'Sending…' : 'Email me a 6-digit code'} icon="mail" onPress={() => { if (validEmail) void run('send', async () => { setReview((await sendEmailCode(email)).review); setStage('code'); resend.sent(); }); else setError('Enter a full email address.'); }} />
         ) : (
           <>
             <Button label={busy === 'email' ? 'Checking…' : 'Verify and continue'} onPress={() => { if (box.ready(code)) void run('email', () => verifyEmailCode(email, code, name)); else setError(box.notReady); }} />
             <Row justify="space-between" wrap gap="sm">
-              <LinkButton disabled={resendIn > 0} label={resendIn > 0 ? `Resend in ${resendIn} s` : 'Resend the code'} onPress={() => void run('send', async () => { setReview((await sendEmailCode(email)).review); setResendIn(30); })} />
+              <LinkButton disabled={resend.locked} label={resend.label} onPress={() => void run('send', async () => { setReview((await sendEmailCode(email)).review); resend.sent(); })} />
               <LinkButton label="Use a different email" onPress={() => { setStage('email'); setCode(''); setReview(false); }} />
             </Row>
           </>
@@ -93,12 +97,11 @@ export function AccountPanel({ title, sub, onDone, onLater, laterLabel = 'Back' 
       <QuestionTitle>{title}</QuestionTitle>
       <Body muted>{sub}</Body>
       {PREVIEW ? <Reason>{PREVIEW_COPY.signIn}</Reason> : null}
-      {options.includes('apple') ? <AppleButton busy={busy === 'apple'} onPress={() => void run('apple', signInWithApple)} /> : null}
-      {options.includes('google') ? <Button label={busy === 'google' ? 'Opening Google…' : 'Continue with Google'} variant="secondary" large onPress={() => void run('google', (release) => signInWithGoogle({ onSheetClosed: release }))} /> : null}
+      {otherWays}
       {/* Alone (web, Android) the email code is the main button, not a secondary one. */}
       <Button label="Email me a 6-digit code" variant={options.length === 1 ? 'primary' : 'secondary'} icon="mail" large onPress={() => setStage('email')} />
       {onLater ? <Button label={laterLabel} variant="ghost" onPress={onLater} /> : null}
-      {error ? <Reason>{error}</Reason> : null}
+      {error && error !== resend.stale ? <Reason>{error}</Reason> : null}
       <Card tone="muted">
         <CardTitle>Your account keeps your plan private and safe.</CardTitle>
         <Muted>No passwords. Text AI uses zero-retention, no-training routes only. Live coach calls use ElevenLabs (voice) and Tavus (video).</Muted>

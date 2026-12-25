@@ -46,5 +46,5 @@ test('Apple sign-in failures go through the mapping with the provider named', as
   const session = await readFile(join(appDir, 'src/state/session.tsx'), 'utf8');
   const apple = session.slice(session.indexOf('signInWithApple: async'), session.indexOf('signInWithGoogle: async'));
   assert.match(apple, /return fail\(cause, 'apple'\)/);
-  assert.match(session, /friendlyAuthError\(cause, provider\)/);
+  assert.match(session, /friendlyAuthError\(cause, provider, Platform\.OS\)/);
 });
