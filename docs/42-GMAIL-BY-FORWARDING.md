@@ -6,8 +6,8 @@ subscription flags that the mail connector writes. No Gmail API, no OAuth scope,
 **It ships switched off**: `MAIL_FORWARDING_INGEST` is `"false"` in every environment of
 `services/api/wrangler.jsonc`. The web screen
 (`/settings/privacy/forwarding`, linked from the Privacy Center only while the API says it is available or
-on) and the privacy page wording exist. **At switch-on, in the same change**, take "not switched on yet" out
-of `apps/mobile/public/privacy/index.html` and `apps/mobile/app/settings/privacy/how-ai-works.tsx`.
+on) and the privacy page wording exist. The privacy page and "How AI works" describe it as available: merge
+that wording only on the owner's yes, together with the routing setup below.
 
 ## Consent comes first
 

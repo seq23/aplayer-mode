@@ -7,14 +7,18 @@ import { fileURLToPath } from 'node:url';
 
 const read = (rel) => readFile(fileURLToPath(new URL(`../../../${rel}`, import.meta.url)), 'utf8');
 
-test('the privacy page carries every line the member agrees to, and says it is not on yet', async () => {
+test('the privacy page carries every line the member agrees to, and no longer says it is not on', async () => {
   const shared = await read('packages/planning/src/mailForwarding.ts');
   const lines = [...shared.split('return [')[1].split('];')[0].matchAll(/^\s*['`](.+)['`],$/gm)]
     .map((match) => match[1].replace('${mailbox}', 'the email address you sign in with'));
   assert.equal(lines.length, 8);
   const page = await read('apps/mobile/public/privacy/index.html');
   for (const line of lines) assert.ok(page.includes(`<li>${line}</li>`), `privacy page is missing: ${line}`);
-  assert.match(page, /Forwarding an email to APM \(not switched on yet\)/);
+  const section = page.match(/<p><strong>Forwarding an email to APM\.<\/strong>[^\n]*/)?.[0];
+  assert.ok(section, 'the privacy page has the forwarding section');
+  assert.doesNotMatch(section, /not switched on|switched off/i);
+  const how = await read('apps/mobile/app/settings/privacy/how-ai-works.tsx');
+  assert.match(how, /title="Forwarded email" detail="An email you choose to forward/);
 });
 
 test('the screen shows those same lines before the agree button, and sends the version it showed', async () => {
