@@ -124,3 +124,13 @@ test('a picture with a date, a price or a demo mark on the screen is refused, an
   assert.equal(code('Dentist (sample)'), 'DEMO_TEXT');
   for (const text of ['Run a 10K in 12 weeks', '6 of 7 days counted (86%)', 'You may 1 day skip', 'Call or text 988', '7:40 AM', 'Dec 3:00', 'Carpool swap is due tomorrow', 'march 5 miles']) assert.equal(code(text), null, text);
 });
+
+test('the store-shot state has no card that prints a day, and the ordinary preview keeps them', async () => {
+  const dated = async (app) => {
+    await everything(app);
+    const { graph } = await app.previewRequest('/v1/me/today');
+    return graph.actions.filter((a) => a.domain === 'calendar' || a.actionType === 'life_admin.defer').length;
+  };
+  assert.ok((await dated(await load({}))) > 0, 'the ordinary preview keeps the cards CI walks');
+  assert.equal(await dated(await load({ 'apm.preview.shots.v1': '1' })), 0);
+});

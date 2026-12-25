@@ -257,7 +257,12 @@ function sampleSurroundings(graph: LifeGraphSnapshot): LifeGraphSnapshot {
     permissions: [{ id: id(), userId: USER, domain: 'calendar', actionType: 'calendar.create', autonomyLevel: 2, constraints: {}, enabled: true, grantedAt: stamp(), updatedAt: stamp() }],
   };
   // The Radar cards are what the real engine says about this sample graph, never typed here.
-  return { ...surrounded, radarItems: buildRadarItems(surrounded) };
+  // These cards print the day they are about, and a dated store picture looks old the next week: the
+  // store-shot state has none of them, so Today shows its own first thing and what comes next.
+  const actions = STORE_SHOTS
+    ? surrounded.actions.filter((a) => a.domain !== 'calendar' && a.actionType !== 'life_admin.defer')
+    : surrounded.actions;
+  return { ...surrounded, actions, radarItems: buildRadarItems(surrounded) };
 }
 
 const SAMPLE_PLAN: SubscriptionEntitlement = { userId: USER, plan: 'autopilot', status: 'active', provider: 'app_store', billingPeriod: 'monthly', offer: 'standard', storeProductId: 'preview.sample' };

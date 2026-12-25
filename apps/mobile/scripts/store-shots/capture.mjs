@@ -1,7 +1,7 @@
 // THE STORE SCREENS: A Player Mode's own screens from the free web preview of main (app-preview.yml publishes it with
 // EXPO_PUBLIC_APM_PREVIEW=1: sample data, no real sign-in, no purchase, no production API call). Each screen is saved at
 // the device's size (phone 440 x 956 points at 3x = 1320 x 2868, the App Store's 6.9" iPhone size; 7" tablet 1080 x 1920;
-// 10" tablet 1440 x 2560) as <name>.png plus <name>.txt (what the screen says), for compose.mjs. The clock is held at
+// 10" tablet 576 x 1024 at 2.5x = 1440 x 2560) as <name>.png plus <name>.txt (what the screen says), for compose.mjs. The clock is held at
 // Monday 30 Nov 2026, 7:40 a.m. so Today greets the morning, and no date may be in a picture (shot-guard.mjs).
 // NO RETOUCHING (22 Dec 2026): never cover, repaint or edit anything inside the app's screen. A store picture is a real
 // capture of the app; a frame, background or caption outside the screen is fine. If a real screen shows wording we do
@@ -17,7 +17,7 @@ const out = process.argv[2], U = process.argv[3] || 'https://aplayer-mode-app-pr
 const DEVICES = {
   phone: { viewport: { width: 440, height: 956 }, deviceScaleFactor: 3 },
   tab7: { viewport: { width: 540, height: 960 }, deviceScaleFactor: 2 },
-  tab10: { viewport: { width: 720, height: 1280 }, deviceScaleFactor: 2 },
+  tab10: { viewport: { width: 576, height: 1024 }, deviceScaleFactor: 2.5 },
 };
 const device = DEVICES[process.argv[4] || 'phone'];
 if (!out || !device) { console.error('usage: capture.mjs <out dir> [preview url] [phone|tab7|tab10]'); process.exit(2); }
@@ -49,7 +49,13 @@ async function shot(p, name) {
   fs.writeFileSync(`${out}/${name}.txt`, await p.locator('body').innerText());
   got.push(name); console.log('SHOT', name);
 }
-async function step(name, walk) { try { await walk(); } catch (e) { missed.push(name); console.log('MISSED', name, e.message.split('\n')[0].slice(0, 200)); } }
+async function step(name, walk) {
+  try { await walk(); } catch (e) {
+    missed.push(name); console.log('MISSED', name, e.message.split('\n')[0].slice(0, 200));
+    // What the screen showed when it was refused. compose.mjs never reads these.
+    await p.screenshot({ path: `${out}/missed-${name}.png` }).catch(() => {});
+  }
+}
 /** Puts `text` near the top of the page, `up` CSS pixels below the top edge. */
 async function scrollTo(p, text, up = 90) {
   const l = p.getByText(text).first(); await l.scrollIntoViewIfNeeded(); await l.evaluate((e) => e.scrollIntoView({ block: 'start' }));
@@ -80,7 +86,6 @@ await step('today', async () => { await p.getByText('Show my plan for today').fi
 const page = (name, route, then) => step(name, async () => { await p.goto(U + route); await p.waitForTimeout(2500); if (then) await then(); await shot(p, name); });
 // Radar is shot with its cards at the top, the screen's intro sentence out of view (the picture live on Google Play).
 await page('radar', '/radar', () => scrollTo(p, 'NEEDS ATTENTION', 66));
-await page('goals', '/goals');
 // The coaching session is Sam's own three answers; the coach's questions and its summary are the real engine's.
 await page('coach-session', '/apm', async () => {
   await p.getByText('Start coaching').first().click(); await p.waitForTimeout(1500);
@@ -93,7 +98,7 @@ await page('coach-session', '/apm', async () => {
 });
 // The weekly debrief from its counted days down; the dated line above it stays out of the picture.
 await page('weekly-review', '/review', async () => { await p.getByText('days counted').first().waitFor({ timeout: 15_000 }); await scrollTo(p, 'days counted', 8); });
-await page('life-areas', '/settings/life', () => scrollTo(p, 'RELATIONSHIPS', 40).then(() => scrollTo(p, 'Jordan', 60)));
+// Goals and Life areas are not photographed: the app prints calendar dates all over both screens.
 await page('autopilot', '/settings/autopilot');
 
 // The App Review account (Autopilot + Virtual AI Coach in the preview): the live voice call with Cindy Mercer. The
