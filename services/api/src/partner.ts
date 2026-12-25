@@ -9,7 +9,6 @@
  * answered, and every failure ends in a NAMED STOP log line.
  */
 import { billingProductFor, CHIEF_OF_STAFF_INTRO_OFFERS } from '@apm/policy';
-import { billingProductFor, CHIEF_OF_STAFF_INTRO_OFFERS } from '@apm/policy';
 import { runtimeEnvironment } from './auth';
 import { serviceRpc } from './db';
 import type { ApiEnv } from './env';
