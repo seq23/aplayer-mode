@@ -142,6 +142,19 @@ test('a picture with a date, a price or a demo mark on the screen is refused, an
   for (const text of ['Run a 10K in 12 weeks', '6 of 7 days counted (86%)', 'You may 1 day skip', 'Call or text 988', '7:40 AM', 'Dec 3:00', 'Carpool swap is due tomorrow', 'march 5 miles']) assert.equal(code(text), null, text);
 });
 
+test('the easy-start picture is refused while the crisis card is on the screen, and it is taken on a later question', async () => {
+  const { shotProblem } = await import('../scripts/store-shots/shot-guard.mjs');
+  assert.equal(shotProblem(['Easy taps', 'Call 988'], { noCrisisCard: true })?.code, 'CRISIS_CARD');
+  assert.equal(shotProblem(['Easy taps', 'Text 988'], { noCrisisCard: true })?.code, 'CRISIS_CARD');
+  assert.equal(shotProblem(['Call or text 988']), null);
+  const script = await readFile(new URL('../scripts/store-shots/capture.mjs', import.meta.url), 'utf8');
+  assert.match(script, /shot\(p, 'intake-carry', \{ noCrisisCard: true \}\)/);
+  assert.match(script, /const bad = shotProblem\(visible, guard\);/);
+  const storyboard = await readFile(new URL('../scripts/store-shots/storyboard.json', import.meta.url), 'utf8');
+  assert.ok(storyboard.includes('"intake-carry"'));
+  assert.ok(!storyboard.includes('"intake-games"'));
+});
+
 test('the store-shot state has no card that prints a day, and the ordinary preview keeps them', async () => {
   const dated = async (app) => {
     await everything(app);

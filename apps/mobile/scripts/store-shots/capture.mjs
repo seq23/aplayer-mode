@@ -32,7 +32,7 @@ async function fresh() {
   await p.getByText('I already have an account').first().waitFor({ timeout: 60_000 });
   return p;
 }
-async function shot(p, name) {
+async function shot(p, name, guard) {
   await p.waitForTimeout(2200);
   // Demo text, a date or a price visible on the screen stops the capture, a preview without the store-shot state included.
   const visible = await p.evaluate(() => { const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT), seen = [];
@@ -43,7 +43,7 @@ async function shot(p, name) {
       if (hit && (hit === n.parentElement || n.parentElement.contains(hit) || hit.contains(n.parentElement))) seen.push(n.nodeValue); }
     for (const field of document.querySelectorAll('input, textarea')) { const box = field.getBoundingClientRect(); if (box.height && box.bottom > 0 && box.top < innerHeight) seen.push(field.value); }
     return seen; });
-  const bad = shotProblem(visible);
+  const bad = shotProblem(visible, guard);
   if (bad) throw Error(`${bad.code} ${name}: "${bad.text}" may not be in a store shot`);
   await p.screenshot({ path: `${out}/${name}.png` });
   fs.writeFileSync(`${out}/${name}.txt`, await p.locator('body').innerText());
@@ -84,7 +84,7 @@ await step('intake-carry', async () => {
   for (const c of ['Deadlines', 'Messages I owe', 'Bills and renewals']) await pick(c);
   await p.getByText('What are you carrying in your head right now?').first().waitFor({ timeout: 10_000 });
   await p.mouse.move(device.viewport.width / 2, 400); await p.mouse.wheel(0, -5000);
-  await shot(p, 'intake-carry');
+  await shot(p, 'intake-carry', { noCrisisCard: true });
 });
 
 // The sample account (Sam): the preview takes any email and any 6 digits.
