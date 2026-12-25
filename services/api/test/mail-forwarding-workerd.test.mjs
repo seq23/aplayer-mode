@@ -357,6 +357,9 @@ test('every item the checks leave out is counted for the member, and only the nu
   // The same message again is not read again, so it is not counted again.
   await send(user, raw);
   assert.equal(await held(), 5);
+  // A read that did not finish is delivered again on its own record, so its number is not counted a second time.
+  await h.admin(`insert into public.mail_forwarding_receipts (user_id, outcome, held_back) values ($1, 'retry', 3)`, [user.id]);
+  assert.equal(await held(), 5);
   // A clean read adds nothing; after a week the notice goes.
   reset({ signals: [ask({ summary: 'Another clear ask' })], subscriptions: [] });
   await send(user, forward(user, BODY));
