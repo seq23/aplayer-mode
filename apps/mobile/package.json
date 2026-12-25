@@ -13,6 +13,7 @@
     "test": "node --test test/*.test.mjs",
     "lint:design": "node scripts/design-lint.mjs",
     "eas-build-pre-install": "node scripts/store-build-gate.mjs",
+    "store:review-signin": "node scripts/store-build-gate.mjs --review-signin",
     "store:listing-ready": "node scripts/store-listing-ready.mjs"
   },
   "dependencies": {

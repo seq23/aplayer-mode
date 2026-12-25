@@ -5,7 +5,7 @@ The one source for what the store reviewer is told. Paste it into App Store Conn
 ## Sign-In Information
 
 - **User name:** `appreview@aplayermode.com` (`APP_REVIEW_EMAIL` in `services/api/wrangler.jsonc`).
-- **Password:** the 6-digit review code, Boss OS vault entry `APM_APPLE_REVIEW_PASSWORD` (the value of the Worker secret `APP_REVIEW_CODE`, already in App Store Connect). It is never written in this repo. RUNBOOK "Store review sign-in" covers changing it, its end date (`APP_REVIEW_UNTIL`) and removing it after the review. A `--secrets-dir` deploy never sets the code (`scripts/deploy-api-production.sh`), so a stale file cannot lock the reviewer out.
+- **Password:** the 6-digit review code, Boss OS vault entry `APM_APPLE_REVIEW_PASSWORD` (the value of the Worker secret `APP_REVIEW_CODE`, already in App Store Connect). It is never written in this repo. It is a standing sign-in with no end date: run `npm run store:review-signin` (in `apps/mobile`) before Submit for review. RUNBOOK "Store review sign-in" covers changing it and switching it off by hand. A `--secrets-dir` deploy never sets the code (`scripts/deploy-api-production.sh`), so a stale file cannot lock the reviewer out.
 - **The code box:** 1.0.1 builds up to build 11 take 6 digits only. From the next build the box takes 6 digits, or 12 to 24 letters and digits (`REVIEW_CODE_PATTERN`, #108). A long code works only once a build with the wider box is the one in review.
 
 ## Notes (App Store Connect → Notes; at most 4,000 characters)

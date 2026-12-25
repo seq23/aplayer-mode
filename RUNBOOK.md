@@ -13,20 +13,19 @@ Operational entry point. Billing detail: `docs/33-BILLING-PHASE-D.md`; App Revie
 
 ## Store review sign-in
 
-The one review account (`appreview@aplayermode.com`, `APP_REVIEW_EMAIL` in `services/api/wrangler.jsonc`) signs in with a fixed code instead of an email (`services/api/src/reviewLogin.ts`, docs/33 §8). The route is open only while a store review needs it. The code is 6 digits or 12–24 letters and digits (`REVIEW_CODE_PATTERN` in `packages/policy/src/index.ts`, shared by the server and the app's reviewer code box). Store builds up to 1.0.1 only have the 6-digit box, so a long code needs a build with the wider box in review first: setting a long code while an older build is in review locks that reviewer out.
+The one review account (`appreview@aplayermode.com`, `APP_REVIEW_EMAIL` in `services/api/wrangler.jsonc`) signs in with a fixed code instead of an email (`services/api/src/reviewLogin.ts`, docs/33 §8). It is a **standing** sign-in: no end date, and nothing to set or remove for a review, so Apple and Google sign in the same way at every later submission. Each right code also renews that one account's sample Autopilot plan for a year (migration 0130). The code is 6 digits or 12–24 letters and digits (`REVIEW_CODE_PATTERN` in `packages/policy/src/index.ts`, shared by the server and the app's reviewer code box). Store builds up to 1.0.1 only have the 6-digit box, so a long code needs a build with the wider box in review first: setting a long code while an older build is in review locks that reviewer out.
 
-**Before a store review:**
+**Before pressing "Submit for review" (App Store Connect) or sending a Play release for review:** run `cd apps/mobile && npm run store:review-signin`. It asks the live route with the address alone (no sign-in, no code, no try taken) and prints `OUTPUT store-build-gate: the store reviewer sign-in answers 200`. A `NAMED STOP` or any error means do not submit. The same check stops a production store build (`apps/mobile/scripts/store-build-gate.mjs`). "Submit for review" is a click in the store's own console, which no script here can block.
+
+**Setting or changing the code (not part of a review; do all three together, so the consoles never hold an old code):**
 1. Generate a 16-character code straight into the vault, never on a command line or a screen: `cd ~/GitHub/boss-os && openssl rand -base64 48 | tr -dc A-Za-z0-9 | cut -c1-16 | npm run -s vault:set APM_APPLE_REVIEW_PASSWORD`. The vault entry is `APM_APPLE_REVIEW_PASSWORD`; the Worker secret it feeds is `APP_REVIEW_CODE`.
 2. Set it on the Worker from the vault: `cd ~/GitHub/boss-os && npm run -s vault:run -- sh -c 'cd ~/GitHub/aplayer-mode/services/api && printf %s "$APM_APPLE_REVIEW_PASSWORD" | npx wrangler secret put APP_REVIEW_CODE --env production'`. This is the only way the code reaches the Worker: `scripts/deploy-api-production.sh --secrets-dir` skips an `APP_REVIEW_CODE` file, because a copy there goes stale and would lock the reviewer out.
 3. Put the address and code in App Store Connect → App Review Information → Sign-in required, and in Play Console → App access (`apps/mobile/store/google-play/play-console.md`).
-4. Set `APP_REVIEW_UNTIL` in `services/api/wrangler.jsonc` → `env.production.vars` to the review's expected end plus 14 days, landed as a PR (the land deploys it). Past that moment the route is off by itself.
-5. Check it is on, without a sign-in attempt: `curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' --data '{"email":"appreview@aplayermode.com"}' https://api.aplayermode.com/v1/auth/review-login` prints `200` (no code sent, so no try is taken).
+4. Check it is on, without a sign-in attempt: `curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' --data '{"email":"appreview@aplayermode.com"}' https://api.aplayermode.com/v1/auth/review-login` prints `200` (no code sent, so no try is taken).
 
-**After the review (approved or rejected and not resubmitted):**
-1. Delete the code: `cd ~/GitHub/boss-os && npm run -s vault:run -- sh -c 'cd ~/GitHub/aplayer-mode/services/api && npx wrangler secret delete APP_REVIEW_CODE --env production'`. A `~/.config/aplayermode/secrets/APP_REVIEW_CODE` file is ignored by the deploy script; delete it anyway so nobody mistakes it for the live code.
-2. The same `curl` now prints `404`.
+**Switch it off by hand (only if the code leaks or the account is retired):** `cd ~/GitHub/boss-os && npm run -s vault:run -- sh -c 'cd ~/GitHub/aplayer-mode/services/api && npx wrangler secret delete APP_REVIEW_CODE --env production'`; the `curl` above then prints `404` and production store builds stop until it is set again.
 
-**Now (27 Nov 2026):** on, with the 6-digit code given to App Review for 1.0.1 (waiting for review since 21 Nov; the Play review is open too), and `APP_REVIEW_UNTIL` 2026-12-31T00:00:00Z. The 16-character code is for the next review, once its build has the wider box.
+**Now (24 Dec 2026):** on, with the 6-digit code given to App Review, and no end date. Moving to the 16-character code waits for a submission whose build has the wider box.
 
 ## Named stops
 

@@ -76,9 +76,10 @@ Firebase, ad or analytics SDK in `package.json`).
 - **Some functionality is restricted** (sign-in). User name, password (the review code, from the vault by name only)
   and the note to paste are in `../app-review-notes.md` → "Google Play → App access": one source for both stores.
 - How it works: `services/api/src/reviewLogin.ts` (one address, constant-time compare, wrong codes counted per device
-  and per day, audited, off unless both values are set and before `APP_REVIEW_UNTIL`); full access from
+  and per day, audited, off unless both values are set). It is a standing sign-in with no end date; before sending a release
+  for review run `npm run store:review-signin` in `apps/mobile`. Full access from
   `services/api/migrations/0070_app_review_beta.sql` and `0105_review_account_suite.sql` (Autopilot for review, sample
-  Life-areas items).
+  Life-areas items), renewed at each review sign-in by `0130_review_account_renews.sql`.
 
 ## Financial features
 

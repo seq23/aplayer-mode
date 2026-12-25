@@ -8,7 +8,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
-import { storeBuildGate } from '../scripts/store-build-gate.mjs';
+import { REVIEW_SIGNIN, reviewSignInGate, storeBuildGate } from '../scripts/store-build-gate.mjs';
 
 const run = promisify(execFile);
 const appDir = fileURLToPath(new URL('../', import.meta.url));
@@ -38,12 +38,56 @@ test('a production build with no platform never passes; preview and development 
   assert.equal(storeBuildGate({ EAS_BUILD_PROFILE: 'development', EAS_BUILD_PLATFORM: 'ios' }).ok, true);
 });
 
+// The network is stubbed inside the child process, so the real script runs and nothing leaves the machine.
+const answering = (status, body) => ['--import', `data:text/javascript,globalThis.fetch = async () => new Response(${encodeURIComponent(JSON.stringify(JSON.stringify(body)))}, { status: ${status} });`];
+const UP = answering(200, { review: true });
+const DOWN = answering(404, { error: 'not_found' });
+
 test('EAS runs the gate before install, and its exit code stops the build', async () => {
   const pkg = JSON.parse(await readFile(join(appDir, 'package.json'), 'utf8'));
   assert.equal(pkg.scripts['eas-build-pre-install'], 'node scripts/store-build-gate.mjs');
   const script = join(appDir, 'scripts/store-build-gate.mjs');
   const base = { PATH: process.env.PATH, EAS_BUILD_PROFILE: 'production', EAS_BUILD_PLATFORM: 'android' };
-  await assert.rejects(run(process.execPath, [script], { env: base }), (err) => err.code === 1 && /REVENUECAT_KEY_MISSING/.test(err.stderr));
-  const { stdout } = await run(process.execPath, [script], { env: { ...base, EXPO_PUBLIC_REVENUECAT_ANDROID_API_KEY: GOOG } });
+  const keyed = { ...base, EXPO_PUBLIC_REVENUECAT_ANDROID_API_KEY: GOOG };
+  await assert.rejects(run(process.execPath, [...UP, script], { env: base }), (err) => err.code === 1 && /REVENUECAT_KEY_MISSING/.test(err.stderr));
+  const { stdout } = await run(process.execPath, [...UP, script], { env: keyed });
   assert.match(stdout, /^OUTPUT store-build-gate: android production build/);
+  assert.match(stdout, /reviewer sign-in answers 200/);
+  await assert.rejects(run(process.execPath, [...DOWN, script], { env: keyed }), (err) => err.code === 1 && /NAMED STOP \[REVIEW_SIGNIN_OFF\]/.test(err.stderr));
+  // The check alone, as run before pressing Submit for review; a preview build never asks.
+  assert.equal(pkg.scripts['store:review-signin'], 'node scripts/store-build-gate.mjs --review-signin');
+  await assert.rejects(run(process.execPath, [...DOWN, script, '--review-signin'], { env: { PATH: process.env.PATH } }), (err) => err.code === 1 && /REVIEW_SIGNIN_OFF/.test(err.stderr));
+  const preview = await run(process.execPath, [...DOWN, script], { env: { ...base, EAS_BUILD_PROFILE: 'preview' } });
+  assert.match(preview.stdout, /not a store build/);
+});
+
+test('reviewer sign-in: asks with the address alone, and refuses anything but a plain yes', async () => {
+  const sent = [];
+  const answer = (status, body) => async (url, init) => { sent.push({ url, init }); return new Response(body, { status }); };
+  assert.equal((await reviewSignInGate(answer(200, '{"review":true}'))).ok, true);
+  assert.equal(sent[0].url, REVIEW_SIGNIN.url);
+  assert.equal(sent[0].init.method, 'POST');
+  assert.deepEqual(JSON.parse(sent[0].init.body), { email: REVIEW_SIGNIN.email }, 'no code is ever sent: no sign-in, no try taken');
+  for (const status of [201, 204, 401, 404, 429, 500, 503]) {
+    const result = await reviewSignInGate(answer(status, status === 204 ? null : '{"review":true}'));
+    assert.equal(result.ok, false, String(status));
+    assert.match(result.line, /REVIEW_SIGNIN_OFF/);
+  }
+  for (const body of ['', '<html>ok</html>', '{}', '{"review":"true"}', 'null']) {
+    const result = await reviewSignInGate(answer(200, body));
+    assert.equal(result.ok, false, body);
+    assert.match(result.line, /REVIEW_SIGNIN_UNREADABLE/);
+  }
+  const offline = await reviewSignInGate(async () => { throw new TypeError('fetch failed'); });
+  assert.equal(offline.ok, false);
+  assert.match(offline.line, /REVIEW_SIGNIN_UNREADABLE/);
+  const hung = await reviewSignInGate((url, init) => new Promise((resolve, reject) => init.signal.addEventListener('abort', () => reject(init.signal.reason))), 20);
+  assert.match(hung.line, /REVIEW_SIGNIN_UNREADABLE/);
+});
+
+test('the reviewer sign-in check asks the address and API the store app and the Worker use', async () => {
+  const wrangler = await readFile(join(appDir, '../../services/api/wrangler.jsonc'), 'utf8');
+  assert.equal(REVIEW_SIGNIN.email, wrangler.match(/"APP_REVIEW_EMAIL": "([^"]+)"/)[1]);
+  const eas = JSON.parse(await readFile(join(appDir, 'eas.json'), 'utf8'));
+  assert.equal(REVIEW_SIGNIN.url, `${eas.build.production.env.EXPO_PUBLIC_APM_API_URL}/v1/auth/review-login`);
 });
