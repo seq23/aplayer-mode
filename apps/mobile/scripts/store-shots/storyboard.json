@@ -6,7 +6,6 @@
     { "screen": "live-call", "kicker": "Live voice and video calls", "head": "Think out loud. ==She answers.==", "note": "AI coach · live voice & video calls" },
     { "screen": "weekly-review", "kicker": "Weekly debrief", "head": "Your week, ==reviewed in five minutes.==" },
     { "screen": "radar", "kicker": "Radar", "head": "It remembers ==what you promised.==", "note": "Bills and relationships with Executive Suite" },
-    { "screen": "welcome-jobs", "kicker": "Coach, assistant, chief of staff", "head": "Five roles. ==One app.==" },
     { "screen": "intake-games", "kicker": "About 4 minutes", "head": "Easy taps to ==a working plan.== No essays." },
     { "screen": "autopilot", "kicker": "Autopilot", "head": "It acts only inside ==rules you set.==", "note": "Included with Autopilot · it never spends money" }
   ],
@@ -16,7 +15,6 @@
     { "screen": "live-call", "slug": "live-call", "kicker": "Live voice and video calls", "head": "Think out loud. ==She answers.==", "note": "AI coach · live voice & video calls" },
     { "screen": "weekly-review", "slug": "weekly-debrief", "kicker": "Weekly debrief", "head": "Your week, ==reviewed in five minutes.==" },
     { "screen": "radar", "slug": "radar", "kicker": "Radar", "head": "It remembers ==what you promised.==", "note": "Bills and relationships with Executive Suite" },
-    { "screen": "welcome-jobs", "slug": "five-roles", "kicker": "Coach, assistant, chief of staff", "head": "Five roles. ==One app.==" },
     { "screen": "intake-games", "slug": "easy-start", "kicker": "About 4 minutes", "head": "Easy taps to ==a working plan.== No essays." },
     { "screen": "autopilot", "slug": "autopilot", "kicker": "Autopilot", "head": "It acts only inside ==rules you set.==", "note": "Included with Autopilot · it never spends money" }
   ],

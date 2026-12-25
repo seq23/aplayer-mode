@@ -62,9 +62,9 @@ async function scrollTo(p, text, up = 90) {
   await p.mouse.move(device.viewport.width / 2, 400); await p.mouse.wheel(0, -up); await p.waitForTimeout(600);
 }
 
-// First open: the five jobs, then the intake's "which games" question with three games picked.
+// First open: the intake's "which games" question with three games picked. The welcome screen is not photographed:
+// its fixed footer states the intro offer, and a store picture shows no price or offer.
 let p = await fresh();
-await step('welcome-jobs', async () => { await scrollTo(p, 'FIVE JOBS IN ONE'); await shot(p, 'welcome-jobs'); });
 await step('intake-games', async () => {
   await p.goto(U); await p.getByRole('button', { name: 'Start: reduce my load' }).first().click();
   await p.getByRole('button', { name: "I'm 18 or older" }).first().click();

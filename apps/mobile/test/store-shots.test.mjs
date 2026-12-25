@@ -122,6 +122,7 @@ test('a picture with a date, a price or a demo mark on the screen is refused, an
   for (const text of ['Monday, November 30', 'NOV 23 TO DEC 21', '30 Nov', 'Born 1990-03-14', 'Due 12/1/2026', 'How the week went · Nov 24 to Nov 30']) assert.equal(code(text), 'DATE', text);
   assert.equal(code('$9.99 a month'), 'PRICE');
   assert.equal(code('Dentist (sample)'), 'DEMO_TEXT');
+  for (const text of ["Build your plan before you pay. 3-month intro offer; your price appears after intake.", '3-month intro offer', 'Start your free trial']) assert.equal(code(text), 'OFFER', text);
   for (const text of ['Run a 10K in 12 weeks', '6 of 7 days counted (86%)', 'You may 1 day skip', 'Call or text 988', '7:40 AM', 'Dec 3:00', 'Carpool swap is due tomorrow', 'march 5 miles']) assert.equal(code(text), null, text);
 });
 
