@@ -1,0 +1,20 @@
+name: Temporary mutation proof
+
+on:
+  push:
+    branches: ['tmp/apm-mail-mutations']
+
+permissions:
+  contents: read
+
+jobs:
+  mutations:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22.13.0'
+      - run: npm install --legacy-peer-deps --no-audit --no-fund
+      - run: node scripts/tmp-mutations.mjs
