@@ -121,7 +121,7 @@ export function CoachClipPlayer({
               ? 'Video clip could not play right now. The full transcript is ready below.'
               : resolvedSrc
                 ? 'Video playback is ready in the mobile player. Transcript is shown below.'
-                : 'Talking-photo video is not available for this clip yet. Read the coaching summary below.'}
+                : 'Read the coaching summary below.'}
           </Body>
         </View>
       )}

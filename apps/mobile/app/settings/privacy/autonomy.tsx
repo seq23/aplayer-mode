@@ -112,7 +112,7 @@ export default function AutonomyScreen() {
               <Body muted>APM moves up only when you raise it here. With Approve & execute it still asks you before each action. With Autopilot it may act without asking each time, inside the limits you set, until you take that back.</Body>
               {/* Only a real change is offered: at Observe there is nothing lower to reduce to. */}
               {accessToken && lower < current ? <Button label={busy === key ? 'Saving…' : `Reduce to ${labels[lower]}`} variant="secondary" onPress={() => void change(control.domain, control.actionType, lower)} /> : null}
-              {control.domain === 'email' && !emailActions ? <Body muted>Email actions are switched off: APM sends nothing.</Body> : null}
+              {control.domain === 'email' && !emailActions ? <Body muted>Nothing is emailed for you under this setting. You can reduce it any time.</Body> : null}
               {accessToken && current < limit && (control.domain !== 'email' || emailActions) ? <Button label={busy === key ? 'Saving…' : `Increase to ${labels[higher]}`} onPress={() => void change(control.domain, control.actionType, higher)} /> : null}
             </Card>
           );

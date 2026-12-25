@@ -354,9 +354,11 @@ export function buyBlockedReason(input: {
  * is a rule the code enforces, so it may only change with that code:
  *   - never spends: Autopilot may cancel to save money, never sign up, upgrade or pay
  *     (packages/policy, R-SUB-05; `subscription.cancel` / free bookings only);
- *   - never sends on its own: sending email is off in production (no ACTION_EMAIL_EXECUTION),
- *     so the line says so; calendar rules expire and can be revoked (policy STANDING_ACTIONS).
- *     Switching email on changes this line in the same change (promise-fixes.test.mjs);
+ *   - no surprise messages: a moved meeting sends the calendar's own update to the people invited
+ *     (services/api: sendUpdates=all, and a move with other people is refused without it), sending
+ *     email is off in production (no ACTION_EMAIL_EXECUTION), and calendar rules expire and can be
+ *     revoked (policy STANDING_ACTIONS). Switching email on changes this line in the same change
+ *     (promise-fixes.test.mjs);
  *   - undo: Autopilot's calendar changes undo (StandingUndo). Tap-approved items on Today
  *     have no Undo (only moved meetings do), so the line promises undo for Autopilot only;
  *   - billing: the store that bills, cancel without a call, and the yearly renewal email
@@ -372,7 +374,7 @@ export function trustLines(channel: BillingChannel): { title: string; body: stri
       : { title: 'Billed to your card', body: `Cancel any time in Manage subscription, no call needed.${reminder}` };
   return [
     { title: 'Never spends your money', body: 'APM never buys anything for you, upgrades a plan or enters a card.' },
-    { title: 'Never sends on its own', body: 'Sending email for you is not switched on yet. Calendar rules you set expire, and you can switch one off any time.' },
+    { title: 'No surprise messages', body: 'When APM moves a meeting, your calendar sends its usual update to the people invited. Calendar rules you set expire, and you can switch one off any time.' },
     { title: 'Undo', body: "Autopilot's calendar changes undo in one tap." },
     billed,
   ];

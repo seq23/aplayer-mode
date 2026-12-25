@@ -287,7 +287,7 @@ export default function AutopilotScreen() {
         <Body muted>Three switches stop Autopilot, and stopping never needs your plan: the master pause above, each rule's own pause or revoke below, and a switch APM holds for each kind of action. A kind of action stays off until it has passed APM's safety checks.</Body>
         {overview.supported.map((policy) => {
           const cls = autopilot.classes.find((c) => c.actionClass === policy.actionClass);
-          return <KeyValue key={policy.actionClass} label={policy.label} value={cls?.activationStatus === 'active' ? 'Switched on' : 'Not switched on yet'} />;
+          return <KeyValue key={policy.actionClass} label={policy.label} value={cls?.activationStatus === 'active' ? 'Switched on' : 'After safety checks'} />;
         })}
       </Card>
 
@@ -301,13 +301,13 @@ export default function AutopilotScreen() {
           <View key={policy.actionClass} style={uiStyles.stack}>
             <SectionTitle>{policy.label}</SectionTitle>
             <Card>
-              <KeyValue label="APM's switch" value={cls?.activationStatus === 'active' ? 'Switched on' : 'Not switched on yet'} />
+              <KeyValue label="APM's switch" value={cls?.activationStatus === 'active' ? 'Switched on' : 'After safety checks'} />
               <KeyValue label="Your permission" value={permissionWords(permissionLevel, autonomyLabels)} />
               <KeyValue label="Undo" value={policy.reversible ? 'Available' : "Can't undo"} />
               <Body muted>{policy.undoLabel}</Body>
-              {policy.available === false ? <Body muted>Email actions are switched off. APM does nothing with this rule.</Body> : null}
+              {policy.available === false ? <Body muted>Calendar rules run today. This one works by email, so it stays saved without running.</Body> : null}
               {cls?.activationStatus !== 'active' ? (
-                <Body muted>You can set the rule now. APM will not act on it until it has passed APM's safety checks and is switched on.</Body>
+                <Body muted>Set your rule now. APM acts on it once this kind of action passes APM's safety checks.</Body>
               ) : null}
             </Card>
 
