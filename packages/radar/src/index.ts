@@ -23,20 +23,22 @@ function daysUntilDate(targetDate: string | undefined, now: Date, timezone: stri
   if (!targetDate) return undefined;
   const target = new Date(targetDate);
   if (Number.isNaN(target.getTime())) return undefined;
-  // YYYY-MM-DD, or the UTC midnight it parses to, names a day, not a moment: never shifted into a zone.
-  const namesDay = targetDate.length === 10 || target.toISOString().endsWith('T00:00:00.000Z');
+  // YYYY-MM-DD, or noon UTC (how a day with no time is saved), names a day: never shifted into a zone.
+  // UTC midnight is a real moment (6 PM in Chicago in winter), so it is read in the member's zone.
+  const namesDay = targetDate.length === 10 || target.toISOString().endsWith('T12:00:00.000Z');
   return Math.round((dayIndex(target, namesDay ? 'UTC' : timezone) - dayIndex(now, timezone)) / DAY_MS);
 }
 
 /**
  * A time that has gone by is overdue the same day. A day picked with no time is not, until it ends.
- * Those are stored as YYYY-MM-DD, UTC midnight, noon UTC (the API's dueDate) or local noon (the app).
+ * Those are stored as YYYY-MM-DD, noon UTC (email and the API's dueDate) or local noon (the app, and
+ * the API's dueDate where noon UTC is already the next day).
  */
 function timeHasPassed(targetDate: string, now: Date, timezone: string | undefined): boolean {
   const target = new Date(targetDate);
   if (targetDate.length === 10 || target >= now) return false;
   const utc = target.toISOString().slice(11);
-  return utc !== '00:00:00.000Z' && utc !== '12:00:00.000Z' && localClock(target, timezone) !== '12:00:00';
+  return utc !== '12:00:00.000Z' && localClock(target, timezone) !== '12:00:00';
 }
 
 function score(item: RadarItem): number {
@@ -424,15 +426,21 @@ export function buildRadarItems(graph: LifeGraphSnapshot, options: RadarBuildOpt
     .map((action) => JSON.stringify([action.payload.connectionId, action.payload.messageId])));
   for (const signal of graph.messageSignals ?? []) {
     if (replied.has(JSON.stringify([signal.connectionId, signal.externalMessageId]))) continue;
-    if (!['request', 'follow_up'].includes(signal.signalType) || !signal.externalThreadId) continue;
+    // A hand-forwarded email (docs/42) has no thread; the ask in it is still owed a reply.
+    const forwarded = signal.externalMessageId.startsWith('fwd:');
+    if (!['request', 'follow_up'].includes(signal.signalType) || (!signal.externalThreadId && !forwarded)) continue;
     const commitment = graph.commitments.find((entry) => entry.id === signal.relatedCommitmentId);
     if (!commitment || commitment.owner !== 'user' || !['understood', 'prioritized', 'scheduled'].includes(commitment.status)) continue;
     if (commitment.provenance.sourceRef !== signal.externalMessageId
       || commitment.provenance.sourceType !== (signal.provider === 'google' ? 'gmail' : 'outlook')
       || !Number.isFinite(Date.parse(signal.observedAt)) || now.getTime() - Date.parse(signal.observedAt) > 14 * DAY_MS) continue;
+    // Due within a week (or past it), the commitment's own item speaks for a forwarded ask: one card, not two.
+    const days = daysUntilDate(commitment.dueAt, now, graph.identity.timezone);
+    if (forwarded && days !== undefined && days <= 7) continue;
     items.push({
       id: `radar:reply_owed:${signal.id}`, userId: signal.userId, type: 'promised',
-      headline: commitment.title, summary: 'There’s a request in this email thread that may still need a reply.',
+      headline: commitment.title,
+      summary: forwarded ? 'There’s a request in an email you forwarded that may still need a reply.' : 'There’s a request in this email thread that may still need a reply.',
       status: 'open', severity: 'medium', confidence: signal.confidence,
       importance: 0.7, urgency: 0.7, goalAlignment: 0.5, consequence: 0.65,
       sourceRefs: [{ sourceType: signal.provider === 'google' ? 'gmail' : 'outlook', sourceRef: signal.externalMessageId }],

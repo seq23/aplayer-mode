@@ -557,7 +557,7 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
   // Forwarding by email: the preview shows the screen with the switch on, so it can be walked. No mail arrives.
   const forwarding = () => ({
     available: true, consented: Boolean(s.forwarding), on: Boolean(s.forwarding), address: s.forwarding ? `me+sample${s.forwarding}@in.aplayermode.com` : null,
-    mailbox: s.forwarding ? PREVIEW_REVIEW_EMAIL : null, paused: false, unreadLast30Days: 0, subscriptions: [],
+    mailbox: s.forwarding ? PREVIEW_REVIEW_EMAIL : null, paused: false, unreadLast30Days: 0, heldBackLast7Days: s.forwarding ? 1 : 0, subscriptions: [],
   });
   if (is('GET', 'mail-forwarding')) return forwarding();
   if (is('POST', 'mail-forwarding')) { s.forwarding = (s.forwarding ?? 0) + (s.forwarding && !body.newAddress ? 0 : 1); return forwarding(); }

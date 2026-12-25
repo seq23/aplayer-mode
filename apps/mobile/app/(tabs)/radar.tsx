@@ -15,6 +15,7 @@ import { useLifeGraph } from '../../src/state/lifeGraph';
 import { featuresOf, radarSubtitle } from '../../src/integrations/accounts';
 import { radarTag } from '../../src/content/words';
 import { ReportThis } from '../../src/components/ReportThis';
+import { ForwardedHeldBack } from '../../src/components/HeldBackNotice';
 import { reportContent } from '../../src/api/apmApi';
 import { useSession } from '../../src/state/session';
 import { isStandaloneCoachUser, standaloneOsOptInCopy } from '../../src/billing/access';
@@ -49,6 +50,8 @@ export default function RadarScreen() {
           <Pill>{`${items.length} open`}</Pill>
         </Row>
       ) : null}
+
+      <ForwardedHeldBack />
 
       <SectionTitle>Needs attention</SectionTitle>
       {items.length === 0 ? (
