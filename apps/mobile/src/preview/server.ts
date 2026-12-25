@@ -30,6 +30,7 @@ import {
 } from '@apm/policy';
 import { applyModeToPlan, modeView, transitionMode, type ModeRequest, type ModeState } from '../../../../services/api/src/coach/modes';
 import { PREVIEW_CALL_TOKEN, SAMPLE_CALENDAR, SAMPLE_MARK, STORE_SHOTS } from './flag';
+import { buildRadarItems } from '../../../../packages/radar/src/index';
 import { decideTurn, type CoachSessionState } from '../../../../services/api/src/coach/machine';
 import { runThinkingTool, validateNextActionSave, type ThinkingToolInput } from '../../../../services/api/src/coach/thinkingTools';
 import { assessSafety, CRISIS_MESSAGE, crisisResources, MEDICAL_MESSAGE, medicalResources } from '../../../../services/api/src/coach/safety';
@@ -180,7 +181,7 @@ function sampleSurroundings(graph: LifeGraphSnapshot): LifeGraphSnapshot {
     date.setDate(date.getDate() + 1);
     return date.toISOString();
   };
-  return {
+  const surrounded: LifeGraphSnapshot = {
     ...graph,
     connections: [connection],
     calendarEvents: [
@@ -207,16 +208,12 @@ function sampleSurroundings(graph: LifeGraphSnapshot): LifeGraphSnapshot {
         provenance: { kind: 'inferred', sourceType: 'outlook', sourceRef: 'sample-msg-1', confidence: 0.84, createdAt: stamp() },
       },
     ],
-    lifeRelationships: [{ id: id(), userId: USER, personId: person.id, birthday: '1990-03-14', cadenceDays: 14, notes: 'Sample contact', provenance: stated(), createdAt: stamp(), updatedAt: stamp() }],
+    lifeRelationships: [{ id: id(), userId: USER, personId: person.id, birthday: '1990-03-14', cadenceDays: 14, notes: 'Sample contact', nextContactAt: new Date(Date.parse(at(9)) - 2 * 86_400_000).toISOString(), provenance: stated(), createdAt: stamp(), updatedAt: stamp() }],
     lifeAdminItems: [
       { id: id(), userId: USER, kind: 'appointment', title: `Dentist check-up${SAMPLE_MARK}`, status: 'scheduled', importance: 3, startsAt: at(16, 30), endsAt: at(17), recurrence: {}, details: {}, provenance: stated(), createdAt: stamp(), updatedAt: stamp() },
       { id: id(), userId: USER, kind: 'bill', title: `Car insurance renewal${SAMPLE_MARK}`, status: 'open', importance: 4, dueAt: at(23, 59), recurrence: { frequency: 'yearly' }, amountMinor: 64000, currency: 'USD', details: {}, provenance: stated(), createdAt: stamp(), updatedAt: stamp() },
     ],
-    radarItems: [
-      { id: `radar:calendar_conflict:${[blockId, focusId].sort().join(':')}`, userId: USER, type: 'conflict', headline: 'Equipment inventory overlaps focus time', summary: `Both blocks are on your ${STORE_SHOTS ? '' : 'sample '}calendar tomorrow.`, status: 'open', severity: 'medium', confidence: 0.9, importance: 0.6, urgency: 0.7, goalAlignment: 0.5, consequence: 0.4, sourceRefs: [{ sourceType: 'calendar', label: STORE_SHOTS ? 'Calendar' : 'Sample calendar' }], reasonCodes: ['calendar.busy_overlap'], ...(goalId ? { relatedGoalId: goalId } : {}), createdAt: stamp(), firstRelevantAt: stamp() },
-      { id: id(), userId: USER, type: 'upcoming', headline: `Car insurance renews today${SAMPLE_MARK}`, summary: 'A yearly bill is due. Nothing is paid for you; this is a reminder.', status: 'open', severity: 'high', confidence: 1, importance: 0.7, urgency: 0.9, goalAlignment: 0.2, consequence: 0.6, sourceRefs: [{ sourceType: 'manual', label: 'Life areas' }], reasonCodes: ['life_os.due_today'], createdAt: stamp(), firstRelevantAt: stamp() },
-      { id: id(), userId: USER, type: 'slipping', headline: `Two weeks since you called Jordan${SAMPLE_MARK}`, summary: 'You asked to be in touch every 14 days.', status: 'open', severity: 'low', confidence: 0.8, importance: 0.4, urgency: 0.3, goalAlignment: 0.3, consequence: 0.2, sourceRefs: [{ sourceType: 'manual', label: 'Life areas' }], reasonCodes: ['relationship.cadence'], createdAt: stamp(), firstRelevantAt: stamp() },
-    ],
+    radarItems: [],
     actions: [
       // Sending email is off in production, so a store picture never shows an email proposal.
       ...(STORE_SHOTS ? [] : [
@@ -259,10 +256,37 @@ function sampleSurroundings(graph: LifeGraphSnapshot): LifeGraphSnapshot {
     ],
     permissions: [{ id: id(), userId: USER, domain: 'calendar', actionType: 'calendar.create', autonomyLevel: 2, constraints: {}, enabled: true, grantedAt: stamp(), updatedAt: stamp() }],
   };
+  // The Radar cards are what the real engine says about this sample graph, never typed here.
+  // These cards print the day they are about, and a dated store picture looks old the next week: the
+  // store-shot state has none of them, so Today shows its own first thing and what comes next.
+  const actions = STORE_SHOTS
+    ? surrounded.actions.filter((a) => a.domain !== 'calendar' && a.actionType !== 'life_admin.defer')
+    : surrounded.actions;
+  return { ...surrounded, actions, radarItems: buildRadarItems(surrounded) };
 }
 
 const SAMPLE_PLAN: SubscriptionEntitlement = { userId: USER, plan: 'autopilot', status: 'active', provider: 'app_store', billingPeriod: 'monthly', offer: 'standard', storeProductId: 'preview.sample' };
 if (s.holdsSamplePlan && !s.graph.entitlement) s.graph = { ...s.graph, entitlement: SAMPLE_PLAN };
+
+/**
+ * The store pictures show an account a few weeks in, so the weekly review has a week to talk about. Only the
+ * days are sample data: the review's words and counts are what the real debrief engine says about them.
+ */
+function sampleLastWeek() {
+  const daysAgo = (n: number) => new Date(Date.parse(`${today()}T12:00:00Z`) - n * 86_400_000).toISOString().slice(0, 10);
+  const personalOS = s.graph.personalOS;
+  if (!personalOS) return;
+  s.graph = { ...s.graph, personalOS: { ...personalOS, stabilizationStartedAt: daysAgo(20) } };
+  const planId = userState().today?.agenda.foregroundPriority?.planId;
+  if (!planId) return;
+  const week = ['full_day', 'full_day', 'mvd', 'full_day', 'full_day', 'full_day'] as const;
+  week.forEach((verdict, index) => {
+    const day = daysAgo(week.length - index);
+    s.graph.dayRecords.push({ id: id(), userId: USER, day, mode: 'standard', verdict, completedActionIds: [], replans: [], checkedInAt: `${day}T12:00:00.000Z`, closedAt: `${day}T21:00:00.000Z` });
+    const scope = verdict === 'mvd' ? 'mvd' as const : 'standard' as const;
+    s.graph.planCompletions.push({ id: id(), userId: USER, planId, day, actionKey: 'foreground', instanceId: id(), scope, role: 'foreground', createdAt: `${day}T18:00:00.000Z` });
+  });
+}
 
 /** PUT /v1/methodology/intake: the answers become the Personal OS (the real server does this in SQL). */
 function install(input: IntakeInstallPayload) {
@@ -559,7 +583,11 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
   if (is('PUT', 'intake/profile')) return os({ intakeProfile: body.intakeProfile as never });
   if (is('POST', 'preview/sample-account')) {
     // "I already have an account": a finished sample account, 18+ on file, on a plan.
-    if (!s.graph.personalOS) { s.graph = { ...s.graph, entitlement: SAMPLE_PLAN }; install(SAMPLE_INSTALL); }
+    if (!s.graph.personalOS) {
+      s.graph = { ...s.graph, entitlement: SAMPLE_PLAN };
+      install(SAMPLE_INSTALL);
+      if (STORE_SHOTS) sampleLastWeek();
+    }
     s.consents = { ageConfirmedAt: s.consents.ageConfirmedAt ?? stamp(), healthData: s.consents.healthData ?? { decision: 'declined', recordedAt: stamp(), policyVersion: CONSUMER_HEALTH_POLICY_VERSION } };
     return {};
   }

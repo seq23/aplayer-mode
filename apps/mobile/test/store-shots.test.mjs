@@ -12,7 +12,7 @@ const appDir = fileURLToPath(new URL('../', import.meta.url));
 
 async function load(stored) {
   const bundle = await build({
-    stdin: { contents: "export { previewRequest } from './src/preview/server'; export { listPhoneCalendars } from './src/integrations/deviceCalendar'; export { STORE_SHOTS, PREVIEW_SHOTS_KEY } from './src/preview/flag';", resolveDir: appDir, loader: 'ts' },
+    stdin: { contents: "export { previewRequest } from './src/preview/server'; export { buildRadarItems } from '../../packages/radar/src/index'; export { debriefLines } from './src/content/words'; export { listPhoneCalendars } from './src/integrations/deviceCalendar'; export { STORE_SHOTS, PREVIEW_SHOTS_KEY } from './src/preview/flag';", resolveDir: appDir, loader: 'ts' },
     platform: 'node', format: 'cjs', bundle: true, write: false, logLevel: 'silent',
     define: { 'process.env.EXPO_PUBLIC_APM_PREVIEW': '"1"', __DEV__: 'false' },
     plugins: [{
@@ -86,8 +86,52 @@ test('a store picture of Autopilot shows only what production runs: no email rul
   assert.deepEqual(await view(await load({ 'apm.preview.shots.v1': '1' })), { email: 0, on: enabled });
 });
 
+test('the Radar cards in a picture are what the real radar engine says about the sample graph, not typed text', async () => {
+  const app = await load({ 'apm.preview.shots.v1': '1' });
+  await everything(app);
+  const { graph } = await app.previewRequest('/v1/me/today');
+  const card = (item) => [item.id, item.headline, item.summary];
+  assert.deepEqual(graph.radarItems.map(card), app.buildRadarItems({ ...graph, radarItems: [] }).map(card));
+  // A Radar picture with nothing on it would pass the line above.
+  assert.ok(graph.radarItems.length >= 5, `only ${graph.radarItems.length} Radar cards`);
+  assert.ok(graph.radarItems.some((item) => item.headline === 'Reconnect with Jordan'), 'the relationship card');
+});
+
 test('the capture asks for that state and edits nothing on a screen', async () => {
   const capture = await readFile(new URL('../scripts/store-shots/capture.mjs', import.meta.url), 'utf8');
   assert.match(capture, /localStorage\.setItem\('apm\.preview\.shots\.v1', '1'\)/);
   assert.doesNotMatch(capture, /nodeValue\s*=[^=]|innerHTML\s*=|textContent\s*=|\.style\.|addStyleTag/);
+});
+
+test('the weekly review in a picture is a week the real debrief counted, and only the store pictures get that history', async () => {
+  const week = async (app) => {
+    await everything(app);
+    const { debrief } = await app.previewRequest('/v1/reviews/weekly');
+    return app.debriefLines(debrief.executionScore, debrief.foregroundFocus.daysWithForegroundDone);
+  };
+  assert.deepEqual(await week(await load({ 'apm.preview.shots.v1': '1' })), {
+    title: '6 of 7 days counted (86%)',
+    foreground: 'You did its daily step on 6 of 7 days.',
+  });
+  assert.equal((await week(await load({}))).title, 'Your first week is just starting');
+});
+
+test('a picture with a date, a price or a demo mark on the screen is refused, and ordinary screen words are not', async () => {
+  const { shotProblem } = await import('../scripts/store-shots/shot-guard.mjs');
+  const code = (text) => shotProblem(['Do this first', text])?.code ?? null;
+  for (const text of ['Monday, November 30', 'NOV 23 TO DEC 21', '30 Nov', 'Born 1990-03-14', 'Due 12/1/2026', 'How the week went · Nov 24 to Nov 30']) assert.equal(code(text), 'DATE', text);
+  assert.equal(code('$9.99 a month'), 'PRICE');
+  assert.equal(code('Dentist (sample)'), 'DEMO_TEXT');
+  for (const text of ["Build your plan before you pay. 3-month intro offer; your price appears after intake.", '3-month intro offer', 'Start your free trial']) assert.equal(code(text), 'OFFER', text);
+  for (const text of ['Run a 10K in 12 weeks', '6 of 7 days counted (86%)', 'You may 1 day skip', 'Call or text 988', '7:40 AM', 'Dec 3:00', 'Carpool swap is due tomorrow', 'march 5 miles']) assert.equal(code(text), null, text);
+});
+
+test('the store-shot state has no card that prints a day, and the ordinary preview keeps them', async () => {
+  const dated = async (app) => {
+    await everything(app);
+    const { graph } = await app.previewRequest('/v1/me/today');
+    return graph.actions.filter((a) => a.domain === 'calendar' || a.actionType === 'life_admin.defer').length;
+  };
+  assert.ok((await dated(await load({}))) > 0, 'the ordinary preview keeps the cards CI walks');
+  assert.equal(await dated(await load({ 'apm.preview.shots.v1': '1' })), 0);
 });

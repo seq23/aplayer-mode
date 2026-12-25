@@ -153,6 +153,8 @@ async function shotProblems(files, want, [min, max]) {
 test('every listed store screenshot is there, at the store\'s size, with no alpha, in count', async () => {
   assert.deepEqual(await shotProblems(listing.screenshots.map((s) => s.file), [1320, 2868], [1, 10]), []);
   assert.deepEqual(await shotProblems(play.graphics.phoneScreenshots, [1080, 1920], [2, 8]), []);
+  assert.deepEqual(await shotProblems(play.graphics.sevenInchScreenshots ?? [], [1080, 1920], [4, 8]), []);
+  assert.deepEqual(await shotProblems(play.graphics.tenInchScreenshots ?? [], [1440, 2560], [4, 8]), []);
   assert.deepEqual(listing.screenshots.map((s) => s.order), listing.screenshots.map((_, i) => i + 1), 'orders run 1..n');
 });
 
@@ -316,8 +318,12 @@ test('the coach listing check fails on a wrong coach price, a yearly bundle and 
 });
 test('the store shots lead with the idea, then the AI coach and a live call, on both stores', async () => {
   const board = JSON.parse(await readFile(new URL('../scripts/store-shots/storyboard.json', import.meta.url), 'utf8'));
-  for (const set of [board.appstore, board.play]) assert.deepEqual(set.slice(0, 3).map((s) => s.screen), ['welcome-jobs', 'coach-cindy', 'live-call']);
-  assert.deepEqual(listing.screenshots.slice(1, 3).map((s) => s.scene), ['coach-cindy', 'live-call']);
+  for (const set of [board.appstore, board.play]) {
+    assert.match(set[0].head, /executive team/);
+    // The first picture shows today's one thing, the second the coaching itself, the third the live call.
+    assert.deepEqual(set.slice(0, 3).map((s) => s.screen), ['today', 'coach-session', 'live-call']);
+  }
+  assert.deepEqual(listing.screenshots.slice(1, 3).map((s) => s.scene), ['coach-session', 'live-call']);
 });
 
 // The paste gate (scripts/store-listing-ready.mjs): the listings sell live calls only while production serves them.
