@@ -15,11 +15,28 @@ function goalImportance(goal: Goal): number {
   return Math.max(0.4, Math.min(1, 1 - (goal.priority - 1) * 0.1));
 }
 
-function daysUntilDate(targetDate: string | undefined, now: Date): number | undefined {
+/**
+ * The one day count on Radar: whole calendar days in the member's time zone, never elapsed hours.
+ * 0 is today, 1 is tomorrow, below 0 is past. `timezone` is required so that no caller drops it.
+ */
+function daysUntilDate(targetDate: string | undefined, now: Date, timezone: string | undefined): number | undefined {
   if (!targetDate) return undefined;
-  const target = targetDate.includes('T') ? Date.parse(targetDate) : Date.parse(`${targetDate}T23:59:59.999Z`);
-  if (Number.isNaN(target)) return undefined;
-  return Math.ceil((target - now.getTime()) / DAY_MS);
+  const target = new Date(targetDate);
+  if (Number.isNaN(target.getTime())) return undefined;
+  // YYYY-MM-DD, or the UTC midnight it parses to, names a day, not a moment: never shifted into a zone.
+  const namesDay = targetDate.length === 10 || target.toISOString().endsWith('T00:00:00.000Z');
+  return Math.round((dayIndex(target, namesDay ? 'UTC' : timezone) - dayIndex(now, timezone)) / DAY_MS);
+}
+
+/**
+ * A time that has gone by is overdue the same day. A day picked with no time is not, until it ends.
+ * Those are stored as YYYY-MM-DD, UTC midnight, noon UTC (the API's dueDate) or local noon (the app).
+ */
+function timeHasPassed(targetDate: string, now: Date, timezone: string | undefined): boolean {
+  const target = new Date(targetDate);
+  if (targetDate.length === 10 || target >= now) return false;
+  const utc = target.toISOString().slice(11);
+  return utc !== '00:00:00.000Z' && utc !== '12:00:00.000Z' && localClock(target, timezone) !== '12:00:00';
 }
 
 function score(item: RadarItem): number {
@@ -48,13 +65,14 @@ function makeGoalItem(
 
 function commitmentItem(commitment: Commitment, graph: LifeGraphSnapshot, now: Date): RadarItem | null {
   if (['verified','closed','dismissed','corrected'].includes(commitment.status) || !commitment.dueAt) return null;
-  const days = daysUntilDate(commitment.dueAt, now);
+  const timezone = graph.identity.timezone;
+  const days = daysUntilDate(commitment.dueAt, now, timezone);
   if (days === undefined || days > 7) return null;
   // An ask read from a hand-forwarded email that the member never touched leaves Radar a week after its
   // date: nothing tells the app it was answered (docs/42). The commitment itself stays on their list.
   if (commitment.provenance.sourceRef?.startsWith('fwd:') && commitment.status === 'understood' && days < -7) return null;
   const goal = commitment.goalId ? graph.goals.find((candidate) => candidate.id === commitment.goalId) : undefined;
-  const overdue = days < 0;
+  const overdue = days < 0 || (days === 0 && timeHasPassed(commitment.dueAt, now, timezone));
   const soon = days <= 1;
   const ownedByUser = commitment.owner === 'user';
   const headline = overdue
@@ -92,22 +110,11 @@ function lifeAdminLeadDays(kind: LifeAdminItem['kind']): number {
   return 1;
 }
 
-function calendarDaysUntilDate(targetDate: string | undefined, now: Date, timezone?: string): number | undefined {
-  if (!targetDate) return undefined;
-  const target = new Date(targetDate);
-  if (Number.isNaN(target.getTime())) return undefined;
-  const targetParts = localDateParts(target, timezone);
-  const nowParts = localDateParts(now, timezone);
-  const targetIndex = Date.UTC(targetParts.year, targetParts.month - 1, targetParts.day);
-  const nowIndex = Date.UTC(nowParts.year, nowParts.month - 1, nowParts.day);
-  return Math.round((targetIndex - nowIndex) / DAY_MS);
-}
-
 function lifeAdminItemRadar(item: LifeAdminItem, now: Date, timezone?: string): RadarItem | null {
   if (['completed','cancelled','paused'].includes(item.status)) return null;
   const relevantAt = item.dueAt ?? item.startsAt;
   if (!relevantAt) return null;
-  const days = calendarDaysUntilDate(relevantAt, now, timezone);
+  const days = daysUntilDate(relevantAt, now, timezone);
   if (days === undefined || days > lifeAdminLeadDays(item.kind)) return null;
 
   const overdue = days < 0;
@@ -155,6 +162,20 @@ function localDateParts(now: Date, timezone?: string): { year: number; month: nu
     return { year: value('year'), month: value('month'), day: value('day') };
   } catch {
     return { year: now.getUTCFullYear(), month: now.getUTCMonth() + 1, day: now.getUTCDate() };
+  }
+}
+
+/** A calendar day as a number of milliseconds, so two days subtract with no clock change between them. */
+function dayIndex(at: Date, timezone?: string): number {
+  const parts = localDateParts(at, timezone);
+  return Date.UTC(parts.year, parts.month - 1, parts.day);
+}
+
+function localClock(at: Date, timezone?: string): string {
+  try {
+    return new Intl.DateTimeFormat('en-GB', { timeZone: timezone || 'UTC', hourCycle: 'h23', hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(at);
+  } catch {
+    return at.toISOString().slice(11, 19);
   }
 }
 
@@ -213,14 +234,14 @@ function relationshipRadar(relationship: LifeRelationship, graph: LifeGraphSnaps
   }
 
   if (relationship.nextContactAt) {
-    const days = calendarDaysUntilDate(relationship.nextContactAt, now, graph.identity.timezone);
+    const days = daysUntilDate(relationship.nextContactAt, now, graph.identity.timezone);
     if (days !== undefined && days <= 7) {
       const overdue = days < 0;
       items.push({
         id: `radar:relationship_contact:${relationship.id}`,
         userId: relationship.userId,
         type: overdue ? 'urgent' : 'recurring',
-        headline: overdue ? `Reconnect with ${name}` : days === 0 ? `Reconnect with ${name} today` : `Reconnect with ${name} in ${days} days`,
+        headline: overdue ? `Reconnect with ${name}` : days === 0 ? `Reconnect with ${name} today` : `Reconnect with ${name} ${days === 1 ? 'tomorrow' : `in ${days} days`}`,
         summary: relationship.cadenceDays ? `You asked APM to help protect this relationship on roughly a ${relationship.cadenceDays}-day cadence.` : 'You asked APM to keep this relationship from drifting.',
         status: 'open',
         severity: overdue ? 'high' : 'medium',
@@ -338,7 +359,7 @@ export function buildRadarItems(graph: LifeGraphSnapshot, options: RadarBuildOpt
     const planned = (graph.goalPlans ?? []).some((plan) => plan.goalId === goal.id && plan.status !== 'superseded' && plan.decision !== 'park');
     const actionable = graph.nextActions.find((action) => action.goalId === goal.id && (action.status === 'open' || action.status === 'scheduled'))
       ?? (planned ? { id: `plan:${goal.id}`, title: 'today’s plan action' } : undefined);
-    const remainingDays = daysUntilDate(goal.targetDate, now);
+    const remainingDays = daysUntilDate(goal.targetDate, now, graph.identity.timezone);
     if (remainingDays !== undefined && remainingDays <= 7) {
       const overdue = remainingDays < 0;
       const dueNow = remainingDays <= 1;
@@ -375,11 +396,11 @@ export function buildRadarItems(graph: LifeGraphSnapshot, options: RadarBuildOpt
   }
 
   for (const project of (graph.projects ?? []).filter((project) => project.status === 'active' && project.reviewGateAt)) {
-    const days = daysUntilDate(project.reviewGateAt, now);
+    const days = daysUntilDate(project.reviewGateAt, now, graph.identity.timezone);
     if (days !== undefined && days <= 3) {
       items.push({
         id: `radar:project_gate:${project.id}`, userId: project.userId, type: 'upcoming',
-        headline: days < 0 ? `${project.title} review gate is overdue` : `${project.title} reaches its review gate ${days === 0 ? 'today' : `in ${days} days`}`,
+        headline: days < 0 ? `${project.title} review gate is overdue` : `${project.title} reaches its review gate ${days === 0 ? 'today' : days === 1 ? 'tomorrow' : `in ${days} days`}`,
         summary: 'Use evidence to Promote, Maintain, or Park. Do not pivot because of mood or short-term volatility.', status: 'open',
         severity: days < 0 ? 'high' : 'medium', confidence: 1, importance: project.foreground ? 1 : 0.65,
         urgency: days <= 0 ? 0.9 : 0.7, goalAlignment: project.foreground ? 1 : 0.7, consequence: 0.7,
