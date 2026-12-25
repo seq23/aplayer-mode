@@ -141,7 +141,7 @@ test('an error we do not know never claims a cause', async () => {
 
 /** Enough of React for one component: state re-renders, effects run when their deps change. */
 function mount(type, props = {}) {
-  const view = { out: undefined, slots: [], queued: false, dead: false };
+  const view = { out: undefined, slots: [], queued: false, dead: false, renders: 0 };
   let index = 0; let pending = [];
   const react = {
     slot(make) { const i = index++; return (view.slots[i] ??= make()); },
@@ -164,8 +164,8 @@ function mount(type, props = {}) {
     },
   };
   function render() {
-    view.renders = (view.renders ?? 0) + 1;
-    if (view.renders > 300) { process._rawDebug('RENDER LOOP', type.name, JSON.stringify(view.slots.map((b) => ('value' in b ? b.value : b.deps))).slice(0, 700)); process.exit(3); }
+    // A screen that redraws for ever hangs the whole run; fail it here instead.
+    if (++view.renders > 200) { view.dead = true; throw new Error(`render loop: ${type.name} drew more than 200 times`); }
     index = 0; pending = [];
     globalThis.__react = react;
     view.out = type(props);
@@ -335,6 +335,14 @@ test('the sign-in box keeps a long address and "Use a different email" inside th
   // The link's holder is capped to the row, so the words wrap.
   const held = s.all('View').find((e) => [e.props.children].flat().some((c) => c?.props?.label === 'Use a different email'));
   assert.equal(held?.props.style?.maxWidth, '100%');
+});
+
+test('the signed-out pay-first page draws its claim screen and then stays still', async () => {
+  start('web', []);
+  const page = mount(billing.default);
+  for (let i = 0; i < 5; i += 1) await answered();
+  assert.ok(elements(page.out).some((e) => e.type?.name === 'ClaimAccount'), 'the page asks for the email');
+  assert.ok(page.renders <= 3, `drew ${page.renders} times`);
 });
 
 test('the next try takes the old refusal down', async (t) => {

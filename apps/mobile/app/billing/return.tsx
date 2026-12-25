@@ -55,7 +55,8 @@ export default function BillingReturn() {
       if (attaching) return;
       // The id RevenueCat returned with (?app_user_id=) wins over this browser's stored one.
       const waiting = payFirstAllowed(appDistribution()) ? returnCheckout((globalThis as { location?: { search?: string } }).location?.search) : undefined;
-      if (waiting) { setPending(waiting); return; }
+      // returnCheckout hands back a new object every time: keeping the same one stops this effect re-running for ever.
+      if (waiting) { setPending((was) => (was?.id === waiting.id ? was : waiting)); return; }
       router.replace('/'); return;
     }
     // Signed in by the claim below: the payment is already applied, go to the questions.

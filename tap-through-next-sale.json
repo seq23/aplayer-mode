@@ -198,6 +198,13 @@
     }
   },
   "route_storage_for": {
+    "/billing/return": {
+      "apm.preview.build.v1": "web",
+      "apm.precheckout.v1": {
+        "id": "00000000-0000-4000-8000-000000000001",
+        "createdAt": 1798162872241
+      }
+    },
     "/join": {
       "apm.preview.build.v1": "web",
       "apm.preview.session.v1": {
