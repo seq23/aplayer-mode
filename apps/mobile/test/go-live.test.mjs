@@ -186,3 +186,9 @@ test('every privacy line about keeping email names Outlook, and the code asks Go
   assert.match(oauth, /if \(kind === 'email'\) throw new Error\('outlook_mail_required'\)/);
   assert.doesNotMatch(oauth, /auth\/gmail/);
 });
+
+// Safety text (docs/43): what deleting an account does and does not remove.
+test('the privacy page says who keeps payment records after an account is deleted', async () => {
+  const privacy = await read('public/privacy/index.html');
+  assert.ok(privacy.includes("Deleting your account removes the code from APM's own records; our partner program keeps the payment records it already received, and RevenueCat and Stripe may keep their own copy with your payment records."));
+});

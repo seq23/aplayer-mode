@@ -48,7 +48,7 @@ function planCents(event: Record<string, unknown>): number | null {
 }
 
 /**
- * THE amount rule (owner's ruling, docs/43-PARTNER-TRACE.md). Never more than the plan's price.
+ * The amount rule (docs/43-PARTNER-TRACE.md). Never more than the plan's price.
  * USD only. At or up to 15% above the plan's price: the plan's price (the rest can only be tax).
  * Below it: only with no tax at all. Where the price includes tax: only with no tax at all.
  * null: no money was paid (a trial or a free grant).

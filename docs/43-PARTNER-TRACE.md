@@ -38,6 +38,8 @@ A refund event carries the payment's `transaction_id` and `purchased_at_ms` ([sa
 
 A refund takes off what it refunds, never more than was reported for that payment. A full refund takes off exactly what was reported. A refund that is not in USD takes off the whole reported amount. A refund that arrives before its sale still counts.
 
+Two separate part refunds on one payment go to a person: RevenueCat's docs do not say whether the second reports the running total or only its own part ([event fields](https://www.revenuecat.com/docs/integrations/webhooks/event-types-and-fields), [refunding payments](https://www.revenuecat.com/docs/web/web-billing/refunding-payments), [changelog](https://www.revenuecat.com/changelog/release/refund-a-specific-web-billing-subscription-payment-2026-09-04)). Nothing more is taken off for that payment, and if it was not sent yet it is not sent. It is emailed once. The same event delivered twice is one refund. A whole refund still goes through.
+
 | Route | Caught? |
 |---|---|
 | Refund from the RevenueCat dashboard (the support route) | Yes, by `CANCELLATION` with `CUSTOMER_SUPPORT`, or `REFUND` |
@@ -50,7 +52,7 @@ Before paying a partner, check each payment in Stripe.
 
 ## Held payments
 
-One email a day at most (14:00 UTC), listing payment (transaction) IDs only: newly held payments, refunds that match no stored payment, and refunds undone after they were taken off. None when there is nothing new. An ID that starts `event-` is a webhook event with no payment ID. The list, until settled:
+One email a day at most (14:00 UTC), listing payment (transaction) IDs only: newly held payments, second part refunds, refunds that match no stored payment, and refunds undone after they were taken off. None when there is nothing new. An ID that starts `event-` is a webhook event with no payment ID. The list, until settled:
 
 ```sql
 select order_ref, transaction_id, notice, code, occurred_at from private.partner_reports
@@ -63,7 +65,7 @@ update private.partner_reports set sale_state = 'settled' where order_ref = '<or
 
 ## Privacy
 
-The code is a partner's code, nothing about the buyer. It never enters the coach's prompts or analytics. Deleting the account deletes the tag and the queued payments (trigger `apm_partner_forget`). It does not remove the copy RevenueCat and Stripe keep (Stripe: on the customer record). Teen accounts work the same.
+The code is a partner's code, nothing about the buyer. It never enters the coach's prompts or analytics. Deleting the account deletes the tag and the queued payments (trigger `apm_partner_forget`). It does not remove the payment records the partner program already received, or the copy RevenueCat and Stripe keep (Stripe: on the customer record). Teen accounts work the same.
 
 ## Going live
 

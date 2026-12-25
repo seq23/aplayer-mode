@@ -305,6 +305,45 @@ test('a refund before the sale is sent, or before it arrives, means nothing is r
   assert.equal(await dueFor(ref(late)), undefined);
 });
 
+test('a second part refund on one payment goes to a person, not to a guess', async () => {
+  const sale = linked(await newUser(), T0);
+  await deliver(sale);
+  await result(ref(sale), 'sent', 0, T0);
+  const first = refund(sale, 5);
+  assert.equal(await deliver(first), 'refund_noted');
+  assert.equal(await deliver(first), 'refund_noted', 'the same event again is one refund');
+  assert.equal((await dueFor(ref(sale))).refunded_cents, 500);
+  await result(ref(sale), 'sent', 500, T0);
+  const told = async (one = sale) => (await notices()).filter((n) => n.order_ref === ref(one));
+  assert.deepEqual(await told(), []);
+  const second = refund(sale, 7);
+  assert.equal(await deliver(second), 'refund_second_partial');
+  assert.equal(await dueFor(ref(sale)), undefined, 'neither 700 nor 1200 is guessed');
+  assert.deepEqual((await told()).map((n) => n.notice), ['refund_second_partial']);
+  await service('select public.apm_service_partner_told($1::text[]) as r', [[ref(sale)]]);
+  await deliver(second);
+  assert.deepEqual(await told(), [], 'a redelivery is not told again');
+  // Settled by hand, then one more: listed again.
+  await admin("update private.partner_reports set sale_state = 'settled' where order_ref = $1", [ref(sale)]);
+  await deliver(refund(sale, 1));
+  assert.equal((await told()).length, 1);
+  // A whole refund is not a guess: it goes through.
+  const whole = linked(await newUser(), T0);
+  await deliver(whole);
+  await result(ref(whole), 'sent', 0, T0);
+  await deliver(refund(whole, 5));
+  await deliver(refund(whole, 7));
+  await deliver(refund(whole, 26.99, { price_in_purchased_currency: undefined }));
+  assert.equal((await dueFor(ref(whole))).refunded_cents, 2499);
+  // Both parts arrive before the sale, or before it is sent: nothing is sent, a person is told.
+  const early = linked(await newUser(), T0);
+  await deliver(refund(early, 5));
+  await deliver(refund(early, 7));
+  await deliver(early);
+  assert.equal(await dueFor(ref(early)), undefined);
+  assert.deepEqual((await told(early)).map((n) => n.notice), ['refund_second_partial']);
+});
+
 test('a refund undone after it was taken off is told to the owner', async () => {
   const user = await newUser();
   const sale = linked(user, T0);
@@ -349,6 +388,22 @@ test('deleting the account removes the code and every queued payment, attached c
   const left = (await admin('select (select count(*) from private.partner_members where user_id in ($1, $2))::int as tags, (select count(*) from private.partner_reports where user_id in ($1, $2))::int as reports', [user, checkout])).rows[0];
   assert.deepEqual(left, { tags: 0, reports: 0 });
   assert.equal((await reports(bystander)).length, 1);
+});
+
+test('an account with partner rows, with none, and with only a checkout link all delete cleanly', async () => {
+  const tagged = await newUser();
+  await deliver(linked(tagged, T0));
+  const plain = await newUser();
+  const attached = await newUser();
+  const checkout = nextId();
+  await admin('insert into private.billing_checkout_links (checkout_id, user_id) values ($1, $2)', [checkout, attached]);
+  // Deleted the way Supabase does it: by a role that may only touch auth.users.
+  await db.exec('reset role; create role supabase_auth_admin nologin; grant usage on schema auth to supabase_auth_admin; grant select, delete on auth.users to supabase_auth_admin;');
+  for (const user of [tagged, plain, attached]) {
+    await asRole('supabase_auth_admin', 'delete from auth.users where id = $1', [user]);
+    assert.equal((await admin('select count(*)::int as n from auth.users where id = $1', [user])).rows[0].n, 0);
+  }
+  assert.equal(await tag(tagged), undefined);
 });
 
 test('no signed-in or anonymous client can read or call any of it', async () => {

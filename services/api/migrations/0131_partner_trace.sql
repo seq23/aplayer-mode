@@ -42,6 +42,8 @@ create table if not exists private.partner_refunds (
   transaction_id text not null check (char_length(transaction_id) between 1 and 200),
   purchased_at_ms bigint not null,
   refunded_cents bigint check (refunded_cents >= 0),
+  -- The refund events seen for this payment: the same one delivered twice is one refund.
+  event_ids text[] not null default '{}',
   received_at timestamptz not null default now(),
   primary key (transaction_id, purchased_at_ms)
 );
@@ -121,6 +123,22 @@ as $$
 $$;
 
 -- One production website (RC_BILLING) event, already read and checked by the Worker.
+-- True when a payment has two or more separate part refunds and no whole one. RevenueCat's docs do
+-- not say whether the second reports the running total or only its own part, so nothing more is taken
+-- off and a person decides (docs/43).
+create or replace function private.apm_partner_refund_unsure(p_transaction_id text, p_order_ref text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select coalesce(sum(cardinality(f.event_ids)) > 1 and not bool_or(f.refunded_cents is null), false)
+    from private.partner_refunds f
+   where f.transaction_id = p_transaction_id
+     and private.apm_partner_refunded_sale(f.transaction_id, f.purchased_at_ms) = p_order_ref;
+$$;
+
 create or replace function private.apm_partner_record(p jsonb)
 returns text
 language plpgsql
@@ -141,13 +159,26 @@ declare
   v_at timestamptz := to_timestamp((p->>'at_ms')::numeric / 1000.0);
   v_cents bigint := (p->>'cents')::bigint;
   v_hold text := p->>'hold';
+  v_new boolean;
   v_tag private.partner_members;
 begin
   if v_kind = 'refund' then
-    insert into private.partner_refunds as r (transaction_id, purchased_at_ms, refunded_cents) values (v_txn, v_ms, v_cents)
-    on conflict (transaction_id, purchased_at_ms) do update set refunded_cents =
-      case when r.refunded_cents is null or excluded.refunded_cents is null then null
-           else greatest(r.refunded_cents, excluded.refunded_cents) end;
+    v_new := not exists (select 1 from private.partner_refunds f
+                          where f.transaction_id = v_txn and p->>'event_id' = any(f.event_ids));
+    insert into private.partner_refunds as r (transaction_id, purchased_at_ms, refunded_cents, event_ids)
+    values (v_txn, v_ms, v_cents, array[p->>'event_id'])
+    on conflict (transaction_id, purchased_at_ms) do update set
+      refunded_cents = case when r.refunded_cents is null or excluded.refunded_cents is null then null
+                            else greatest(r.refunded_cents, excluded.refunded_cents) end,
+      event_ids = case when excluded.event_ids <@ r.event_ids then r.event_ids else r.event_ids || excluded.event_ids end;
+    v_sale := private.apm_partner_refunded_sale(v_txn, v_ms);
+    if v_new and v_cents is not null and private.apm_partner_refund_unsure(v_txn, v_sale) then
+      -- A sale settled by hand earlier is listed again: this refund is news.
+      update private.partner_reports set notice = 'refund_second_partial', notice_told_at = null,
+             sale_state = case when sale_state = 'settled' then 'held' else sale_state end
+       where order_ref = v_sale;
+      return 'refund_second_partial';
+    end if;
     -- Payments are stored under this transaction id but none at this time: nothing is taken off, a
     -- person is told.
     if private.apm_partner_refunded_sale(v_txn, v_ms) is null then
@@ -199,6 +230,9 @@ begin
           case when v_hold is null then 'pending' else 'held' end, v_hold)
   on conflict (order_ref) do nothing;
   if not found then return 'replayed'; end if;
+  if private.apm_partner_refund_unsure(v_txn, v_ref) then
+    update private.partner_reports set notice = 'refund_second_partial', notice_told_at = null where order_ref = v_ref;
+  end if;
   -- A refund that arrived first and names this transaction id at a time no stored payment has.
   if exists (select 1 from private.partner_refunds f where f.transaction_id = v_txn and f.purchased_at_ms > 0
               and private.apm_partner_refunded_sale(f.transaction_id, f.purchased_at_ms) is null) then
@@ -232,8 +266,9 @@ begin
          where y.transaction_id = x.transaction_id
            and x.order_ref = private.apm_partner_refunded_sale(y.transaction_id, y.purchased_at_ms)
       ) f
-     where x.sale_state = 'pending'
-        or (x.sale_state = 'sent' and f.n > 0 and least(x.amount_cents, coalesce(f.cents, x.amount_cents)) > x.reversal_sent_cents)
+     where (x.sale_state = 'pending'
+        or (x.sale_state = 'sent' and f.n > 0 and least(x.amount_cents, coalesce(f.cents, x.amount_cents)) > x.reversal_sent_cents))
+       and not private.apm_partner_refund_unsure(x.transaction_id, x.order_ref)
      order by x.attempts, x.occurred_at
   loop
     exit when jsonb_array_length(v_out) >= least(greatest(coalesce(p_limit, 20), 1), 50);
@@ -354,7 +389,7 @@ returns void language sql volatile security invoker set search_path = ''
 as $$ select private.apm_partner_told(p_order_refs); $$;
 
 revoke all on function private.apm_partner_ids(uuid), private.apm_partner_paid_before(uuid[], timestamptz, text),
-  private.apm_partner_refunded_sale(text, bigint),
+  private.apm_partner_refunded_sale(text, bigint), private.apm_partner_refund_unsure(text, text),
   private.apm_partner_record(jsonb), private.apm_partner_due(timestamptz, integer),
   private.apm_partner_result(text, text, bigint, text, timestamptz), private.apm_partner_notices(),
   private.apm_partner_told(text[]), private.apm_partner_forget(),
