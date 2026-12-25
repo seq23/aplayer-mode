@@ -115,3 +115,12 @@ test('the weekly review in a picture is a week the real debrief counted, and onl
   });
   assert.equal((await week(await load({}))).title, 'Your first week is just starting');
 });
+
+test('a picture with a date, a price or a demo mark on the screen is refused, and ordinary screen words are not', async () => {
+  const { shotProblem } = await import('../scripts/store-shots/shot-guard.mjs');
+  const code = (text) => shotProblem(['Do this first', text])?.code ?? null;
+  for (const text of ['Monday, November 30', 'NOV 23 TO DEC 21', '30 Nov', 'Born 1990-03-14', 'Due 12/1/2026', 'How the week went · Nov 24 to Nov 30']) assert.equal(code(text), 'DATE', text);
+  assert.equal(code('$9.99 a month'), 'PRICE');
+  assert.equal(code('Dentist (sample)'), 'DEMO_TEXT');
+  for (const text of ['Run a 10K in 12 weeks', '6 of 7 days counted (86%)', 'You may 1 day skip', 'Call or text 988', '7:40 AM', 'Dec 3:00', 'Carpool swap is due tomorrow', 'march 5 miles']) assert.equal(code(text), null, text);
+});
