@@ -12,7 +12,7 @@ const appDir = fileURLToPath(new URL('../', import.meta.url));
 
 async function load(stored) {
   const bundle = await build({
-    stdin: { contents: "export { previewRequest } from './src/preview/server'; export { buildRadarItems } from '../../packages/radar/src/index'; export { listPhoneCalendars } from './src/integrations/deviceCalendar'; export { STORE_SHOTS, PREVIEW_SHOTS_KEY } from './src/preview/flag';", resolveDir: appDir, loader: 'ts' },
+    stdin: { contents: "export { previewRequest } from './src/preview/server'; export { buildRadarItems } from '../../packages/radar/src/index'; export { debriefLines } from './src/content/words'; export { listPhoneCalendars } from './src/integrations/deviceCalendar'; export { STORE_SHOTS, PREVIEW_SHOTS_KEY } from './src/preview/flag';", resolveDir: appDir, loader: 'ts' },
     platform: 'node', format: 'cjs', bundle: true, write: false, logLevel: 'silent',
     define: { 'process.env.EXPO_PUBLIC_APM_PREVIEW': '"1"', __DEV__: 'false' },
     plugins: [{
@@ -101,4 +101,17 @@ test('the capture asks for that state and edits nothing on a screen', async () =
   const capture = await readFile(new URL('../scripts/store-shots/capture.mjs', import.meta.url), 'utf8');
   assert.match(capture, /localStorage\.setItem\('apm\.preview\.shots\.v1', '1'\)/);
   assert.doesNotMatch(capture, /nodeValue\s*=[^=]|innerHTML\s*=|textContent\s*=|\.style\.|addStyleTag/);
+});
+
+test('the weekly review in a picture is a week the real debrief counted, and only the store pictures get that history', async () => {
+  const week = async (app) => {
+    await everything(app);
+    const { debrief } = await app.previewRequest('/v1/reviews/weekly');
+    return app.debriefLines(debrief.executionScore, debrief.foregroundFocus.daysWithForegroundDone);
+  };
+  assert.deepEqual(await week(await load({ 'apm.preview.shots.v1': '1' })), {
+    title: '6 of 7 days counted (86%)',
+    foreground: 'You did its daily step on 6 of 7 days.',
+  });
+  assert.equal((await week(await load({}))).title, 'Your first week is just starting');
 });

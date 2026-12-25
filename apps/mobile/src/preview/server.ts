@@ -263,6 +263,26 @@ function sampleSurroundings(graph: LifeGraphSnapshot): LifeGraphSnapshot {
 const SAMPLE_PLAN: SubscriptionEntitlement = { userId: USER, plan: 'autopilot', status: 'active', provider: 'app_store', billingPeriod: 'monthly', offer: 'standard', storeProductId: 'preview.sample' };
 if (s.holdsSamplePlan && !s.graph.entitlement) s.graph = { ...s.graph, entitlement: SAMPLE_PLAN };
 
+/**
+ * The store pictures show an account a few weeks in, so the weekly review has a week to talk about. Only the
+ * days are sample data: the review's words and counts are what the real debrief engine says about them.
+ */
+function sampleLastWeek() {
+  const daysAgo = (n: number) => new Date(Date.parse(`${today()}T12:00:00Z`) - n * 86_400_000).toISOString().slice(0, 10);
+  const personalOS = s.graph.personalOS;
+  if (!personalOS) return;
+  s.graph = { ...s.graph, personalOS: { ...personalOS, stabilizationStartedAt: daysAgo(20) } };
+  const planId = userState().today?.agenda.foregroundPriority?.planId;
+  if (!planId) return;
+  const week = ['full_day', 'full_day', 'mvd', 'full_day', 'full_day', 'full_day'] as const;
+  week.forEach((verdict, index) => {
+    const day = daysAgo(week.length - index);
+    s.graph.dayRecords.push({ id: id(), userId: USER, day, mode: 'standard', verdict, completedActionIds: [], replans: [], checkedInAt: `${day}T12:00:00.000Z`, closedAt: `${day}T21:00:00.000Z` });
+    const scope = verdict === 'mvd' ? 'mvd' as const : 'standard' as const;
+    s.graph.planCompletions.push({ id: id(), userId: USER, planId, day, actionKey: 'foreground', instanceId: id(), scope, role: 'foreground', createdAt: `${day}T18:00:00.000Z` });
+  });
+}
+
 /** PUT /v1/methodology/intake: the answers become the Personal OS (the real server does this in SQL). */
 function install(input: IntakeInstallPayload) {
   const timezone = input.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -558,7 +578,11 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
   if (is('PUT', 'intake/profile')) return os({ intakeProfile: body.intakeProfile as never });
   if (is('POST', 'preview/sample-account')) {
     // "I already have an account": a finished sample account, 18+ on file, on a plan.
-    if (!s.graph.personalOS) { s.graph = { ...s.graph, entitlement: SAMPLE_PLAN }; install(SAMPLE_INSTALL); }
+    if (!s.graph.personalOS) {
+      s.graph = { ...s.graph, entitlement: SAMPLE_PLAN };
+      install(SAMPLE_INSTALL);
+      if (STORE_SHOTS) sampleLastWeek();
+    }
     s.consents = { ageConfirmedAt: s.consents.ageConfirmedAt ?? stamp(), healthData: s.consents.healthData ?? { decision: 'declined', recordedAt: stamp(), policyVersion: CONSUMER_HEALTH_POLICY_VERSION } };
     return {};
   }
