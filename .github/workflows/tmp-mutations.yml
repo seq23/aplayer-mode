@@ -18,3 +18,26 @@ jobs:
           node-version: '22.13.0'
       - run: npm install --legacy-peer-deps --no-audit --no-fund
       - run: node scripts/tmp-mutations.mjs
+  shots:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22.13.0'
+      - run: npm install --legacy-peer-deps --no-audit --no-fund
+      - run: npm run preview:web -w @apm/mobile
+      - run: node --input-type=module -e "const { moveBundledAssets } = await import('./apps/mobile/scripts/preview/host.mjs'); console.log(moveBundledAssets('apps/mobile/dist'));"
+      - run: |
+          npm i --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/pw" @playwright/test@1.62.1
+          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium
+      - run: |
+          nohup npx --yes http-server@14.1.1 apps/mobile/dist -a 127.0.0.1 -p 8788 -c-1 -d false -P "http://127.0.0.1:8788?" > "$RUNNER_TEMP/serve.log" 2>&1 &
+          for _ in $(seq 1 90); do curl -fsS -o /dev/null http://127.0.0.1:8788/ && break; sleep 2; done
+          node scripts/tmp-shots.mjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: forwarding-shots
+          path: shots
