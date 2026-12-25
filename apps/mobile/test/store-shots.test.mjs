@@ -12,7 +12,7 @@ const appDir = fileURLToPath(new URL('../', import.meta.url));
 
 async function load(stored) {
   const bundle = await build({
-    stdin: { contents: "export { previewRequest } from './src/preview/server'; export { listPhoneCalendars } from './src/integrations/deviceCalendar'; export { STORE_SHOTS, PREVIEW_SHOTS_KEY } from './src/preview/flag';", resolveDir: appDir, loader: 'ts' },
+    stdin: { contents: "export { previewRequest } from './src/preview/server'; export { buildRadarItems } from '../../packages/radar/src/index'; export { listPhoneCalendars } from './src/integrations/deviceCalendar'; export { STORE_SHOTS, PREVIEW_SHOTS_KEY } from './src/preview/flag';", resolveDir: appDir, loader: 'ts' },
     platform: 'node', format: 'cjs', bundle: true, write: false, logLevel: 'silent',
     define: { 'process.env.EXPO_PUBLIC_APM_PREVIEW': '"1"', __DEV__: 'false' },
     plugins: [{
@@ -84,6 +84,17 @@ test('a store picture of Autopilot shows only what production runs: no email rul
   };
   assert.ok((await view(await load({}))).email > 0, 'the ordinary preview keeps the email rules CI walks');
   assert.deepEqual(await view(await load({ 'apm.preview.shots.v1': '1' })), { email: 0, on: enabled });
+});
+
+test('the Radar cards in a picture are what the real radar engine says about the sample graph, not typed text', async () => {
+  const app = await load({ 'apm.preview.shots.v1': '1' });
+  await everything(app);
+  const { graph } = await app.previewRequest('/v1/me/today');
+  const card = (item) => [item.id, item.headline, item.summary];
+  assert.deepEqual(graph.radarItems.map(card), app.buildRadarItems({ ...graph, radarItems: [] }).map(card));
+  // A Radar picture with nothing on it would pass the line above.
+  assert.ok(graph.radarItems.length >= 5, `only ${graph.radarItems.length} Radar cards`);
+  assert.ok(graph.radarItems.some((item) => item.headline === 'Reconnect with Jordan'), 'the relationship card');
 });
 
 test('the capture asks for that state and edits nothing on a screen', async () => {
