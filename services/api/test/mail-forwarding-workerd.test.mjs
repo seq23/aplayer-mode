@@ -386,7 +386,7 @@ test('the whole path with forwarding on: consent first, an address, a forwarded 
   assert.match(user.address, /^me\+[a-z2-7]{26}@in\.aplayermode\.com$/);
   assert.deepEqual(await consents(user.id), [{ decision: 'granted', policy_version: CONSENT }]);
   // 3. A hand-forwarded recorded sample: one ask with no date, one money request.
-  reset({ signals: [ask({ dueAt: undefined }), ask({ summary: 'Settle up with the vendor', dueAt: undefined })], subscriptions: [] });
+  reset({ signals: [ask({ dueAt: null }), ask({ summary: 'Settle up with the vendor', dueAt: null })], subscriptions: [] });
   world.money = (items) => ({ items: items.map(({ id, summary }) => ({ id, asksForMoney: summary === 'Settle up with the vendor' })) });
   const raw = forward(user, BODY);
   const out = await send(user, raw);
