@@ -345,13 +345,16 @@ test('the signed-out pay-first page draws its claim screen and then stays still'
 
 test('the next try takes the old refusal down', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
-  const { s, ask } = await SCREENS['the sign-in box']('ios', [refusal('over_email_send_rate_limit', HOURLY)]);
+  const { s, ask } = await SCREENS['the sign-in box']('ios', [refusal('over_email_send_rate_limit', HOURLY), refusal('unexpected_failure', 'boom', 500)]);
   await ask();
   await answered();
   assert.equal(s.apple(), true);
+  // A different failure: nothing from the hourly refusal stays under it.
   await ask();
   await answered();
-  assert.equal(s.apple(), false);
+  assert.equal(s.apple(), false, 'the Apple offer belonged to the hourly refusal');
+  await ask();
+  await answered();
   assert.deepEqual(s.says(), []);
 });
 
