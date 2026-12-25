@@ -403,15 +403,21 @@ export function buildRadarItems(graph: LifeGraphSnapshot, options: RadarBuildOpt
     .map((action) => JSON.stringify([action.payload.connectionId, action.payload.messageId])));
   for (const signal of graph.messageSignals ?? []) {
     if (replied.has(JSON.stringify([signal.connectionId, signal.externalMessageId]))) continue;
-    if (!['request', 'follow_up'].includes(signal.signalType) || !signal.externalThreadId) continue;
+    // A hand-forwarded email (docs/42) has no thread; the ask in it is still owed a reply.
+    const forwarded = signal.externalMessageId.startsWith('fwd:');
+    if (!['request', 'follow_up'].includes(signal.signalType) || (!signal.externalThreadId && !forwarded)) continue;
     const commitment = graph.commitments.find((entry) => entry.id === signal.relatedCommitmentId);
     if (!commitment || commitment.owner !== 'user' || !['understood', 'prioritized', 'scheduled'].includes(commitment.status)) continue;
     if (commitment.provenance.sourceRef !== signal.externalMessageId
       || commitment.provenance.sourceType !== (signal.provider === 'google' ? 'gmail' : 'outlook')
       || !Number.isFinite(Date.parse(signal.observedAt)) || now.getTime() - Date.parse(signal.observedAt) > 14 * DAY_MS) continue;
+    // Due within a week (or past it), the commitment's own item speaks for a forwarded ask: one card, not two.
+    const days = daysUntilDate(commitment.dueAt, now);
+    if (forwarded && days !== undefined && days <= 7) continue;
     items.push({
       id: `radar:reply_owed:${signal.id}`, userId: signal.userId, type: 'promised',
-      headline: commitment.title, summary: 'There’s a request in this email thread that may still need a reply.',
+      headline: commitment.title,
+      summary: forwarded ? 'There’s a request in an email you forwarded that may still need a reply.' : 'There’s a request in this email thread that may still need a reply.',
       status: 'open', severity: 'medium', confidence: signal.confidence,
       importance: 0.7, urgency: 0.7, goalAlignment: 0.5, consequence: 0.65,
       sourceRefs: [{ sourceType: signal.provider === 'google' ? 'gmail' : 'outlook', sourceRef: signal.externalMessageId }],
