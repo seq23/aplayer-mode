@@ -1257,6 +1257,7 @@ export interface MailForwarding {
   mailbox: string | null;
   paused: boolean;
   unreadLast30Days: number;
+  heldBackLast7Days: number;
   subscriptions: { id: string; service: string; amount: number; currency: string; cadence: string; date: string }[];
 }
 export async function fetchMailForwarding(accessToken: string): Promise<MailForwarding> { return request<MailForwarding>('/v1/mail-forwarding', accessToken); }

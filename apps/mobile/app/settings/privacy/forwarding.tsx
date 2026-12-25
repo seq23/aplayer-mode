@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { MAIL_FORWARDING_CONSENT_BUTTON, MAIL_FORWARDING_CONSENT_TITLE, MAIL_FORWARDING_CONSENT_VERSION, mailForwardingConsentLines } from '@apm/planning';
 import { deleteForwardedSubscription, fetchMailForwarding, turnOffMailForwarding, turnOnMailForwarding, type MailForwarding } from '../../../src/api/apmApi';
 import { plainError } from '../../../src/api/errors';
+import { HeldBackNotice } from '../../../src/components/HeldBackNotice';
 import { Body, Button, Card, CardTitle, ErrorState, Label, Muted, Pill, Screen, SectionTitle } from '../../../src/components/ui';
 import { legalPageUrl, openExternal } from '../../../src/links/external';
 import { useSession } from '../../../src/state/session';
@@ -63,6 +64,8 @@ export default function ForwardingScreen() {
           <Button label={MAIL_FORWARDING_CONSENT_BUTTON} busy={busy === 'agree'} onPress={() => void turnOn('agree', { consentVersion: MAIL_FORWARDING_CONSENT_VERSION })} />
         </Card>
       ) : null}
+
+      {state?.on ? <HeldBackNotice count={state.heldBackLast7Days} /> : null}
 
       {ready ? (
         <>

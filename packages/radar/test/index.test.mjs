@@ -238,3 +238,34 @@ test('a subscription flag from a forwarded email is named as Gmail, not Outlook'
   assert.equal(item.summary, 'Check the email you forwarded for details.');
   assert.deepEqual(item.sourceRefs, [{ sourceType: 'gmail', sourceRef: 'fwd:abc' }]);
 });
+
+// The same email through forwarding: no thread, so it needs its own rule or an undated ask never shows.
+function forwardedReply({ dueAt, externalMessageId = 'fwd:abc', observedAt = now.toISOString(), status = 'understood' } = {}) {
+  const base = graph([], []);
+  base.commitments = [{
+    id: 'c-fwd', userId: 'user-1', title: 'Send the signed proposal', owner: 'user', status, dueAt,
+    provenance: { kind: 'inferred', sourceType: 'gmail', sourceRef: externalMessageId, createdAt: observedAt, confidence: 0.9 },
+  }];
+  base.messageSignals = [{
+    id: 's-fwd', userId: 'user-1', provider: 'google', externalMessageId, signalType: 'request',
+    summary: 'Send the signed proposal', confidence: 0.9, relatedCommitmentId: 'c-fwd', observedAt,
+  }];
+  return buildRadarItems(base, { now }).filter((item) => item.relatedCommitmentId === 'c-fwd');
+}
+const daysFromNow = (days) => new Date(now.getTime() + days * 86_400_000).toISOString();
+
+test('a forwarded ask that is owed a reply shows on Radar, once', () => {
+  for (const dueAt of [undefined, daysFromNow(21)]) {
+    const [item, ...more] = forwardedReply({ dueAt });
+    assert.deepEqual([item.id, item.headline, item.reasonCodes, more.length], ['radar:reply_owed:s-fwd', 'Send the signed proposal', ['email.reply_owed'], 0]);
+    assert.equal(item.summary, 'There’s a request in an email you forwarded that may still need a reply.');
+  }
+  // Due within the week, the commitment's own card carries it.
+  assert.deepEqual(forwardedReply({ dueAt: daysFromNow(3) }).map((item) => item.id), ['radar:commitment:c-fwd']);
+  // Long past its date and untouched, or older than two weeks, or done: nothing.
+  assert.deepEqual(forwardedReply({ dueAt: daysFromNow(-8) }), []);
+  assert.deepEqual(forwardedReply({ observedAt: daysFromNow(-15) }), []);
+  assert.deepEqual(forwardedReply({ status: 'closed' }), []);
+  // A connector message with no thread is unchanged: no reply card.
+  assert.deepEqual(forwardedReply({ externalMessageId: 'AAMk-outlook' }), []);
+});

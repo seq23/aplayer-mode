@@ -85,7 +85,7 @@ async function postgrest(url, method, headers, body) {
     const filter = where(params, values);
     const order = url.searchParams.get('order');
     const limit = url.searchParams.get('limit');
-    const sql = `select coalesce(jsonb_agg(t), '[]'::jsonb) as r from (select * from public.${path}${filter}${order ? ` order by ${order.replaceAll('.', ' ')}` : ''}${limit ? ` limit ${Number(limit)}` : ''}) t`;
+    const sql = `select coalesce(jsonb_agg(t), '[]'::jsonb) as r from (select * from public.${path}${filter}${order ? ` order by ${order.replaceAll('.nullslast', ' nulls last').replaceAll('.', ' ')}` : ''}${limit ? ` limit ${Number(limit)}` : ''}) t`;
     return json((await h.service(sql, values)).rows[0].r);
   }
   if (method === 'POST') {
@@ -155,7 +155,7 @@ const count = async (table, userId) => (await h.admin(`select count(*)::int as n
 const outcomes = async (userId) => (await h.admin('select outcome from public.mail_forwarding_receipts where user_id = $1 order by created_at', [userId])).rows.map((row) => row.outcome);
 
 // The wording's version, pinned here: a new version must be a deliberate change in both places.
-const CONSENT = '2026-12-23';
+const CONSENT = '2026-12-25';
 let seq = 0;
 /** A member on a paid plan with forwarding turned on through the real route. */
 async function member({ plan = 'life_os', on = true } = {}) {
@@ -343,6 +343,74 @@ test('a price rise in a forwarded receipt is caught against the earlier one, and
   assert.equal(await count('message_signals', user.id), 0);
 });
 
+test('every item the checks leave out is counted for the member, and only the number is kept', async () => {
+  const user = await member();
+  const held = async () => (await route(user, 'GET', '/v1/mail-forwarding')).body.heldBackLast7Days;
+  const receipt = { service: 'Streamly', amount: 10, currency: 'USD', date: '2026-10-30', cadence: 'monthly', finding: 'none', quote: 'not in this email', confidence: 0.9 };
+  reset({ signals: [ask(), ask({ quote: 'words the email never had' }), ask({ summary: 'Open https://example.com/CANARYLINK' }),
+    ask({ summary: 'Maybe ring them', confidence: 0.2 }), ask({ summary: 'Settle up', asksForMoney: true })], subscriptions: [receipt] });
+  const raw = forward(user, BODY);
+  await send(user, raw);
+  assert.equal(await count('message_signals', user.id), 1);
+  assert.equal(await held(), 5);
+  assert.doesNotMatch(JSON.stringify((await h.admin('select * from public.mail_forwarding_receipts where user_id = $1', [user.id])).rows), /CANARY|Settle up/);
+  // The same message again is not read again, so it is not counted again.
+  await send(user, raw);
+  assert.equal(await held(), 5);
+  // A clean read adds nothing; after a week the notice goes.
+  reset({ signals: [ask({ summary: 'Another clear ask' })], subscriptions: [] });
+  await send(user, forward(user, BODY));
+  assert.equal(await held(), 5);
+  await h.admin(`update public.mail_forwarding_receipts set created_at = now() - interval '8 days' where user_id = $1`, [user.id]);
+  assert.equal(await held(), 0);
+});
+
+test('the whole path with forwarding on: consent first, an address, a forwarded mail read, the reply owed on Radar, off, deleted', async () => {
+  reset();
+  const user = await member({ on: false });
+  const tables = ['mail_forwarding_addresses', 'mail_forwarding_mailboxes', 'mail_forwarding_receipts', 'message_signals', 'commitments'];
+  const counts = async () => Promise.all(tables.map((table) => count(table, user.id)));
+  const owed = async () => {
+    const today = await route(user, 'GET', '/v1/me/today');
+    assert.equal(today.status, 200, JSON.stringify(today));
+    return today.body.graph.radarItems.filter((item) => item.reasonCodes.includes('email.reply_owed'));
+  };
+  // 1. Nothing exists before the member agrees to the wording on screen.
+  assert.equal((await route(user, 'GET', '/v1/mail-forwarding')).body.consented, false);
+  assert.equal((await route(user, 'POST', '/v1/mail-forwarding', {})).status, 403);
+  assert.deepEqual(await counts(), [0, 0, 0, 0, 0]);
+  // 2. Agree: the address is made.
+  const turned = await route(user, 'POST', '/v1/mail-forwarding', { consentVersion: CONSENT });
+  assert.equal(turned.status, 200, JSON.stringify(turned));
+  user.address = turned.body.address;
+  assert.match(user.address, /^me\+[a-z2-7]{26}@in\.aplayermode\.com$/);
+  assert.deepEqual(await consents(user.id), [{ decision: 'granted', policy_version: CONSENT }]);
+  // 3. A hand-forwarded recorded sample: one ask with no date, one money request.
+  reset({ signals: [ask({ dueAt: undefined }), ask({ summary: 'Settle up with the vendor', dueAt: undefined })], subscriptions: [] });
+  world.money = (items) => ({ items: items.map(({ id, summary }) => ({ id, asksForMoney: summary === 'Settle up with the vendor' })) });
+  const raw = forward(user, BODY);
+  const out = await send(user, raw);
+  assert.deepEqual([out.rejected, out.threw], [null, null], out.logs.join('\n'));
+  assert.deepEqual(await outcomes(user.id), ['done']);
+  // 4. The reply is owed on Radar, once, and the refused money item is only a count.
+  const items = await owed();
+  assert.deepEqual(items.map((item) => [item.headline, item.summary]), [['Send the signed proposal', 'There’s a request in an email you forwarded that may still need a reply.']]);
+  const state = (await route(user, 'GET', '/v1/mail-forwarding')).body;
+  assert.deepEqual([state.on, state.address, state.heldBackLast7Days, state.unreadLast30Days], [true, user.address, 1, 0]);
+  // 5. Off: the address stops accepting mail, the address and what only it held are deleted.
+  assert.equal((await route(user, 'DELETE', '/v1/mail-forwarding')).status, 200);
+  assert.equal((await route(user, 'GET', '/v1/mail-forwarding')).body.on, false);
+  assert.deepEqual((await counts()).slice(0, 2), [0, 0]);
+  assert.equal(await count('message_signals', user.id), 0);
+  assert.deepEqual(await owed(), []);
+  assert.deepEqual((await consents(user.id)).map((row) => row.decision), ['granted', 'withdrawn']);
+  const after = await send(user, forward(user, BODY));
+  assert.equal(after.rejected, 'This address does not accept mail.');
+  // 6. Account deletion: nothing of the mail path is left.
+  await h.admin('delete from auth.users where id = $1', [user.id]);
+  assert.deepEqual(await counts(), [0, 0, 0, 0, 0]);
+});
+
 test('switched off, nothing runs: no database call, no read, no model; leaving still works', async () => {
   const user = await member();
   reset({ signals: [ask()], subscriptions: [] });
@@ -411,6 +479,7 @@ test('money asks are stopped by a second reader, whatever the first one flagged'
   const titles = (await h.admin('select summary from public.message_signals where user_id = $1', [user.id])).rows.map((row) => row.summary);
   assert.deepEqual(titles, ['The real ask']);
   assert.match(world.modelCalls[1].messages[1].content, /CANARYBODY/, 'the second reader judges against the email itself');
+  assert.equal((await route(user, 'GET', '/v1/mail-forwarding')).body.heldBackLast7Days, 1, 'the refused item is not dropped in silence');
   reset({ signals: [], subscriptions: [] });
   await send(user, forward(user, BODY));
   assert.equal(world.modelCalls.length, 1, 'nothing to check, no second call');
