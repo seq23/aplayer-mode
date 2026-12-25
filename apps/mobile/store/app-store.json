@@ -15,7 +15,7 @@
     { "order": 3, "file": "app-store/screenshots/a-player-mode-03.png", "caption": "Think out loud. She answers.", "note": "AI coach · live voice & video calls", "scene": "live-call" },
     { "order": 4, "file": "app-store/screenshots/a-player-mode-04.png", "caption": "Your week, reviewed in five minutes.", "scene": "weekly-review" },
     { "order": 5, "file": "app-store/screenshots/a-player-mode-05.png", "caption": "It remembers what you promised.", "note": "Bills and relationships with Executive Suite", "scene": "radar" },
-    { "order": 6, "file": "app-store/screenshots/a-player-mode-06.png", "caption": "Easy taps to a working plan. No essays.", "scene": "intake-games" },
+    { "order": 6, "file": "app-store/screenshots/a-player-mode-06.png", "caption": "Easy taps to a working plan. No essays.", "scene": "intake-carry" },
     { "order": 7, "file": "app-store/screenshots/a-player-mode-07.png", "caption": "It acts only inside rules you set.", "note": "Included with Autopilot · it never spends money", "scene": "autopilot" }
   ]
 }
