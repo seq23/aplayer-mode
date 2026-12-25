@@ -86,6 +86,10 @@ export interface ApiEnv {
   /** App Review demo account (docs/33 §8): the one address whose fixed code signs in. Off unless set. */
   /** Resend sending key for mail.aplayermode.com (Worker secret): the annual renewal reminder (renewalReminders.ts). */
   RESEND_API_KEY?: string;
+  /** Partner trace (partner.ts, docs/43): the partner program's token (Worker secret). Off unless set. */
+  APM_REFERRAL_TOKEN?: string;
+  /** A stand-in for the partner program outside production. Never set on the production Worker. */
+  BOSS_REFERRAL_URL?: string;
   APP_REVIEW_EMAIL?: string;
   /** Its fixed code (Worker secret): 6 digits or 12–24 letters and digits (REVIEW_CODE_PATTERN, @apm/policy). Off unless set together with APP_REVIEW_EMAIL. */
   APP_REVIEW_CODE?: string;

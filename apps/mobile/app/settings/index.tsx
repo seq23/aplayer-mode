@@ -14,6 +14,7 @@ import { WEB_CHECKOUT_COPY } from '../../src/billing/webCheckout';
 import { openExternal } from '../../src/links/external';
 import { LEGAL_LINKS } from '../../src/links/legal';
 import { TrustLine } from '../../src/billing/TrustLine';
+import { forgetPartnerRef } from '../../src/billing/partnerRef';
 
 
 /** Her plan by its ONE display name (ADR-0006); never retyped here. */
@@ -86,6 +87,7 @@ export default function SettingsScreen() {
     setBusy('delete'); setError(undefined);
     try {
       await requestDeletion(accessToken);
+      forgetPartnerRef();
       await signOut().catch(() => undefined);
       router.replace({ pathname: '/welcome', params: { deleted: '1' } });
     } catch (cause) { setError(plainError(cause, 'Deletion was not requested. Check your connection and try again.')); }

@@ -8,6 +8,7 @@
 // pre-selects the package. RevenueCat redirects to WEB_BILLING_CONFIG.returnUrl afterwards.
 import { coachSoldIn, webCheckoutAllowed, type Distribution } from './distribution';
 import { PREVIEW } from '../preview/flag';
+import { storedPartnerRef } from './partnerRef';
 
 export type WebCheckout =
   | { kind: 'unavailable' }
@@ -28,10 +29,14 @@ export const WEB_PURCHASE_LINKS = {
 const LINK = /^https:\/\/[a-z0-9.-]+(\/[A-Za-z0-9_-]+)+\/?$/;
 const PACKAGE = /^[a-z0-9_]{1,64}$/;
 
-/** `<link>/<url-encoded app user id>?package_id=<package>`; undefined for anything malformed. */
+/**
+ * `<link>/<url-encoded app user id>?package_id=<package>`; undefined for anything malformed. A partner's
+ * code rides along as custom metadata (https://www.revenuecat.com/docs/web/custom-metadata).
+ */
 export function webPurchaseUrl(link: string | undefined, packageId: string, appUserId: string): string | undefined {
   if (!link || !LINK.test(link) || !PACKAGE.test(packageId) || !appUserId || appUserId.length > 200) return undefined;
-  return `${link.replace(/\/$/, '')}/${encodeURIComponent(appUserId)}?package_id=${encodeURIComponent(packageId)}`;
+  const code = storedPartnerRef();
+  return `${link.replace(/\/$/, '')}/${encodeURIComponent(appUserId)}?package_id=${encodeURIComponent(packageId)}${code ? `&metadata[partner_code]=${code}` : ''}`;
 }
 
 /**

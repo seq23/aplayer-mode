@@ -15,6 +15,7 @@ import type { ApiEnv } from './env';
 import { coachDynamicClipsEnabled, coachLiveVideoEnabled, coachLiveVoiceEnabled } from './env';
 import { restErrorMessage, serviceRpc, SERVICE_ROLE_TOKEN, SupabaseRestError, supabaseRest } from './db';
 import { claimPrecheckout, attachPrecheckout, billingOfferingFor, fetchCoachAccessSummary, foundingPlaces, foundingPlacesFrom, handleRevenueCatWebhook, reconcileBillingFor, webCustomerPortalFor, type CoachAccessSummary } from './billing';
+import { recordPartnerEvent } from './partner';
 import {
   completeNextAction,
   getLifeGraph,
@@ -766,6 +767,11 @@ app.get('/v1/product/plan', async (c) => {
 // credential, checked in constant time before anything is parsed.
 app.post(REVENUECAT_CONFIG.webhookPath, async (c) => {
   const result = await handleRevenueCatWebhook(c.env, c.req.raw);
+  // Partner trace (partner.ts): only once the purchase is applied, after the answer, and it never throws.
+  if (result.received) {
+    const noted = recordPartnerEvent(c.env, result.received);
+    try { c.executionCtx.waitUntil(noted); } catch { await noted; }
+  }
   return c.json(result.body, result.status);
 });
 

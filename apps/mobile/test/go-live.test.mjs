@@ -54,7 +54,7 @@ test('the legal pages use the app fonts and muted ink, from files on this site',
 });
 
 test('the legal pages are real, dated, and name the entity and contact', async () => {
-  const dated = { 'public/terms/index.html': '2026-12-24', 'public/privacy/index.html': '2026-12-24', 'public/privacy/consumer-health/index.html': '2026-10-08' };
+  const dated = { 'public/terms/index.html': '2026-12-24', 'public/privacy/index.html': '2026-12-25', 'public/privacy/consumer-health/index.html': '2026-10-08' };
   for (const [page, date] of Object.entries(dated)) {
     const html = await read(page);
     assert.match(html, new RegExp(`Last updated ${date}`));

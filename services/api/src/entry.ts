@@ -3,6 +3,7 @@ import app from './index';
 import type { ApiEnv } from './env';
 import { runMorningTrigger } from './morningTrigger';
 import { runBillingSweep } from './billing';
+import { runPartnerReports } from './partner';
 import { runDataRightsErasures } from './dataRights';
 import { handleForwardedEmail, sweepForwarding, type ForwardedMessage } from './mailForwarding';
 import { runIntakeMaintenance } from './intakeRepository';
@@ -56,6 +57,13 @@ export default {
         (error: unknown) => console.error('NAMED STOP [VOICE_CAP_ALERT_FAILED]', { cron: controller.cron, message: error instanceof Error ? error.message : String(error) }),
       ),
     );
+    // Partner trace (partner.ts): off while there is no APM_REFERRAL_TOKEN.
+    ctx.waitUntil(
+      runPartnerReports(env, fetch, controller.scheduledTime).then(
+        (result) => { if (result.status !== 'off') console.log('APM partner reports', { cron: controller.cron, ...result }); },
+        (error: unknown) => console.error('NAMED STOP [PARTNER_REPORT_RUN_FAILED]', { cron: controller.cron, message: error instanceof Error ? error.message : String(error) }),
+      ),
+    );
     // Right to deletion: the privileged erasure processor (dataRights.ts, migration 0043).
     ctx.waitUntil(
       runDataRightsErasures(env).then(
@@ -100,7 +108,7 @@ export default {
     await handleForwardedEmail(message, env);
   },
 
-  async fetch(request: Request, env: ApiEnv): Promise<Response> {
+  async fetch(request: Request, env: ApiEnv, ctx?: { waitUntil(promise: Promise<unknown>): void; passThroughOnException(): void }): Promise<Response> {
     // HEAD is GET without a body (RFC 9110 §9.3.2). Answer it from the GET
     // response so every route, /v1/health included, gives the same status and
     // headers. Hono strips the body for HEAD, and the health wrapper below
@@ -113,12 +121,12 @@ export default {
       await get.body?.cancel();
       return new Response(null, { status: get.status, statusText: get.statusText, headers: get.headers });
     }
-    return handleGet(request, env);
+    return handleGet(request, env, ctx);
   },
 };
 
-async function handleGet(request: Request, env: ApiEnv): Promise<Response> {
-    const response = await app.fetch(request, env);
+async function handleGet(request: Request, env: ApiEnv, ctx?: { waitUntil(promise: Promise<unknown>): void; passThroughOnException(): void }): Promise<Response> {
+    const response = await app.fetch(request, env, ctx as Parameters<typeof app.fetch>[2]);
     if (new URL(request.url).pathname !== '/v1/health' || !response.ok) return response;
 
     const body = (await response.clone().json()) as Record<string, unknown>;
