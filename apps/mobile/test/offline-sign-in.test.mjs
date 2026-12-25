@@ -44,7 +44,7 @@ const stubs = {
   authStart: `export const authStartUrl = () => ''; export const openAuthSheet = async () => ({ type: 'cancel' });`,
   storage: `export const readSync = () => undefined; export const writeSync = () => {}; export const removeSync = () => {};`,
   flag: `export const PREVIEW = false; export const PREVIEW_DEAD_NETWORK_CODE = '000000';`,
-  signInOptions: `export const friendlyAuthError = (message) => message;`,
+  signInOptions: `export const friendlyAuthError = (message) => message; export const mailLimit = () => undefined;`,
   ui: names('Body Button Card CardTitle HeaderSlot LinkButton LoadingState Screen'),
   theme: `export const ThemeProvider = 'ThemeProvider'; export const spacing = { md: 16 };export const useTheme = () => ({ colors: { bg: 'bg' }, scheme: 'light', type: { cardTitle: {} } });`,
   session: `export const SessionProvider = 'SessionProvider'; export const useSession = () => globalThis.__world.session;`,
