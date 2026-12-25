@@ -239,9 +239,87 @@ test('a subscription flag from a forwarded email is named as Gmail, not Outlook'
   assert.deepEqual(item.sourceRefs, [{ sourceType: 'gmail', sourceRef: 'fwd:abc' }]);
 });
 
+// A day is the member's calendar day, not 24 elapsed hours and not the UTC date (all times below are Chicago).
+const CHICAGO = 'America/Chicago';
+const provenance = { kind: 'stated', sourceType: 'manual', createdAt: now.toISOString(), confidence: 1 };
+
+function dueHeadline(dueAt, at, timezone = CHICAGO) {
+  const state = graph([], []);
+  state.identity.timezone = timezone;
+  state.commitments = [{ id: 'c-day', userId: 'user-1', title: 'Send it', owner: 'user', status: 'scheduled', dueAt, provenance }];
+  return buildRadarItems(state, { now: new Date(at) }).find((item) => item.relatedCommitmentId === 'c-day')?.headline;
+}
+
+test('due two hours from now is due today', () => {
+  assert.equal(dueHeadline('2026-12-25T11:00:00-06:00', '2026-12-25T09:00:00-06:00'), 'Send it is due today');
+});
+
+test('due at 00:30 the next day is due tomorrow, though more than 24 hours away', () => {
+  assert.equal(dueHeadline('2026-12-26T00:30:00-06:00', '2026-12-25T00:10:00-06:00'), 'Send it is due tomorrow');
+});
+
+test('overdue by one hour is overdue', () => {
+  assert.equal(dueHeadline('2026-12-25T14:00:00-06:00', '2026-12-25T15:00:00-06:00'), 'Send it is overdue');
+});
+
+test('a day picked with no time is due today all that day, however it was stored', () => {
+  const evening = '2026-12-25T20:00:00-06:00';
+  for (const stored of ['2026-12-25', '2026-12-25T12:00:00.000Z', '2026-12-25T12:00:00-06:00']) {
+    assert.equal(dueHeadline(stored, evening), 'Send it is due today', stored);
+  }
+});
+
+test('6 PM in Chicago is stored as UTC midnight: due today until six, overdue after', () => {
+  const sixPm = '2026-12-26T00:00:00.000Z';
+  assert.equal(dueHeadline(sixPm, '2026-12-25T17:00:00-06:00'), 'Send it is due today');
+  assert.equal(dueHeadline(sixPm, '2026-12-25T19:00:00-06:00'), 'Send it is overdue');
+});
+
+test('a date-only email ask (saved at noon UTC) is due on its own day all day', () => {
+  const stored = '2026-12-25T12:00:00.000Z';
+  for (const [zone, offset] of [[CHICAGO, '-06:00'], ['America/New_York', '-05:00'], ['Pacific/Auckland', '+13:00']]) {
+    for (const clock of ['00:30', '12:00', '23:30']) {
+      assert.equal(dueHeadline(stored, `2026-12-25T${clock}:00${offset}`, zone), 'Send it is due today', `${zone} ${clock}`);
+    }
+    assert.equal(dueHeadline(stored, `2026-12-24T23:30:00${offset}`, zone), 'Send it is due tomorrow', zone);
+  }
+});
+
+test('the day the clocks go back is one day, although it is 24 hours from 00:30 to 23:30', () => {
+  assert.equal(dueHeadline('2026-11-01T23:30:00-06:00', '2026-11-01T00:30:00-05:00'), 'Send it is due today');
+});
+
+test('a goal due today in Chicago is due today in the evening, when UTC is already on the next day', () => {
+  for (const at of ['2026-12-25T17:00:00-06:00', '2026-12-25T20:00:00-06:00']) {
+    const state = graph([goal({ targetDate: '2026-12-25', health: 'on_track' })], [action()]);
+    state.identity.timezone = CHICAGO;
+    const [item] = buildRadarItems(state, { now: new Date(at) });
+    assert.equal(item.headline, 'Finish the launch is due today', at);
+  }
+});
+
+test('a review gate and a reconnect date count calendar days and say tomorrow', () => {
+  const gate = (reviewGateAt) => {
+    const state = graph([], []);
+    state.identity.timezone = CHICAGO;
+    state.projects = [{ id: 'p-1', userId: 'user-1', title: 'Pilot', status: 'active', reviewGateAt, foreground: true }];
+    return buildRadarItems(state, { now: new Date('2026-12-25T10:00:00-06:00') })[0]?.headline;
+  };
+  assert.equal(gate('2026-12-26'), 'Pilot reaches its review gate tomorrow');
+  assert.equal(gate('2026-12-28'), 'Pilot reaches its review gate in 3 days');
+
+  const state = graph([], []);
+  state.identity.timezone = CHICAGO;
+  state.people = [{ id: 'person-3', userId: 'user-1', name: 'Sam', provenance }];
+  state.lifeRelationships = [{ id: 'r-3', userId: 'user-1', personId: 'person-3', nextContactAt: '2026-12-26T12:00:00-06:00', provenance }];
+  const [item] = buildRadarItems(state, { now: new Date('2026-12-25T10:00:00-06:00') });
+  assert.equal(item.headline, 'Reconnect with Sam tomorrow');
+});
+
 // The same email through forwarding: no thread, so it needs its own rule or an undated ask never shows.
-function forwardedReply({ dueAt, externalMessageId = 'fwd:abc', observedAt = now.toISOString(), status = 'understood' } = {}) {
+function forwardedReply({ dueAt, externalMessageId = 'fwd:abc', observedAt = now.toISOString(), status = 'understood', at = now, timezone } = {}) {
   const base = graph([], []);
+  if (timezone) base.identity.timezone = timezone;
   base.commitments = [{
     id: 'c-fwd', userId: 'user-1', title: 'Send the signed proposal', owner: 'user', status, dueAt,
     provenance: { kind: 'inferred', sourceType: 'gmail', sourceRef: externalMessageId, createdAt: observedAt, confidence: 0.9 },
@@ -250,7 +328,7 @@ function forwardedReply({ dueAt, externalMessageId = 'fwd:abc', observedAt = now
     id: 's-fwd', userId: 'user-1', provider: 'google', externalMessageId, signalType: 'request',
     summary: 'Send the signed proposal', confidence: 0.9, relatedCommitmentId: 'c-fwd', observedAt,
   }];
-  return buildRadarItems(base, { now }).filter((item) => item.relatedCommitmentId === 'c-fwd');
+  return buildRadarItems(base, { now: at }).filter((item) => item.relatedCommitmentId === 'c-fwd');
 }
 const daysFromNow = (days) => new Date(now.getTime() + days * 86_400_000).toISOString();
 
@@ -268,4 +346,13 @@ test('a forwarded ask that is owed a reply shows on Radar, once', () => {
   assert.deepEqual(forwardedReply({ status: 'closed' }), []);
   // A connector message with no thread is unchanged: no reply card.
   assert.deepEqual(forwardedReply({ externalMessageId: 'AAMk-outlook' }), []);
+});
+
+// The forwarded-ask rule counts the same days as the commitment's own card. At 8 PM in Chicago the UTC
+// date is already tomorrow: counted in UTC, an ask due in eight days reads seven and neither card shows.
+test('at a Chicago evening a forwarded ask due in eight days still shows, and in seven its own card does', () => {
+  const evening = { at: new Date('2026-10-07T01:00:00.000Z'), timezone: CHICAGO }; // 8 PM, 6 October
+  const ids = (dueAt) => forwardedReply({ ...evening, dueAt }).map((item) => item.id);
+  assert.deepEqual(ids('2026-10-14T12:00:00.000Z'), ['radar:reply_owed:s-fwd']);
+  assert.deepEqual(ids('2026-10-13T12:00:00.000Z'), ['radar:commitment:c-fwd']);
 });

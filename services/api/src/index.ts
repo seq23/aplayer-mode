@@ -1360,7 +1360,11 @@ function dueAtIsoForInput(value: string | undefined, timezone?: string): string 
     const noon = new Date(`${trimmed}T12:00:00.000Z`);
     const dayAtNoon = localDayOf(noon, timezone);
     if (dayAtNoon === trimmed) return noon.toISOString();
-    if (dayAtNoon && dayAtNoon > trimmed) return new Date(noon.getTime() - 12 * 3_600_000).toISOString();
+    if (dayAtNoon && dayAtNoon > trimmed) {
+      // East of UTC+12, noon UTC is already the next day: save the member's own noon on the typed day.
+      const [hour, minute] = new Intl.DateTimeFormat('en-GB', { timeZone: timezone, hourCycle: 'h23', hour: '2-digit', minute: '2-digit' }).format(noon).split(':').map(Number);
+      return new Date(noon.getTime() - ((12 + hour!) * 60 + minute!) * 60_000).toISOString();
+    }
     return new Date(noon.getTime() + 12 * 3_600_000).toISOString();
   }
   const parsed = new Date(trimmed);
