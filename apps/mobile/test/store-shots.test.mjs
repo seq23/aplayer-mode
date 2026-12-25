@@ -97,6 +97,22 @@ test('the Radar cards in a picture are what the real radar engine says about the
   assert.ok(graph.radarItems.some((item) => item.headline === 'Reconnect with Jordan'), 'the relationship card');
 });
 
+test('a store picture of Autopilot shows the sample run with its Undo, and only the store pictures have it', async () => {
+  const fixture = JSON.parse(await readFile(new URL('../src/preview/autopilotRun.json', import.meta.url), 'utf8'));
+  const seen = async (app) => {
+    await everything(app);
+    const { items } = await app.previewRequest('/v1/autopilot/done');
+    const { autopilot } = await app.previewRequest('/v1/autopilot');
+    return { items, rules: autopilot.rules };
+  };
+  assert.deepEqual(await seen(await load({})), { items: [], rules: [] });
+  const { items, rules } = await seen(await load({ 'apm.preview.shots.v1': '1' }));
+  // The words are the ones services/api/test/autopilot-store-sample-db.test.mjs gets out of the database.
+  assert.deepEqual(items.map(({ executionId, actionId, at, ...item }) => item), fixture.done);
+  assert.ok(items[0].canUndo && items[0].executionId, 'the Undo button needs a run it can undo');
+  assert.deepEqual(rules.map((rule) => [rule.actionClass, rule.status, rule.constraints]), [[fixture.rule.actionClass, 'active', fixture.rule.constraints]]);
+});
+
 test('the capture asks for that state and edits nothing on a screen', async () => {
   const capture = await readFile(new URL('../scripts/store-shots/capture.mjs', import.meta.url), 'utf8');
   assert.match(capture, /localStorage\.setItem\('apm\.preview\.shots\.v1', '1'\)/);
@@ -124,6 +140,19 @@ test('a picture with a date, a price or a demo mark on the screen is refused, an
   assert.equal(code('Dentist (sample)'), 'DEMO_TEXT');
   for (const text of ["Build your plan before you pay. 3-month intro offer; your price appears after intake.", '3-month intro offer', 'Start your free trial']) assert.equal(code(text), 'OFFER', text);
   for (const text of ['Run a 10K in 12 weeks', '6 of 7 days counted (86%)', 'You may 1 day skip', 'Call or text 988', '7:40 AM', 'Dec 3:00', 'Carpool swap is due tomorrow', 'march 5 miles']) assert.equal(code(text), null, text);
+});
+
+test('the easy-start picture is refused while the crisis card is on the screen, and it is taken on a later question', async () => {
+  const { shotProblem } = await import('../scripts/store-shots/shot-guard.mjs');
+  assert.equal(shotProblem(['Easy taps', 'Call 988'], { noCrisisCard: true })?.code, 'CRISIS_CARD');
+  assert.equal(shotProblem(['Easy taps', 'Text 988'], { noCrisisCard: true })?.code, 'CRISIS_CARD');
+  assert.equal(shotProblem(['Call or text 988']), null);
+  const script = await readFile(new URL('../scripts/store-shots/capture.mjs', import.meta.url), 'utf8');
+  assert.match(script, /shot\(p, 'intake-carry', \{ noCrisisCard: true \}\)/);
+  assert.match(script, /const bad = shotProblem\(visible, guard\);/);
+  const storyboard = await readFile(new URL('../scripts/store-shots/storyboard.json', import.meta.url), 'utf8');
+  assert.ok(storyboard.includes('"intake-carry"'));
+  assert.ok(!storyboard.includes('"intake-games"'));
 });
 
 test('the store-shot state has no card that prints a day, and the ordinary preview keeps them', async () => {

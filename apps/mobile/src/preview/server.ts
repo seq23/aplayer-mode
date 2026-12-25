@@ -11,7 +11,7 @@ import { applyInterviewOpening, interviewContextForTurn } from '../../../../serv
 // scripted coach), composed the way services/api/src/index.ts buildUserState composes them.
 import {
   AREA_PILLAR, TRACK_DISPLAY_NAMES,
-  type CoachingInterviewContext, type AreaKey, type AutonomyLevel, type AutopilotActionClassState, type AutopilotRule, type DayRecord, type Goal, type LifeGraphSnapshot,
+  type CoachingInterviewContext, type AreaKey, type AutonomyLevel, type AutopilotActionClassState, type AutopilotDoneItem, type AutopilotRule, type DayRecord, type Goal, type LifeGraphSnapshot,
   type Provenance, type SalesOpportunity, type StoredGoalPlan, type SubscriptionEntitlement,
 } from '@apm/domain';
 import {
@@ -29,6 +29,7 @@ import {
   isActiveCoachId, maxAutonomyForPlan, productPlanPolicies, standingActionClasses, type CoachPersonaId, type PaidPlan, type ProductPlan,
 } from '@apm/policy';
 import { applyModeToPlan, modeView, transitionMode, type ModeRequest, type ModeState } from '../../../../services/api/src/coach/modes';
+import autopilotRun from './autopilotRun.json';
 import { PREVIEW_CALL_TOKEN, SAMPLE_CALENDAR, SAMPLE_MARK, STORE_SHOTS } from './flag';
 import { buildRadarItems } from '../../../../packages/radar/src/index';
 import { decideTurn, type CoachSessionState } from '../../../../services/api/src/coach/machine';
@@ -267,6 +268,30 @@ function sampleSurroundings(graph: LifeGraphSnapshot): LifeGraphSnapshot {
 
 const SAMPLE_PLAN: SubscriptionEntitlement = { userId: USER, plan: 'autopilot', status: 'active', provider: 'app_store', billingPeriod: 'monthly', offer: 'standard', storeProductId: 'preview.sample' };
 if (s.holdsSamplePlan && !s.graph.entitlement) s.graph = { ...s.graph, entitlement: SAMPLE_PLAN };
+
+const SAMPLE_RULE = '00000000-0000-4000-8000-00000000a0a1';
+
+/**
+ * The store picture of Autopilot shows one finished run and the rule behind it. Both come from
+ * autopilotRun.json, whose words services/api/test/autopilot-store-sample-db.test.mjs makes the real
+ * database produce.
+ */
+function sampleRule() {
+  const now = stamp();
+  s.rules = [{
+    id: SAMPLE_RULE, userId: USER, actionClass: autopilotRun.rule.actionClass as AutopilotRule['actionClass'], status: 'active',
+    constraints: autopilotRun.rule.constraints as AutopilotRule['constraints'], version: 1, grantedAt: now,
+    expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(), createdAt: now, updatedAt: now,
+  }];
+}
+
+function sampleRuns(): AutopilotDoneItem[] {
+  if (!STORE_SHOTS || !s.rules.some((rule) => rule.id === SAMPLE_RULE)) return [];
+  return autopilotRun.done.map((item) => ({
+    ...(item as Omit<AutopilotDoneItem, 'executionId' | 'actionId' | 'at'>),
+    executionId: '00000000-0000-4000-8000-00000000a0a2', actionId: '00000000-0000-4000-8000-00000000a0a3', at: at(7, 5),
+  }));
+}
 
 /**
  * The store pictures show an account a few weeks in, so the weekly review has a week to talk about. Only the
@@ -586,7 +611,7 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
     if (!s.graph.personalOS) {
       s.graph = { ...s.graph, entitlement: SAMPLE_PLAN };
       install(SAMPLE_INSTALL);
-      if (STORE_SHOTS) sampleLastWeek();
+      if (STORE_SHOTS) { sampleLastWeek(); sampleRule(); }
     }
     s.consents = { ageConfirmedAt: s.consents.ageConfirmedAt ?? stamp(), healthData: s.consents.healthData ?? { decision: 'declined', recordedAt: stamp(), policyVersion: CONSUMER_HEALTH_POLICY_VERSION } };
     return {};
@@ -1173,9 +1198,9 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
   if (is('GET', 'households')) return { households: [], members: [], items: [] };
   if (is('POST', 'households')) return { householdId: id() };
 
-  // Autopilot: rules can be granted and paused; nothing ever runs
+  // Autopilot: rules can be granted and paused; nothing runs here (the store-shot state lists one sample run)
   if (is('GET', 'autopilot')) return autopilot();
-  if (is('GET', 'autopilot/done')) return { day: new URLSearchParams(query).get('day') ?? today(), items: [] };
+  if (is('GET', 'autopilot/done')) return { day: new URLSearchParams(query).get('day') ?? today(), items: sampleRuns() };
   if (is('PUT', 'autopilot/pause')) { s.autopilotPaused = Boolean(body.paused); return { paused: s.autopilotPaused }; }
   if (is('POST', 'autopilot/rules')) {
     const rule: AutopilotRule = { id: id(), userId: USER, actionClass: body.actionClass as 'calendar.create', status: 'active', constraints: body.constraints as AutopilotRule['constraints'], version: 1, grantedAt: stamp(), expiresAt: String(body.expiresAt), createdAt: stamp(), updatedAt: stamp() };

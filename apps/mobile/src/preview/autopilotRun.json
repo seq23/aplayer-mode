@@ -1,0 +1,31 @@
+{
+  "_why": "The one Autopilot run in the store picture of Autopilot (store-shot preview only). The rule is granted and the run claimed, recorded and listed by the real migrations in services/api/test/autopilot-store-sample-db.test.mjs: that test fails if 'done' is not word for word what the database returns for this event and rule, so no card text here is typed by hand.",
+  "event": { "title": "1:1 with Alex" },
+  "rule": {
+    "actionClass": "calendar.reschedule",
+    "constraints": {
+      "timezone": "UTC",
+      "weekdays": [1, 2, 3, 4, 5],
+      "windowStart": "08:00",
+      "windowEnd": "18:00",
+      "maxPerDay": 3,
+      "horizonDays": 7,
+      "maxShiftDays": 2,
+      "collision": "never_overlap_busy",
+      "matchTitleKeywords": ["1:1"],
+      "maxAttendees": 3,
+      "protectedTitleKeywords": []
+    }
+  },
+  "done": [
+    {
+      "kind": "run",
+      "actionClass": "calendar.reschedule",
+      "status": "verified",
+      "summary": "Moved \"1:1 with Alex\"",
+      "reversible": true,
+      "canUndo": true,
+      "undoLabel": "Undo moves the meeting back to its original time (attendees are notified again)."
+    }
+  ]
+}

@@ -167,6 +167,30 @@ test('the screenshot check fails on a missing file, a wrong size and an alpha ch
   assert.ok((await shotProblems([], [1080, 1920], [2, 8]))[0].startsWith('0 screenshots'));
 });
 
+// A picture the listing does not name is one nobody looks at again: it goes out of date and can be uploaded by
+// hand with the rest of the folder (an old one with a date and the wrong phone frame did sit here).
+const named = [...listing.screenshots.map((s) => s.file), ...Object.values(play.graphics).flat()];
+async function unlisted(names) {
+  const { readdir } = await import('node:fs/promises');
+  const found = [];
+  for (const folder of ['app-store', 'google-play']) {
+    for (const file of await readdir(new URL(`../store/${folder}/`, import.meta.url), { recursive: true })) {
+      if (/\.(png|jpe?g|webp)$/i.test(file)) found.push(`${folder}/${file}`);
+    }
+  }
+  assert.ok(found.length > 0, 'no picture found in the store folders');
+  return found.filter((file) => !names.includes(file)).sort();
+}
+
+test('every picture in the store folders is named in its listing file', async () => {
+  assert.deepEqual(await unlisted(named), []);
+});
+
+test('the unlisted-picture check names a picture its listing leaves out (negative proof)', async () => {
+  const [first] = play.graphics.phoneScreenshots;
+  assert.deepEqual(await unlisted(named.filter((file) => file !== first)), [first]);
+});
+
 // The review notes (store/app-review-notes.md) are what App Review and Play read to reach every
 // paid state: they fit Apple's 4,000-character Notes field, and every button or label they put in
 // quotes is in the app (app/, src/) or in the review account's sample data (migration 0105).
