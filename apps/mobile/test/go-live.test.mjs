@@ -54,7 +54,7 @@ test('the legal pages use the app fonts and muted ink, from files on this site',
 });
 
 test('the legal pages are real, dated, and name the entity and contact', async () => {
-  const dated = { 'public/terms/index.html': '2026-12-24', 'public/privacy/index.html': '2026-12-24', 'public/privacy/consumer-health/index.html': '2026-10-08' };
+  const dated = { 'public/terms/index.html': '2026-12-24', 'public/privacy/index.html': '2026-12-25', 'public/privacy/consumer-health/index.html': '2026-10-08' };
   for (const [page, date] of Object.entries(dated)) {
     const html = await read(page);
     assert.match(html, new RegExp(`Last updated ${date}`));
@@ -185,4 +185,10 @@ test('every privacy line about keeping email names Outlook, and the code asks Go
   const oauth = await readFile(new URL('../../../services/api/src/connectors/oauth.ts', import.meta.url), 'utf8');
   assert.match(oauth, /if \(kind === 'email'\) throw new Error\('outlook_mail_required'\)/);
   assert.doesNotMatch(oauth, /auth\/gmail/);
+});
+
+// Safety text (docs/43): what deleting an account does and does not remove.
+test('the privacy page says who keeps payment records after an account is deleted', async () => {
+  const privacy = await read('public/privacy/index.html');
+  assert.ok(privacy.includes("Deleting your account removes the code from APM's own records; our partner program keeps the payment records it already received, and RevenueCat and Stripe may keep their own copy with your payment records."));
 });

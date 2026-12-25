@@ -133,7 +133,8 @@ export async function applyBillingEvent(env: ApiEnv, event: SanitizedBillingEven
   });
 }
 
-export type WebhookResponse = { status: 200 | 400 | 401 | 413 | 503; body: Record<string, unknown> };
+/** `received`: the parsed body of an applied event, for work that runs after the answer (partner.ts). */
+export type WebhookResponse = { status: 200 | 400 | 401 | 413 | 503; body: Record<string, unknown>; received?: unknown };
 
 /**
  * The whole webhook, framework-free so it is testable end to end. 2xx only once the
@@ -166,7 +167,7 @@ export async function handleRevenueCatWebhook(env: ApiEnv, request: Request): Pr
     }
     throw error;
   }
-  return { status: 200, body: { ok: true, outcome: result.outcome, replayed: result.replayed } };
+  return { status: 200, body: { ok: true, outcome: result.outcome, replayed: result.replayed }, received: json };
 }
 
 export interface BillingOffering { offering: 'default' | 'founding'; founding: boolean; reservedUntil: string | null }

@@ -15,6 +15,10 @@ import * as WebBrowser from 'expo-web-browser';
 WebBrowser.maybeCompleteAuthSession();
 import { ThemeProvider, useTheme } from '../src/theme';
 import { noteAppOpened } from '../src/askForRating';
+import { capturePartnerRef } from '../src/billing/partnerRef';
+
+// Website: keep a partner link's code before any screen can redirect the address away (docs/43).
+capturePartnerRef();
 
 export default function RootLayout() {
   return (

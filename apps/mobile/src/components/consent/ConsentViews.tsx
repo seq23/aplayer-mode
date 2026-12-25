@@ -8,6 +8,7 @@ import { plainError } from '../../api/errors';
 import { useConsent } from '../../state/consent';
 import { useSession } from '../../state/session';
 import { useTheme } from '../../theme';
+import { forgetPartnerRef } from '../../billing/partnerRef';
 import { Body, Button, Card, CardTitle, ErrorState, Fill, Icon, LinkButton, Muted, Row, Screen, Stack } from '../ui';
 
 /**
@@ -33,6 +34,7 @@ export function AgeGateView({ onConfirmed }: { onConfirmed?: () => void }) {
     setDeleting(true); setDeleteError(undefined);
     try {
       await requestDeletion(accessToken);
+      forgetPartnerRef();
       await signOut().catch(() => undefined);
       router.replace({ pathname: '/welcome', params: { deleted: '1' } });
     } catch (cause) { setDeleteError(plainError(cause, 'Deletion was not requested. Check your connection and try again.')); }
