@@ -11,15 +11,16 @@ import { REVIEW_CODE_PATTERN } from '@apm/policy';
  *   APP_REVIEW_EMAIL  the reviewer address (Worker var)
  *   APP_REVIEW_CODE   its fixed code (Worker secret): 6 digits, or 12–24 letters and digits
  *                     (REVIEW_CODE_PATTERN in @apm/policy, the same rule as the app's code box)
- *   APP_REVIEW_UNTIL  optional: the moment the review window closes (Worker var, an ISO date or
- *                     date-time). Not set = no end date. Set and passed, or set and unreadable =
- *                     off, exactly as if the code were unset.
+ *   APP_REVIEW_UNTIL  optional end date (Worker var, an ISO date or date-time). Production sets
+ *                     none (a test keeps it that way): the reviewer sign-in is standing. Not
+ *                     set = no end date. Set and passed, or set and unreadable = off, exactly
+ *                     as if the code were unset.
  *
  * Off unless BOTH are set (and the server secret key exists): the route then answers 404
  * to everyone, exactly as for any address that is not the reviewer's, so it never reveals
  * which addresses have accounts. The code is accepted ONLY for that one address, compared
- * in constant time, and every sign-in is an `auth.review_login` audit row. Delete the code
- * after the review (RUNBOOK "Store review sign-in") and the path is gone.
+ * in constant time, and every sign-in is an `auth.review_login` audit row. Switch it off by hand
+ * by deleting the code (RUNBOOK "Store review sign-in") and the path is gone.
  *
  * A 6-digit code is guessable, so every code presented for the reviewer address takes a try
  * in the database BEFORE it is compared (migration 0108; one count for every Cloudflare
@@ -32,7 +33,7 @@ import { REVIEW_CODE_PATTERN } from '@apm/policy';
 /**
  * globalPerDay bounds a guesser with many addresses to 500 of the 1,000,000 six-digit codes a day
  * (0.05%) and takes 50 separate networks at full lockout to spend. A 16-character code (62^16
- * choices) is out of reach at 500 a day; the RUNBOOK sets one before each store review.
+ * choices) is out of reach at 500 a day.
  */
 export const REVIEW_LOGIN_LIMITS = { devicePerDay: 10, globalPerDay: 500 } as const;
 

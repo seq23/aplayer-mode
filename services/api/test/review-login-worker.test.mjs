@@ -9,6 +9,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
+import ts from 'typescript';
+import { reviewSignInGate } from '../../../apps/mobile/scripts/store-build-gate.mjs';
 
 const srcDir = fileURLToPath(new URL('../src/', import.meta.url));
 const policySrc = fileURLToPath(new URL('../../../packages/policy/src/index.ts', import.meta.url));
@@ -145,14 +147,25 @@ test('a failed review-account preparation never blocks the reviewer sign-in; it 
   assert.ok(warnings.some((line) => line.includes('NAMED STOP [REVIEW_ACCOUNT_PREPARE_FAILED]')));
 });
 
-test('production APP_REVIEW_UNTIL, when set, is a readable UTC date-time, so a typo can never close the route on a live reviewer', async () => {
+test('production config has no review sign-in end date, so Apple and Google sign in the same way at every later review', async () => {
   const { readFile } = await import('node:fs/promises');
-  const config = await readFile(fileURLToPath(new URL('../wrangler.jsonc', import.meta.url)), 'utf8');
-  const found = [...config.matchAll(/"APP_REVIEW_UNTIL":\s*"([^"]*)"/g)].map((m) => m[1]);
-  assert.ok(found.length <= 1, 'one end date only');
-  for (const until of found) {
-    assert.match(until, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/, `${until} is an exact UTC moment`);
-    assert.ok(Number.isFinite(Date.parse(until)), `${until} parses`);
-    assert.equal(mod.reviewLoginEnabled({ ...env, APP_REVIEW_UNTIL: until }, Date.parse(until) - 1), true, 'open until that moment');
-  }
+  const text = await readFile(fileURLToPath(new URL('../wrangler.jsonc', import.meta.url)), 'utf8');
+  assert.doesNotMatch(text, /"APP_REVIEW_UNTIL"\s*:/, 'no end date in any environment of the config');
+  const vars = ts.parseConfigFileTextToJson('wrangler.jsonc', text).config.env.production.vars;
+  assert.equal(vars.APP_REVIEW_EMAIL, REVIEWER, 'the production vars were read');
+  assert.equal(mod.reviewLoginEnabled({ ...env, ...vars }, Date.parse('2036-01-01T00:00:00Z')), true, 'still on years from now');
+});
+
+test('the store build gate gets its yes from the real route without a sign-in or a try, and a no once the route is off', async () => {
+  const h = harness();
+  try {
+    const route = (routeEnv) => async (url, init) => {
+      const result = await mod.reviewLogin(routeEnv, JSON.parse(init.body), CALLER);
+      return new Response(JSON.stringify(result.body), { status: result.status });
+    };
+    assert.equal((await reviewSignInGate(route(env))).ok, true);
+    assert.match((await reviewSignInGate(route({ ...env, APP_REVIEW_CODE: undefined }))).line, /REVIEW_SIGNIN_OFF/);
+    assert.match((await reviewSignInGate(route({ ...env, APP_REVIEW_UNTIL: '2020-01-01T00:00:00Z' }))).line, /REVIEW_SIGNIN_OFF/);
+    assert.deepEqual(h.calls, [], 'no database or auth call: no try, no session, no audit row');
+  } finally { h.restore(); }
 });

@@ -116,6 +116,59 @@ test('0105: only the allowlisted review address gets Autopilot and sample Life-a
   assert.deepEqual((await h.admin('select plan, provider from public.subscription_entitlements where user_id = $1', [R])).rows[0], { plan: 'chief_of_staff', provider: 'app_store' });
 });
 
+test('0130: a review sign-in after 30 Apr 2027 still opens with the plan, and only the review account is ever renewed', async () => {
+  await h.admin("insert into auth.users (id, email) select $1, 'appreview@aplayermode.com' where not exists (select 1 from auth.users where email = 'appreview@aplayermode.com')", [U(666)]);
+  const id = (await h.admin("select id from auth.users where email = 'appreview@aplayermode.com' order by id limit 1")).rows[0].id;
+  const prepare = (user) => h.admin('select public.apm_service_review_account_prepare($1) as r', [user]);
+  const until = async (email) => (await h.admin('select granted_until from private.beta_allowlist where email = $1', [email])).rows[0].granted_until;
+  const access = async (user) => (await h.admin('select private.apm_has_core_access($1) as ok', [user])).rows[0].ok;
+  const almostAYear = () => new Date(Date.now() + 364 * 864e5);
+  // Past the old end date: the grant and the entitlement it made have both run out.
+  const lapse = async (user) => {
+    await h.admin("update private.beta_allowlist set granted_until = now() - interval '1 day' where email = 'appreview@aplayermode.com'");
+    await h.admin("update public.subscription_entitlements set plan = 'beta', status = 'expired', provider = null, billing_environment = null, current_period_end = now() - interval '1 day' where user_id = $1", [user]);
+    assert.equal(await access(user), false, 'no plan before the sign-in');
+  };
+  await lapse(id);
+  const out = (await prepare(id)).rows[0].r;
+  assert.equal(out.plan, 'autopilot');
+  assert.ok(await until('appreview@aplayermode.com') > almostAYear(), 'renewed a year ahead');
+  const ent = (await h.admin('select plan, status, current_period_end from public.subscription_entitlements where user_id = $1', [id])).rows[0];
+  assert.deepEqual([ent.plan, ent.status], ['autopilot', 'active']);
+  assert.ok(ent.current_period_end > almostAYear());
+  assert.equal(await access(id), true);
+  // A later end date is never shortened.
+  await h.admin("update private.beta_allowlist set granted_until = now() + interval '3 years' where email = 'appreview@aplayermode.com'");
+  await prepare(id);
+  assert.ok(await until('appreview@aplayermode.com') > new Date(Date.now() + 2 * 365 * 864e5));
+  // The reviewer deleted the account after the old end date: the next sign-in makes it again, with the plan.
+  await h.admin("update private.beta_allowlist set granted_until = now() - interval '1 day' where email = 'appreview@aplayermode.com'");
+  await h.admin('delete from auth.users where id = $1', [id]);
+  await h.admin("insert into auth.users (id, email) values ($1, 'appreview@aplayermode.com')", [U(667)]);
+  await prepare(U(667));
+  assert.equal(await access(U(667)), true);
+
+  // Nobody else: not a stranger, not a lapsed beta member, not even another row marked review_plan.
+  const others = [[U(668), 'stranger-0130@example.com', null, null], [U(669), 'member-0130@example.com', '2026-01-01T00:00:00Z', null], [U(670), 'marked-0130@example.com', '2026-01-01T00:00:00Z', 'autopilot']];
+  const review = await until('appreview@aplayermode.com');
+  for (const [user, email, end, plan] of others) {
+    if (end) await h.admin('insert into private.beta_allowlist (email, granted_until, review_plan) values ($1, $2, $3)', [email, end, plan]);
+    await h.admin('insert into auth.users (id, email) values ($1, $2)', [user, email]);
+    await rejects(prepare(user), /review_account_only/);
+    if (end) assert.equal((await until(email)).toISOString(), new Date(end).toISOString(), email);
+    assert.equal(await access(user), false, email);
+  }
+  assert.equal((await until('appreview@aplayermode.com')).getTime(), review.getTime(), 'another account never moves the review date');
+  await rejects(h.as(U(667), 'select public.apm_service_review_account_prepare($1)', [U(667)]), /permission denied/);
+  // Switched off by hand (review_plan cleared): refused, and nothing is renewed.
+  await lapse(U(667));
+  const off = await until('appreview@aplayermode.com');
+  await h.admin("update private.beta_allowlist set review_plan = null where email = 'appreview@aplayermode.com'");
+  await rejects(prepare(U(667)), /review_account_only/);
+  assert.equal((await until('appreview@aplayermode.com')).getTime(), off.getTime());
+  await h.admin("update private.beta_allowlist set review_plan = 'autopilot', granted_until = now() + interval '1 year' where email = 'appreview@aplayermode.com'");
+});
+
 test('0109: after App Review tests a sandbox purchase on the review account, its next sign-in restores Autopilot; a production plan still governs', async () => {
   // The review account (made by the 0105 test above, or here when this test runs alone).
   await h.admin("insert into auth.users (id, email) select $1, 'appreview@aplayermode.com' where not exists (select 1 from auth.users where email = 'appreview@aplayermode.com')", [U(665)]);
