@@ -21,6 +21,11 @@ jobs:
   shots:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    env:
+      EXPO_PUBLIC_APM_PREVIEW: '1'
+      EXPO_PUBLIC_APM_DISTRIBUTION: store
+      EXPO_PUBLIC_TERMS_URL: https://app.aplayermode.com/terms
+      EXPO_PUBLIC_PRIVACY_POLICY_URL: https://app.aplayermode.com/privacy
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
