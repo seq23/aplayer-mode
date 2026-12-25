@@ -238,3 +238,64 @@ test('a subscription flag from a forwarded email is named as Gmail, not Outlook'
   assert.equal(item.summary, 'Check the email you forwarded for details.');
   assert.deepEqual(item.sourceRefs, [{ sourceType: 'gmail', sourceRef: 'fwd:abc' }]);
 });
+
+// A day is the member's calendar day, not 24 elapsed hours and not the UTC date (all times below are Chicago).
+const CHICAGO = 'America/Chicago';
+const provenance = { kind: 'stated', sourceType: 'manual', createdAt: now.toISOString(), confidence: 1 };
+
+function dueHeadline(dueAt, at, timezone = CHICAGO) {
+  const state = graph([], []);
+  state.identity.timezone = timezone;
+  state.commitments = [{ id: 'c-day', userId: 'user-1', title: 'Send it', owner: 'user', status: 'scheduled', dueAt, provenance }];
+  return buildRadarItems(state, { now: new Date(at) }).find((item) => item.relatedCommitmentId === 'c-day')?.headline;
+}
+
+test('due two hours from now is due today', () => {
+  assert.equal(dueHeadline('2026-12-25T11:00:00-06:00', '2026-12-25T09:00:00-06:00'), 'Send it is due today');
+});
+
+test('due at 00:30 the next day is due tomorrow, though more than 24 hours away', () => {
+  assert.equal(dueHeadline('2026-12-26T00:30:00-06:00', '2026-12-25T00:10:00-06:00'), 'Send it is due tomorrow');
+});
+
+test('overdue by one hour is overdue', () => {
+  assert.equal(dueHeadline('2026-12-25T14:00:00-06:00', '2026-12-25T15:00:00-06:00'), 'Send it is overdue');
+});
+
+test('a day picked with no time is due today all that day, however it was stored', () => {
+  const evening = '2026-12-25T20:00:00-06:00';
+  for (const stored of ['2026-12-25', '2026-12-25T00:00:00.000Z', '2026-12-25T12:00:00.000Z', '2026-12-25T12:00:00-06:00']) {
+    assert.equal(dueHeadline(stored, evening), 'Send it is due today', stored);
+  }
+});
+
+test('the day the clocks go back is one day, although it is 24 hours from 00:30 to 23:30', () => {
+  assert.equal(dueHeadline('2026-11-01T23:30:00-06:00', '2026-11-01T00:30:00-05:00'), 'Send it is due today');
+});
+
+test('a goal due today in Chicago is due today in the evening, when UTC is already on the next day', () => {
+  for (const at of ['2026-12-25T17:00:00-06:00', '2026-12-25T20:00:00-06:00']) {
+    const state = graph([goal({ targetDate: '2026-12-25', health: 'on_track' })], [action()]);
+    state.identity.timezone = CHICAGO;
+    const [item] = buildRadarItems(state, { now: new Date(at) });
+    assert.equal(item.headline, 'Finish the launch is due today', at);
+  }
+});
+
+test('a review gate and a reconnect date count calendar days and say tomorrow', () => {
+  const gate = (reviewGateAt) => {
+    const state = graph([], []);
+    state.identity.timezone = CHICAGO;
+    state.projects = [{ id: 'p-1', userId: 'user-1', title: 'Pilot', status: 'active', reviewGateAt, foreground: true }];
+    return buildRadarItems(state, { now: new Date('2026-12-25T10:00:00-06:00') })[0]?.headline;
+  };
+  assert.equal(gate('2026-12-26'), 'Pilot reaches its review gate tomorrow');
+  assert.equal(gate('2026-12-28'), 'Pilot reaches its review gate in 3 days');
+
+  const state = graph([], []);
+  state.identity.timezone = CHICAGO;
+  state.people = [{ id: 'person-3', userId: 'user-1', name: 'Sam', provenance }];
+  state.lifeRelationships = [{ id: 'r-3', userId: 'user-1', personId: 'person-3', nextContactAt: '2026-12-26T12:00:00-06:00', provenance }];
+  const [item] = buildRadarItems(state, { now: new Date('2026-12-25T10:00:00-06:00') });
+  assert.equal(item.headline, 'Reconnect with Sam tomorrow');
+});
