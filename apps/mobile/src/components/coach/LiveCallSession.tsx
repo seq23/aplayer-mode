@@ -164,7 +164,7 @@ export function LiveCallSession({ tier, persona, accessToken, liveSecondsRemaini
           <Body>
             {tier === 'cindy_only'
               ? 'You have used this month’s 15 live minutes with Cindy Mercer. Text coaching keeps working right away, or move to the Autopilot + Virtual AI Coach bundle for 60 minutes a month.'
-              : 'You have used this month’s 60 live minutes. Text and voice-note coaching keep working, and your live minutes reset next billing month.'}
+              : 'You have used this month’s 60 live minutes. Text and voice-note coaching keep working, and your live minutes reset next month.'}
           </Body>
           {tier === 'cindy_only' && onUpgradeToBundle ? (
             <Button label={`Get ${COACH_MEDIA_LIMITS.liveVoiceMinutesPerMonth.full_coach} live minutes a month`} variant="accent" onPress={onUpgradeToBundle} />
