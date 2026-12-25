@@ -12,6 +12,7 @@ import { WEB_CHECKOUT_COPY } from '../../src/billing/webCheckout';
 import { ATTACH_FINAL_ERRORS, PRECHECKOUT_COPY, RETURN_COPY, attachUntilDone, checkoutIdFromReturn, claimUntilPaid, clearPendingCheckout, payFirstAllowed, pendingCheckout, returnCheckout, type PendingCheckout } from '../../src/billing/precheckout';
 import { plainError } from '../../src/api/errors';
 import { codeBoxFor } from '../../src/components/intake/codeBox';
+import { useResendWait } from '../../src/auth/useResendWait';
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 /** Poll attempts (2 s apart) that also ask the server to reconcile; within the API's 6-per-minute limit. */
@@ -54,7 +55,8 @@ export default function BillingReturn() {
       if (attaching) return;
       // The id RevenueCat returned with (?app_user_id=) wins over this browser's stored one.
       const waiting = payFirstAllowed(appDistribution()) ? returnCheckout((globalThis as { location?: { search?: string } }).location?.search) : undefined;
-      if (waiting) { setPending(waiting); return; }
+      // returnCheckout hands back a new object every time: keeping the same one stops this effect re-running for ever.
+      if (waiting) { setPending((was) => (was?.id === waiting.id ? was : waiting)); return; }
       router.replace('/'); return;
     }
     // Signed in by the claim below: the payment is already applied, go to the questions.
@@ -154,13 +156,14 @@ function ClaimAccount({ pending, onExistingAccount }: { pending: PendingCheckout
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const resend = useResendWait();
   const [existingAccount, setExistingAccount] = useState(false);
   const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
 
   const run = async (call: () => Promise<void>) => {
     if (busy) return;
-    setBusy(true); setError(undefined);
-    try { await call(); } catch (cause) { setError(plainError(cause, 'That didn\'t work. Try again.')); } finally { setBusy(false); }
+    setBusy(true); setError(undefined); resend.clear();
+    try { await call(); } catch (cause) { setError(plainError(cause, 'That didn\'t work. Try again.')); resend.refused(cause); } finally { setBusy(false); }
   };
 
   const claim = () => run(async () => {
@@ -171,6 +174,7 @@ function ClaimAccount({ pending, onExistingAccount }: { pending: PendingCheckout
     setExistingAccount(result.existingAccount === true);
     setReview((await sendEmailCode(email)).review);
     setStage('code');
+    resend.sent();
   });
 
   const verify = () => run(async () => {
@@ -193,13 +197,13 @@ function ClaimAccount({ pending, onExistingAccount }: { pending: PendingCheckout
           <TextField accessibilityLabel="First name" value={name} onChangeText={setName} autoComplete="given-name" textContentType="givenName" placeholder="First name" />
         </>
       )}
-      {error ? <Reason>{error}</Reason> : null}
+      {error && error !== resend.stale ? <Reason>{error}</Reason> : null}
       {stage === 'email'
         ? <Button label={busy ? PRECHECKOUT_COPY.confirming : PRECHECKOUT_COPY.claim} icon="mail" busy={busy} onPress={() => void claim()} />
         : (
           <>
             <Button label={busy ? 'Checking…' : 'Verify and start setup'} busy={busy} onPress={() => void verify()} />
-            <LinkButton label="Resend the code" onPress={() => void run(async () => { setReview((await sendEmailCode(email)).review); })} />
+            <LinkButton disabled={resend.locked} label={resend.label} onPress={() => void run(async () => { setReview((await sendEmailCode(email)).review); resend.sent(); })} />
           </>
         )}
       <Muted>{PRECHECKOUT_COPY.footnote}</Muted>

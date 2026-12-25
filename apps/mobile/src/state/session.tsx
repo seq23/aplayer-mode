@@ -12,7 +12,7 @@ import { authStartUrl, openAuthSheet } from '../integrations/authStart';
 import { readSync, removeSync, writeSync } from '../intake/storage';
 import { PREVIEW, PREVIEW_DEAD_NETWORK_CODE } from '../preview/flag';
 import { AUTH_TIMEOUT_MS, timedFetch } from '../net/timedFetch';
-import { friendlyAuthError } from '../auth/signInOptions';
+import { friendlyAuthError, mailLimit } from '../auth/signInOptions';
 
 type SessionStatus = 'loading' | 'signed_out' | 'signed_in' | 'unconfigured';
 
@@ -229,9 +229,9 @@ function LiveSessionProvider({ children }: { children: ReactNode }) {
     };
     const fail = (cause: unknown, provider?: 'apple' | 'google'): never => {
       console.warn('APM account step failed', cause instanceof Error ? cause.message : cause);
-      const message = friendlyAuthError(cause, provider);
+      const message = friendlyAuthError(cause, provider, Platform.OS);
       setError(message);
-      throw new Error(message);
+      throw Object.assign(new Error(message), { mailLimit: mailLimit(cause) });
     };
 
     return {
