@@ -6,7 +6,7 @@
     { "screen": "live-call", "kicker": "Live voice and video calls", "head": "Think out loud. ==She answers.==", "note": "AI coach · live voice & video calls" },
     { "screen": "weekly-review", "kicker": "Weekly debrief", "head": "Your week, ==reviewed in five minutes.==" },
     { "screen": "radar", "kicker": "Radar", "head": "It remembers ==what you promised.==", "note": "Bills and relationships with Executive Suite" },
-    { "screen": "intake-games", "kicker": "About 4 minutes", "head": "Easy taps to ==a working plan.== No essays." },
+    { "screen": "intake-carry", "kicker": "About 4 minutes", "head": "Easy taps to ==a working plan.== No essays." },
     { "screen": "autopilot", "kicker": "Autopilot", "head": "It acts only inside ==rules you set.==", "note": "Included with Autopilot · it never spends money" }
   ],
   "play": [
@@ -15,7 +15,7 @@
     { "screen": "live-call", "slug": "live-call", "kicker": "Live voice and video calls", "head": "Think out loud. ==She answers.==", "note": "AI coach · live voice & video calls" },
     { "screen": "weekly-review", "slug": "weekly-debrief", "kicker": "Weekly debrief", "head": "Your week, ==reviewed in five minutes.==" },
     { "screen": "radar", "slug": "radar", "kicker": "Radar", "head": "It remembers ==what you promised.==", "note": "Bills and relationships with Executive Suite" },
-    { "screen": "intake-games", "slug": "easy-start", "kicker": "About 4 minutes", "head": "Easy taps to ==a working plan.== No essays." },
+    { "screen": "intake-carry", "slug": "easy-start", "kicker": "About 4 minutes", "head": "Easy taps to ==a working plan.== No essays." },
     { "screen": "autopilot", "slug": "autopilot", "kicker": "Autopilot", "head": "It acts only inside ==rules you set.==", "note": "Included with Autopilot · it never spends money" }
   ],
   "feature": { "screen": "today", "head": "Your five-role AI ==executive team.==", "sub": "It plans your day, remembers what you promised and keeps it moving." }

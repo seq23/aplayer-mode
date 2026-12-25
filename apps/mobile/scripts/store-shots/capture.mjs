@@ -62,15 +62,29 @@ async function scrollTo(p, text, up = 90) {
   await p.mouse.move(device.viewport.width / 2, 400); await p.mouse.wheel(0, -up); await p.waitForTimeout(600);
 }
 
-// First open: the intake's "which games" question with three games picked. The welcome screen is not photographed:
-// its fixed footer states the intro offer, and a store picture shows no price or offer.
+// First open: a later question of the setup, "what are you carrying", with three things picked. The "which games"
+// question before it shows the crisis-line card, which fills a third of a store picture; the app keeps that card
+// where it is and the picture is taken further on. The welcome screen is not photographed: its fixed footer states
+// the intro offer, and a store picture shows no price or offer.
 let p = await fresh();
-await step('intake-games', async () => {
+await step('intake-carry', async () => {
   await p.goto(U); await p.getByRole('button', { name: 'Start: reduce my load' }).first().click();
   await p.getByRole('button', { name: "I'm 18 or older" }).first().click();
   await p.getByRole('button', { name: 'I agree' }).first().click(); await p.waitForTimeout(1500);
-  for (const c of ['Founder / entrepreneur', 'Parent / caregiver', 'Athlete / training']) await p.getByText(c, { exact: true }).last().click({ force: true });
-  await shot(p, 'intake-games');
+  const pick = async (name) => { await p.getByText(name, { exact: true }).last().click({ force: true }); await p.waitForTimeout(700); };
+  for (const c of ['Founder / entrepreneur', 'Parent / caregiver', 'Athlete / training']) await pick(c);
+  await p.getByRole('button', { name: 'Continue', exact: true }).last().click(); await p.waitForTimeout(1500);
+  // The short typed coaching interview, every question skipped.
+  const confirm = p.getByRole('button', { name: 'Confirm coaching context' });
+  for (let i = 0; i < 12 && !(await confirm.count()); i += 1) await pick('I don’t know yet');
+  await confirm.first().click(); await p.waitForTimeout(1500);
+  await pick('Founder / entrepreneur');
+  await pick('Building');
+  await p.getByRole('button', { name: /^(Continue|Skip)$/ }).last().click(); await p.waitForTimeout(1500);
+  for (const c of ['Deadlines', 'Messages I owe', 'Bills and renewals']) await pick(c);
+  await p.getByText('What are you carrying in your head right now?').first().waitFor({ timeout: 10_000 });
+  await p.mouse.move(device.viewport.width / 2, 400); await p.mouse.wheel(0, -5000);
+  await shot(p, 'intake-carry');
 });
 
 // The sample account (Sam): the preview takes any email and any 6 digits.
@@ -99,7 +113,8 @@ await page('coach-session', '/apm', async () => {
 // The weekly debrief from its counted days down; the dated line above it stays out of the picture.
 await page('weekly-review', '/review', async () => { await p.getByText('days counted').first().waitFor({ timeout: 15_000 }); await scrollTo(p, 'days counted', 8); });
 // Goals and Life areas are not photographed: the app prints calendar dates all over both screens.
-await page('autopilot', '/settings/autopilot');
+// The finished run and its Undo (autopilotRun.json) must be on the screen: an empty "Done today" is no picture.
+await page('autopilot', '/settings/autopilot', async () => { await p.getByRole('button', { name: 'Undo', exact: true }).first().waitFor({ timeout: 15_000 }); });
 
 // The App Review account (Autopilot + Virtual AI Coach in the preview): the live voice call with Cindy Mercer. The
 // preview's call is a silent sample (no vendor, no audio); the screen is the app's.

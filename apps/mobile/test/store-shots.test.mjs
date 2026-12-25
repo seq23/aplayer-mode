@@ -97,6 +97,22 @@ test('the Radar cards in a picture are what the real radar engine says about the
   assert.ok(graph.radarItems.some((item) => item.headline === 'Reconnect with Jordan'), 'the relationship card');
 });
 
+test('a store picture of Autopilot shows the sample run with its Undo, and only the store pictures have it', async () => {
+  const fixture = JSON.parse(await readFile(new URL('../src/preview/autopilotRun.json', import.meta.url), 'utf8'));
+  const seen = async (app) => {
+    await everything(app);
+    const { items } = await app.previewRequest('/v1/autopilot/done');
+    const { autopilot } = await app.previewRequest('/v1/autopilot');
+    return { items, rules: autopilot.rules };
+  };
+  assert.deepEqual(await seen(await load({})), { items: [], rules: [] });
+  const { items, rules } = await seen(await load({ 'apm.preview.shots.v1': '1' }));
+  // The words are the ones services/api/test/autopilot-store-sample-db.test.mjs gets out of the database.
+  assert.deepEqual(items.map(({ executionId, actionId, at, ...item }) => item), fixture.done);
+  assert.ok(items[0].canUndo && items[0].executionId, 'the Undo button needs a run it can undo');
+  assert.deepEqual(rules.map((rule) => [rule.actionClass, rule.status, rule.constraints]), [[fixture.rule.actionClass, 'active', fixture.rule.constraints]]);
+});
+
 test('the capture asks for that state and edits nothing on a screen', async () => {
   const capture = await readFile(new URL('../scripts/store-shots/capture.mjs', import.meta.url), 'utf8');
   assert.match(capture, /localStorage\.setItem\('apm\.preview\.shots\.v1', '1'\)/);
