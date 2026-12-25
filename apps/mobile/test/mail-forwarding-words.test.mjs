@@ -38,3 +38,13 @@ test('the privacy centre offers the row on web only, and only when the server sa
   assert.match(index, /setShown\(state\.available \|\| state\.on\)\)\.catch\(\(\) => setShown\(false\)\)/);
   assert.match(index, /if \(!shown\) return null;/);
 });
+
+test('something left out of a forwarded email is told on Radar and on the forwarding screen', async () => {
+  const radar = await read('apps/mobile/app/(tabs)/radar.tsx');
+  assert.match(radar, /<ForwardedHeldBack \/>/);
+  const screen = await read('apps/mobile/app/settings/privacy/forwarding.tsx');
+  assert.match(screen, /\{state\?\.on \? <HeldBackNotice count=\{state\.heldBackLast7Days\} \/> : null\}/);
+  const notice = await read('apps/mobile/src/components/HeldBackNotice.tsx');
+  assert.match(notice, /setCount\(state\.on \? state\.heldBackLast7Days : 0\)/);
+  assert.match(notice, /APM left out 1 item it found in your forwarded email in the last 7 days\./);
+});

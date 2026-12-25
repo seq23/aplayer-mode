@@ -315,3 +315,44 @@ test('a review gate and a reconnect date count calendar days and say tomorrow', 
   const [item] = buildRadarItems(state, { now: new Date('2026-12-25T10:00:00-06:00') });
   assert.equal(item.headline, 'Reconnect with Sam tomorrow');
 });
+
+// The same email through forwarding: no thread, so it needs its own rule or an undated ask never shows.
+function forwardedReply({ dueAt, externalMessageId = 'fwd:abc', observedAt = now.toISOString(), status = 'understood', at = now, timezone } = {}) {
+  const base = graph([], []);
+  if (timezone) base.identity.timezone = timezone;
+  base.commitments = [{
+    id: 'c-fwd', userId: 'user-1', title: 'Send the signed proposal', owner: 'user', status, dueAt,
+    provenance: { kind: 'inferred', sourceType: 'gmail', sourceRef: externalMessageId, createdAt: observedAt, confidence: 0.9 },
+  }];
+  base.messageSignals = [{
+    id: 's-fwd', userId: 'user-1', provider: 'google', externalMessageId, signalType: 'request',
+    summary: 'Send the signed proposal', confidence: 0.9, relatedCommitmentId: 'c-fwd', observedAt,
+  }];
+  return buildRadarItems(base, { now: at }).filter((item) => item.relatedCommitmentId === 'c-fwd');
+}
+const daysFromNow = (days) => new Date(now.getTime() + days * 86_400_000).toISOString();
+
+test('a forwarded ask that is owed a reply shows on Radar, once', () => {
+  for (const dueAt of [undefined, daysFromNow(21)]) {
+    const [item, ...more] = forwardedReply({ dueAt });
+    assert.deepEqual([item.id, item.headline, item.reasonCodes, more.length], ['radar:reply_owed:s-fwd', 'Send the signed proposal', ['email.reply_owed'], 0]);
+    assert.equal(item.summary, 'There’s a request in an email you forwarded that may still need a reply.');
+  }
+  // Due within the week, the commitment's own card carries it.
+  assert.deepEqual(forwardedReply({ dueAt: daysFromNow(3) }).map((item) => item.id), ['radar:commitment:c-fwd']);
+  // Long past its date and untouched, or older than two weeks, or done: nothing.
+  assert.deepEqual(forwardedReply({ dueAt: daysFromNow(-8) }), []);
+  assert.deepEqual(forwardedReply({ observedAt: daysFromNow(-15) }), []);
+  assert.deepEqual(forwardedReply({ status: 'closed' }), []);
+  // A connector message with no thread is unchanged: no reply card.
+  assert.deepEqual(forwardedReply({ externalMessageId: 'AAMk-outlook' }), []);
+});
+
+// The forwarded-ask rule counts the same days as the commitment's own card. At 8 PM in Chicago the UTC
+// date is already tomorrow: counted in UTC, an ask due in eight days reads seven and neither card shows.
+test('at a Chicago evening a forwarded ask due in eight days still shows, and in seven its own card does', () => {
+  const evening = { at: new Date('2026-10-07T01:00:00.000Z'), timezone: CHICAGO }; // 8 PM, 6 October
+  const ids = (dueAt) => forwardedReply({ ...evening, dueAt }).map((item) => item.id);
+  assert.deepEqual(ids('2026-10-14T12:00:00.000Z'), ['radar:reply_owed:s-fwd']);
+  assert.deepEqual(ids('2026-10-13T12:00:00.000Z'), ['radar:commitment:c-fwd']);
+});

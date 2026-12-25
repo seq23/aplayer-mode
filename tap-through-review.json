@@ -181,6 +181,32 @@
       ]
     },
     {
+      "name": "review-forwarding-held-back",
+      "start": "/radar",
+      "storage": {
+        "apm.preview.session.v1": {
+          "kind": "account"
+        },
+        "apm.preview.state.v1": {
+          "consents": {
+            "ageConfirmedAt": "2026-11-27T12:00:00.000Z",
+            "healthData": {
+              "decision": "declined",
+              "recordedAt": "2026-11-27T12:00:00.000Z",
+              "policyVersion": "2026-10-08"
+            }
+          },
+          "forwarding": 1
+        }
+      },
+      "steps": [
+        {
+          "see": "APM left out 1 item it found in your forwarded email in the last 7 days.",
+          "id": "forwarding-held-back"
+        }
+      ]
+    },
+    {
       "name": "review-plans",
       "start": "/",
       "storage": {
