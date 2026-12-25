@@ -29,9 +29,10 @@ const rows = [
   ['a shorter Play line is allowed only with its Apple lines', NEWS, "  '• Birthdays and plan status now show correctly.': [\n    '• Birthdays saved without a year now show correctly.',\n    '• Your plan status now shows correctly, with a retry if it cannot be read.',\n  ],\n", '', NEWS, 'written for the shipping version'],
   ['the address may break at @ or a dot', BOX, "email.replace(/[@.]/g, '$&\\u200B')", 'email', LIMITS, 'inside the margin'],
   ['"Use a different email" is held inside the row', BOX, "<View style={{ maxWidth: '100%' }}><LinkButton label=\"Use a different email\"", '<View><LinkButton label="Use a different email"', LIMITS, 'inside the margin'],
+  ['the signed-out claim screen keeps the checkout it holds', PAGE, 'setPending((was) => (was?.id === waiting.id ? was : waiting));', 'setPending(waiting);', LIMITS, 'then stays still'],
 ];
 
-const run = (file, pattern) => {
+const run =(file, pattern) => {
   const r = spawnSync('node', ['--test', '--test-reporter=tap', `--test-name-pattern=${pattern}`, file], { cwd: app, encoding: 'utf8', timeout: 180000 });
   const out = `${r.stdout ?? ''}${r.stderr ?? ''}`;
   const n = (word) => Number(out.match(new RegExp(`^# ${word} (\\d+)$`, 'm'))?.[1] ?? -1);
