@@ -81,7 +81,15 @@ test('reviewer sign-in: asks with the address alone, and refuses anything but a 
   const offline = await reviewSignInGate(async () => { throw new TypeError('fetch failed'); });
   assert.equal(offline.ok, false);
   assert.match(offline.line, /REVIEW_SIGNIN_UNREADABLE/);
-  const hung = await reviewSignInGate((url, init) => new Promise((resolve, reject) => init.signal.addEventListener('abort', () => reject(init.signal.reason))), 20);
+  // A real request holds the process open while it waits; this stand-in needs its own timer for that
+  // (AbortSignal.timeout's does not, and Node 22 then ends the test before the limit is reached).
+  // With no time limit on the request at all it answers yes, so dropping the limit fails here.
+  const silent = (url, init) => new Promise((resolve, reject) => {
+    if (!init.signal) return resolve(new Response('{"review":true}'));
+    const open = setInterval(() => {}, 1000);
+    init.signal.addEventListener('abort', () => { clearInterval(open); reject(init.signal.reason); });
+  });
+  const hung = await reviewSignInGate(silent, 20);
   assert.match(hung.line, /REVIEW_SIGNIN_UNREADABLE/);
 });
 
