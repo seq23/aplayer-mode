@@ -185,6 +185,7 @@ function screen(view) {
   const all = (type) => elements(view.out).filter((e) => (typeof e.type === 'function' ? e.type.name : e.type) === type);
   const button = (label) => [...all('Button'), ...all('LinkButton')].find((e) => (e.props.label ?? e.props.children) === label);
   return {
+    all,
     says: () => all('Reason').map((e) => e.props.children),
     apple: () => all('AppleButton').length > 0,
     link: (start) => all('LinkButton').find((e) => String(e.props.label).startsWith(start)),
@@ -318,6 +319,18 @@ test('the sign-in box on an iPhone puts Apple under the hourly message, and only
     assert.equal(s.apple(), offered, os);
     assert.equal(s.says()[0].includes('another way'), offered, `${os}: the words and the buttons agree`);
   }
+});
+
+test('the sign-in box keeps a long address and "Use a different email" inside the margin', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const { s, ask } = await SCREENS['the sign-in box']('web', []);
+  await ask();
+  // The address may break after @ or a dot, so a line never ends in the middle of a word.
+  const lead = s.all('Body').map((e) => String(e.props.children)).find((text) => text.startsWith('We sent'));
+  assert.equal(lead, 'We sent a 6-digit code to member@\u200Bexample.\u200Bcom. Type it here.');
+  // The link's holder is capped to the row, so the words wrap.
+  const held = s.all('View').find((e) => [e.props.children].flat().some((c) => c?.props?.label === 'Use a different email'));
+  assert.equal(held?.props.style?.maxWidth, '100%');
 });
 
 test('the next try takes the old refusal down', async (t) => {

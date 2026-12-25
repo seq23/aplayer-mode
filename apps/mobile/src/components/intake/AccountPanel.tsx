@@ -65,7 +65,7 @@ export function AccountPanel({ title, sub, onDone, onLater, laterLabel = 'Back' 
     return (
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={intakeStyles.stack}>
         <QuestionTitle>{stage === 'email' ? 'Your email' : box.title}</QuestionTitle>
-        <Body muted>{stage === 'email' ? 'We\'ll send a 6-digit code. You type it here; you never leave the app.' : box.lead(email)}</Body>
+        <Body muted>{stage === 'email' ? 'We\'ll send a 6-digit code. You type it here; you never leave the app.' : box.lead(email.replace(/[@.]/g, '$&\u200B'))}</Body>
         {stage === 'email' ? (
           <TextField accessibilityLabel="Email address" value={email} onChangeText={setEmail} autoCapitalize="none" autoComplete="email" keyboardType="email-address" textContentType="emailAddress" placeholder="you@example.com" />
         ) : (
@@ -83,7 +83,8 @@ export function AccountPanel({ title, sub, onDone, onLater, laterLabel = 'Back' 
             <Button label={busy === 'email' ? 'Checking…' : 'Verify and continue'} onPress={() => { if (box.ready(code)) void run('email', () => verifyEmailCode(email, code, name)); else setError(box.notReady); }} />
             <Row justify="space-between" wrap gap="sm">
               <LinkButton disabled={resend.locked} label={resend.label} onPress={() => void run('send', async () => { setReview((await sendEmailCode(email)).review); resend.sent(); })} />
-              <LinkButton label="Use a different email" onPress={() => { setStage('email'); setCode(''); setReview(false); }} />
+              {/* A wrapped row item keeps its full width unless capped, and ran past the margin at large text. */}
+              <View style={{ maxWidth: '100%' }}><LinkButton label="Use a different email" onPress={() => { setStage('email'); setCode(''); setReview(false); }} /></View>
             </Row>
           </>
         )}
