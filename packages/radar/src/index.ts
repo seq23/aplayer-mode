@@ -23,20 +23,22 @@ function daysUntilDate(targetDate: string | undefined, now: Date, timezone: stri
   if (!targetDate) return undefined;
   const target = new Date(targetDate);
   if (Number.isNaN(target.getTime())) return undefined;
-  // YYYY-MM-DD, or the UTC midnight it parses to, names a day, not a moment: never shifted into a zone.
-  const namesDay = targetDate.length === 10 || target.toISOString().endsWith('T00:00:00.000Z');
+  // YYYY-MM-DD, or noon UTC (how a day with no time is saved), names a day: never shifted into a zone.
+  // UTC midnight is a real moment (6 PM in Chicago in winter), so it is read in the member's zone.
+  const namesDay = targetDate.length === 10 || target.toISOString().endsWith('T12:00:00.000Z');
   return Math.round((dayIndex(target, namesDay ? 'UTC' : timezone) - dayIndex(now, timezone)) / DAY_MS);
 }
 
 /**
  * A time that has gone by is overdue the same day. A day picked with no time is not, until it ends.
- * Those are stored as YYYY-MM-DD, UTC midnight, noon UTC (the API's dueDate) or local noon (the app).
+ * Those are stored as YYYY-MM-DD, noon UTC (email and the API's dueDate) or local noon (the app, and
+ * the API's dueDate where noon UTC is already the next day).
  */
 function timeHasPassed(targetDate: string, now: Date, timezone: string | undefined): boolean {
   const target = new Date(targetDate);
   if (targetDate.length === 10 || target >= now) return false;
   const utc = target.toISOString().slice(11);
-  return utc !== '00:00:00.000Z' && utc !== '12:00:00.000Z' && localClock(target, timezone) !== '12:00:00';
+  return utc !== '12:00:00.000Z' && localClock(target, timezone) !== '12:00:00';
 }
 
 function score(item: RadarItem): number {

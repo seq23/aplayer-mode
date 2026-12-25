@@ -420,6 +420,24 @@ test('Maya end-to-end Friday debrief: disclosure, confirm suggestion, renegotiat
   } finally { h.restore(); }
 });
 
+test('a typed due day in Auckland is saved at the member\'s own noon that day, never a UTC midnight', async () => {
+  const h = harness({ timezone: 'Pacific/Auckland' });
+  try {
+    for (const [index, day] of ['2027-01-15', '2027-07-15'].entries()) {
+      const res = index === 0
+        ? await h.request(`/v1/reviews/weekly/promises/${COMM_SUGGEST}/confirm`, { method: 'POST', body: JSON.stringify({ expectedVersion: 1, owner: 'user', recipientLabel: 'Shop', goalId: GOAL_1 }) })
+        : { status: 200 };
+      assert.equal(res.status, 200);
+      const moved = await h.request(`/v1/reviews/weekly/promises/${COMM_SUGGEST}`, { method: 'PATCH', body: JSON.stringify({ expectedVersion: h.store.commitments[0].version, outcome: 'renegotiate', revisedDueDate: day, confirmedRepair: true }) });
+      assert.equal(moved.status, 200);
+      const local = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Pacific/Auckland', dateStyle: 'short', timeStyle: 'medium' }).format(new Date(h.store.commitments[0].due_at));
+      assert.equal(local, `${day} 12:00:00`);
+    }
+  } finally {
+    h.restore();
+  }
+});
+
 test('safety & injection & legacy reviews: crisis stops with 988 (US) / findahelpline (non-US); injection stays inert; legacy reviews still work', async () => {
   // US crisis check
   const hUs = harness({ timezone: 'America/Chicago', legacyReview: true });

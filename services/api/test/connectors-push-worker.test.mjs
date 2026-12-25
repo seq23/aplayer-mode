@@ -57,6 +57,15 @@ test('model signals are untrusted (bad dates nulled, confidence clamped, wrong s
   ]);
 });
 
+test('a day with no time is saved at noon UTC; a time of day is left as it is', () => {
+  const dueAt = (value) => email.sanitizeSignals({ signals: [{ type: 'deadline', summary: 'Send it', owner: 'user', dueAt: value, confidence: 1 }] })[0].dueAt;
+  assert.equal(dueAt('2026-12-25'), '2026-12-25T12:00:00.000Z');
+  assert.equal(dueAt('2026-12-25T00:00:00'), '2026-12-25T12:00:00.000Z');
+  assert.equal(dueAt('2026-12-25T18:00:00-06:00'), '2026-12-26T00:00:00.000Z');
+  assert.equal(dueAt('2026-12-26T00:00:00Z'), '2026-12-26T00:00:00.000Z');
+  assert.equal(dueAt('2026-13-45'), null);
+});
+
 test('the commitment upsert targets the full source identity and never blind-inserts', async () => {
   const source = await readFile(join(srcDir, 'connectors/email.ts'), 'utf8');
   assert.match(source, /commitments\?on_conflict=user_id,source_type,source_ref,title/);

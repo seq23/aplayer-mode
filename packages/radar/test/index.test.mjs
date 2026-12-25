@@ -264,8 +264,24 @@ test('overdue by one hour is overdue', () => {
 
 test('a day picked with no time is due today all that day, however it was stored', () => {
   const evening = '2026-12-25T20:00:00-06:00';
-  for (const stored of ['2026-12-25', '2026-12-25T00:00:00.000Z', '2026-12-25T12:00:00.000Z', '2026-12-25T12:00:00-06:00']) {
+  for (const stored of ['2026-12-25', '2026-12-25T12:00:00.000Z', '2026-12-25T12:00:00-06:00']) {
     assert.equal(dueHeadline(stored, evening), 'Send it is due today', stored);
+  }
+});
+
+test('6 PM in Chicago is stored as UTC midnight: due today until six, overdue after', () => {
+  const sixPm = '2026-12-26T00:00:00.000Z';
+  assert.equal(dueHeadline(sixPm, '2026-12-25T17:00:00-06:00'), 'Send it is due today');
+  assert.equal(dueHeadline(sixPm, '2026-12-25T19:00:00-06:00'), 'Send it is overdue');
+});
+
+test('a date-only email ask (saved at noon UTC) is due on its own day all day', () => {
+  const stored = '2026-12-25T12:00:00.000Z';
+  for (const [zone, offset] of [[CHICAGO, '-06:00'], ['America/New_York', '-05:00'], ['Pacific/Auckland', '+13:00']]) {
+    for (const clock of ['00:30', '12:00', '23:30']) {
+      assert.equal(dueHeadline(stored, `2026-12-25T${clock}:00${offset}`, zone), 'Send it is due today', `${zone} ${clock}`);
+    }
+    assert.equal(dueHeadline(stored, `2026-12-24T23:30:00${offset}`, zone), 'Send it is due tomorrow', zone);
   }
 });
 
