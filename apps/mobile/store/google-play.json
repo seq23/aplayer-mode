@@ -16,11 +16,28 @@
       "google-play/screenshots/01-executive-team.png",
       "google-play/screenshots/02-ai-coach.png",
       "google-play/screenshots/03-live-call.png",
-      "google-play/screenshots/04-today.png",
+      "google-play/screenshots/04-weekly-debrief.png",
       "google-play/screenshots/05-radar.png",
       "google-play/screenshots/06-easy-start.png",
-      "google-play/screenshots/07-life-areas.png",
-      "google-play/screenshots/08-autopilot.png"
+      "google-play/screenshots/07-autopilot.png"
+    ],
+    "sevenInchScreenshots": [
+      "google-play/tablet-7/01-executive-team.png",
+      "google-play/tablet-7/02-ai-coach.png",
+      "google-play/tablet-7/03-live-call.png",
+      "google-play/tablet-7/04-weekly-debrief.png",
+      "google-play/tablet-7/05-radar.png",
+      "google-play/tablet-7/06-easy-start.png",
+      "google-play/tablet-7/07-autopilot.png"
+    ],
+    "tenInchScreenshots": [
+      "google-play/tablet-10/01-executive-team.png",
+      "google-play/tablet-10/02-ai-coach.png",
+      "google-play/tablet-10/03-live-call.png",
+      "google-play/tablet-10/04-weekly-debrief.png",
+      "google-play/tablet-10/05-radar.png",
+      "google-play/tablet-10/06-easy-start.png",
+      "google-play/tablet-10/07-autopilot.png"
     ]
   },
   "forms": {
