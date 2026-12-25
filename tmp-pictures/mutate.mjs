@@ -27,6 +27,8 @@ const rows = [
   ['sign-in box drops the too-soon sentence when the wait ends', BOX, "{error && error !== resend.stale ? <Reason>{error}</Reason> : null}\n        {resend.hourly", "{error ? <Reason>{error}</Reason> : null}\n        {resend.hourly", LIMITS, 'too soon'],
   ['pay-first page drops the too-soon sentence when the wait ends', PAGE, 'error !== resend.stale', 'true', LIMITS, 'too soon'],
   ['a shorter Play line is allowed only with its Apple lines', NEWS, "  '• Birthdays and plan status now show correctly.': [\n    '• Birthdays saved without a year now show correctly.',\n    '• Your plan status now shows correctly, with a retry if it cannot be read.',\n  ],\n", '', NEWS, 'written for the shipping version'],
+  ['the address may break at @ or a dot', BOX, "email.replace(/[@.]/g, '$&\\u200B')", 'email', LIMITS, 'inside the margin'],
+  ['"Use a different email" is held inside the row', BOX, "<View style={{ maxWidth: '100%' }}><LinkButton label=\"Use a different email\"", '<View><LinkButton label="Use a different email"', LIMITS, 'inside the margin'],
 ];
 
 const run = (file, pattern) => {
