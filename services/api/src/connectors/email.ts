@@ -173,7 +173,7 @@ const forwardedSchema = {
   properties: {
     signals: {
       type: 'array',
-      items: { ...signalItem, properties: { ...signalItem.properties, quote: text, asksForMoney: { type: 'boolean' } }, required: [...signalItem.required, 'quote', 'asksForMoney'] },
+      items: { ...signalItem, properties: { ...signalItem.properties, quote: text, asksForMoney: { type: 'boolean' }, noticeIndex: { type: 'integer' } }, required: [...signalItem.required, 'quote', 'asksForMoney', 'noticeIndex'] },
     },
     subscriptions: {
       type: 'array',
@@ -189,6 +189,10 @@ const forwardedSchema = {
   required: ['signals','subscriptions'],
   additionalProperties: false,
 };
+// An item with no link to a notice is still read: the caller counts it as left out.
+const forwardedSignals = forwardedSchema.properties.signals;
+const forwardedAccepts = { ...forwardedSchema, properties: { ...forwardedSchema.properties,
+  signals: { ...forwardedSignals, items: { ...forwardedSignals.items, required: forwardedSignals.items.required.filter((key) => key !== 'noticeIndex') } } } };
 
 /** Model output, untrusted and unfiltered: the caller checks every item. Fails closed with no approved route. */
 export async function extractForwarded(input: { env: ApiEnv; accessToken: string; userId: string; message: SourceMessage }): Promise<unknown> {
@@ -203,9 +207,9 @@ export async function extractForwarded(input: { env: ApiEnv; accessToken: string
       requiredCapabilities: ['structured_output'],
       minimumQualityScore: 70,
       system: EXTRACTION_SYSTEM,
-      instruction: `${EXTRACTION_INSTRUCTION} The member hand-forwarded this email to you: owner "user" means the member, including what the forwarded message asks of them. For each item, quote copies the exact words of sourceText or subject that support it. Summaries never contain a link, web address, email address or phone number. asksForMoney is true when acting on the item would mean the member paying or sending money or gift cards, or changing bank or payment details. subscriptions lists each recurring subscription charge or renewal notice the email states, with the service name exactly as the email writes it, never taken from a web or email address; finding is price_rise only when the email says the price goes up, unused only when it says the subscription is not being used.`,
+      instruction: `${EXTRACTION_INSTRUCTION} The member hand-forwarded this email to you: owner "user" means the member, including what the forwarded message asks of them. For each item, quote copies the exact words of sourceText or subject that support it. Summaries never contain a link, web address, email address or phone number. asksForMoney is true when acting on the item would mean the member paying or sending money or gift cards, or changing bank or payment details. subscriptions lists each recurring subscription charge or renewal notice the email states, with the service name exactly as the email writes it, never taken from a web or email address; finding is price_rise only when the email says the price goes up, unused only when it says the subscription is not being used. noticeIndex is the position in subscriptions (0 for the first) of the charge or renewal notice this item is only a line of: it states that notice\'s own price or charge, its dueAt is null or that entry\'s date, and it asks nothing of the member beyond that charge. Otherwise, and whenever unsure, noticeIndex is -1: a separate bill, a change of payment details, or anything to reply to, sign or cancel is never a line of a notice.`,
       context: { subject: input.message.subject, receivedAt: input.message.receivedAt, sourceText: input.message.body },
-      jsonSchema: { name: 'apm_forwarded_mail', schema: forwardedSchema },
+      jsonSchema: { name: 'apm_forwarded_mail', schema: forwardedSchema, accepts: forwardedAccepts },
       temperature: 0,
       maxTokens: 1500,
     },

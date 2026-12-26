@@ -368,6 +368,96 @@ test('every item the checks leave out is counted for the member, and only the nu
   assert.equal(await held(), 0);
 });
 
+// Invented price notice (docs/42): the member should see one notice with its new price and date, nothing left out.
+const PRICE_NOTICE = [
+  '---------- Forwarded message ---------', 'From: StreamBox <billing@streambox.example>', '',
+  'Your StreamBox Premium price is changing.',
+  'Current price: $15.49 a month',
+  'New price: $17.99 a month, starting January 14, 2027.',
+  'Your card on file will be charged $17.99 on January 14, 2027. You do not need to do anything.',
+].join('\r\n');
+const CHARGE_LINE = 'Your card on file will be charged $17.99 on January 14, 2027.';
+const priceRise = (over = {}) => ({ service: 'StreamBox', amount: 17.99, currency: 'USD', date: '2027-01-14', cadence: 'monthly', finding: 'price_rise', quote: 'New price: $17.99 a month, starting January 14, 2027.', confidence: 0.95, ...over });
+// The charge lines as the reader reports them: money items, each pointing at the notice it is a line of.
+const chargeLines = (noticeIndex = 0) => [
+  { type: 'deadline', summary: 'StreamBox charges $17.99 on 2027-01-14', owner: 'user', dueAt: '2027-01-14', confidence: 0.9, quote: CHARGE_LINE, asksForMoney: true, noticeIndex },
+  { type: 'request', summary: 'New StreamBox price of $17.99 a month', owner: 'user', dueAt: null, confidence: 0.9, quote: 'New price: $17.99 a month', asksForMoney: true, noticeIndex },
+];
+const leftOutAfter = async (answer, body = PRICE_NOTICE, money = clearAll) => {
+  const user = await member();
+  reset(answer);
+  world.money = money;
+  const out = await send(user, forward(user, body, { subject: 'Fwd: Your StreamBox price is changing' }));
+  assert.deepEqual([out.rejected, out.threw], [null, null], out.logs.join('\n'));
+  const state = (await route(user, 'GET', '/v1/mail-forwarding')).body;
+  return { user, state, leftOut: state.heldBackLast7Days };
+};
+
+test('a price notice forwarded once shows the new price and date, and its own charge lines are not "left out"', async () => {
+  const { user, state, leftOut } = await leftOutAfter({ signals: chargeLines(), subscriptions: [priceRise()] });
+  assert.equal(leftOut, 0);
+  assert.deepEqual(state.subscriptions.map((s) => [s.service, s.amount, s.currency, s.cadence, s.date]), [['StreamBox', 17.99, 'USD', 'monthly', '2027-01-14']]);
+  const radar = (await h.admin('select signal_type, summary from public.message_signals where user_id = $1', [user.id])).rows;
+  assert.deepEqual(radar, [{ signal_type: 'subscription_price_rise', summary: 'StreamBox' }]);
+  const wire = world.modelCalls[0].response_format.json_schema.schema.properties.signals.items;
+  assert.ok(wire.required.includes('noticeIndex') && wire.properties.noticeIndex, 'the model is asked for the link');
+  // The same when the reader does not call the line money, and its written date reads like a phone number.
+  assert.equal((await leftOutAfter({ signals: [{ ...chargeLines()[0], asksForMoney: false }], subscriptions: [priceRise()] })).leftOut, 0);
+});
+
+test('a price notice with a separate unkept ask still counts exactly that ask', async () => {
+  const other = 'Please wire the $200 studio deposit by Friday.';
+  const body = `${PRICE_NOTICE}\r\n${other}`;
+  const deposit = ask({ summary: 'Wire the studio deposit', quote: other, asksForMoney: true, dueAt: '2026-11-06', noticeIndex: -1 });
+  assert.equal((await leftOutAfter({ signals: [...chargeLines(), deposit], subscriptions: [priceRise()] }, body)).leftOut, 1);
+  // A reader that wrongly ties it to the notice: it has a date of its own, so it is still counted.
+  assert.equal((await leftOutAfter({ signals: [...chargeLines(), { ...deposit, noticeIndex: 0 }], subscriptions: [priceRise()] }, body)).leftOut, 1);
+});
+
+test('a line tied to a notice is still counted when it is unsure, linked or unquoted', async () => {
+  const [line] = chargeLines();
+  for (const miss of [
+    { ...line, asksForMoney: false, confidence: 0.4 },
+    { ...line, confidence: 0.4 },
+    { ...line, summary: 'Pay at https://streambox.example/pay' },
+    { ...line, quote: 'words that are not in the email' },
+  ]) assert.equal((await leftOutAfter({ signals: [miss], subscriptions: [priceRise()] })).leftOut, 1, JSON.stringify(miss));
+});
+
+test('two notices in one email: each keeps its own charge lines', async () => {
+  const gym = 'Ironworks Gym membership renews at $60.00 on February 2, 2027.';
+  const second = { ...chargeLines(1)[0], summary: 'Ironworks Gym renewal of $60', dueAt: '2027-02-02', quote: gym };
+  const { state, leftOut } = await leftOutAfter({ signals: [...chargeLines(), second], subscriptions: [priceRise(), priceRise({ service: 'Ironworks Gym', amount: 60, date: '2027-02-02', finding: 'none', quote: gym })] }, `${PRICE_NOTICE}\r\n\r\n${gym}`);
+  assert.equal(leftOut, 0);
+  assert.equal(state.subscriptions.length, 2);
+});
+
+test('a receipt with no price change: its charge line is not "left out" and nothing is added to Radar', async () => {
+  const line = 'You paid $15.49 for StreamBox on October 14, 2026.';
+  const { user, leftOut } = await leftOutAfter({ signals: [{ ...chargeLines()[0], summary: 'StreamBox payment of $15.49', dueAt: null, quote: line }], subscriptions: [priceRise({ amount: 15.49, date: '2026-10-14', finding: 'none', quote: line })] }, line.replace(/^/, 'Receipt.\r\n'));
+  assert.equal(leftOut, 0);
+  assert.equal(await count('message_signals', user.id), 0);
+});
+
+test('a charge line with no sure link to a kept notice is counted, never hidden', async () => {
+  const [line] = chargeLines();
+  const { noticeIndex, ...unlinked } = line;
+  for (const item of [unlinked, { ...line, noticeIndex: -1 }, { ...line, noticeIndex: 7 }]) {
+    assert.equal((await leftOutAfter({ signals: [item], subscriptions: [priceRise()] })).leftOut, 1, JSON.stringify(item));
+  }
+  // The notice it points at was not kept (unsure): the notice and its line are both counted.
+  assert.equal((await leftOutAfter({ signals: [line], subscriptions: [priceRise({ confidence: 0.4 })] })).leftOut, 2);
+  // A second entry for the same service is not stored, so its line is counted.
+  assert.equal((await leftOutAfter({ signals: [{ ...line, noticeIndex: 1 }], subscriptions: [priceRise(), priceRise({ amount: 15.49 })] })).leftOut, 1);
+});
+
+test('a charge line the second reader calls money is not "left out" either; another ask it refuses is', async () => {
+  const other = 'Please buy two gift cards for the office.';
+  const signals = [{ ...chargeLines()[0], summary: 'StreamBox charge of $17.99', asksForMoney: false }, ask({ summary: 'Buy gift cards', quote: other, dueAt: null, noticeIndex: -1 })];
+  const allMoney = (items) => ({ items: items.map(({ id }) => ({ id, asksForMoney: true })) });
+  assert.equal((await leftOutAfter({ signals, subscriptions: [priceRise()] }, `${PRICE_NOTICE}\r\n${other}`, allMoney)).leftOut, 1);
+});
+
 test('the whole path with forwarding on: consent first, an address, a forwarded mail read, the reply owed on Radar, off, deleted', async () => {
   reset();
   const user = await member({ on: false });
