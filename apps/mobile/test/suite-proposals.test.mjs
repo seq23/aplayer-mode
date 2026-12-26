@@ -49,7 +49,8 @@ const bundle = await build({
     name: 'native-and-network-boundaries',
     setup(plugin) {
       plugin.onResolve({ filter: /.*/ }, ({ path }) => {
-        const key = path === './ui' || path === '../ui' || path.endsWith('/components/ui') ? 'ui'
+        const key = path === './session' ? 'state/session'
+          : path === './ui' || path === '../ui' || path.endsWith('/components/ui') ? 'ui'
           : Object.keys(mockModules).find((entry) => path === entry || path.endsWith('/' + entry));
         if (key) return { path: key, namespace: 'suite-test' };
       });

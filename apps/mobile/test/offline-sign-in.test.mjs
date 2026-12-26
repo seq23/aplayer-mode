@@ -483,3 +483,14 @@ test('the offline screen is mounted at the root of the app, over every screen', 
   assert.equal(drawn.filter((type) => type === 'OfflineGate').length, 1);
   assert.ok(drawn.indexOf('OfflineGate') > drawn.indexOf('ThemedStack'), 'after the navigator, account menu and consent screens, so it is drawn on top');
 });
+
+test('a screen that throws shows an error with Try again, and Try again retries it', async () => {
+  const { ErrorBoundary } = await import(pathToFileURL(layoutFile).href);
+  let retried = 0;
+  const drawn = elements(ErrorBoundary({ retry: async () => { retried += 1; } }));
+  const error = drawn.find((n) => n.type?.name === 'ErrorState');
+  assert.ok(error, 'the error state is drawn, never a blank page');
+  assert.match(error.props.message, /Try again/);
+  error.props.onRetry();
+  assert.equal(retried, 1);
+});

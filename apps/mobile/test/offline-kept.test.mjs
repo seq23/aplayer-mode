@@ -39,7 +39,7 @@ const stubs = {
   errors: `export const plainError = (cause, words) => words;`,
   purchases: `export const UNAVAILABLE_COPY = {}; export const billingAvailability = () => ({ available: false, reason: 'web' }); export const restoreStorePurchases = async () => {};`,
   webCheckout: `export const WEB_CHECKOUT_COPY = {};`,
-  external: `export const openExternal = () => {};`, legal: `export const LEGAL_LINKS = {};`,
+  external: `export const openExternal = () => {};`, legal: `export const LEGAL_LINKS = [];`,
   TrustLine: `export const TrustLine = 'TrustLine';`,
   exportFile: `export const browserDownload = () => {}; export const exportMessage = () => ''; export const handOverExport = async () => {};`,
 };
