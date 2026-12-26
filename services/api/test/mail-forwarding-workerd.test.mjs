@@ -447,8 +447,8 @@ test('a charge line with no sure link to a kept notice is counted, never hidden'
   }
   // The notice it points at was not kept (unsure): the notice and its line are both counted.
   assert.equal((await leftOutAfter({ signals: [line], subscriptions: [priceRise({ confidence: 0.4 })] })).leftOut, 2);
-  // A second entry for the same service is not stored, so its line is counted.
-  assert.equal((await leftOutAfter({ signals: [{ ...line, noticeIndex: 1 }], subscriptions: [priceRise(), priceRise({ amount: 15.49 })] })).leftOut, 1);
+  // A second entry for the same service is not stored, so it and its line are both counted.
+  assert.equal((await leftOutAfter({ signals: [{ ...line, noticeIndex: 1 }], subscriptions: [priceRise(), priceRise({ amount: 15.49 })] })).leftOut, 2);
 });
 
 test('a charge line the second reader calls money is not "left out" either; another ask it refuses is', async () => {
@@ -456,6 +456,54 @@ test('a charge line the second reader calls money is not "left out" either; anot
   const signals = [{ ...chargeLines()[0], summary: 'StreamBox charge of $17.99', asksForMoney: false }, ask({ summary: 'Buy gift cards', quote: other, dueAt: null, noticeIndex: -1 })];
   const allMoney = (items) => ({ items: items.map(({ id }) => ({ id, asksForMoney: true })) });
   assert.equal((await leftOutAfter({ signals, subscriptions: [priceRise()] }, `${PRICE_NOTICE}\r\n${other}`, allMoney)).leftOut, 1);
+});
+
+const radarSummaries = async (userId) => (await h.admin('select summary from public.message_signals where user_id = $1 order by summary', [userId])).rows.map((row) => row.summary);
+
+test('a real ask whose summary writes an ISO date is kept, not taken for a phone number', async () => {
+  const summaries = ['Send the signed proposal by 2027-01-14', 'Send the signed proposal between 2027-01-10 and 2027-01-14', 'Send the signed proposal before 2027-01-14 10:00'];
+  const { user, leftOut } = await leftOutAfter({ signals: summaries.map((summary) => ask({ summary, dueAt: '2027-01-14' })), subscriptions: [] }, BODY);
+  assert.equal(leftOut, 0);
+  assert.deepEqual(await radarSummaries(user.id), [...summaries].sort());
+});
+
+test('a phone number or a link in a summary is still refused, with or without a date beside it', async () => {
+  const phones = ['Call +1 202 555 0199', 'Call (202) 555-0199 by 2027-01-14', 'Call 2025550199', 'Text 202.555.0199 on 2027-01-14', 'Call +44 20 7946 0958',
+    // Shaped like a date but not one, or only part of a longer number.
+    'Call 2027-81-14 to confirm', 'Call 2012-05-1899 today', 'Call 55-2012-05-19 today'];
+  const links = ['Open https://evil.example by 2027-01-14', 'Go to 2027-01-14.com', 'Write to pay@2027-01-14', 'Open www.evil.example'];
+  const { user, leftOut } = await leftOutAfter({ signals: phones.map((summary) => ask({ summary })), subscriptions: [] }, BODY);
+  assert.equal(leftOut, phones.length);
+  assert.deepEqual(await radarSummaries(user.id), []);
+  const linked = await leftOutAfter({ signals: links.map((summary) => ask({ summary })), subscriptions: [] }, BODY);
+  assert.equal(linked.leftOut, links.length);
+  assert.deepEqual(await radarSummaries(linked.user.id), []);
+});
+
+const ADD_ON = 'StreamBox Sports add-on: $4.99 a month, starting February 1, 2027.';
+const TWO_CHARGES = `${PRICE_NOTICE}\r\n${ADD_ON}`;
+const storedCharges = async (userId) => (await h.admin('select service, amount::float as amount, charged_on::text as day from public.mail_forwarding_subscription_facts where user_id = $1', [userId])).rows;
+
+test('a second charge for the same service in one email is counted as left out, and one row is kept', async () => {
+  for (const second of [{ amount: 4.99, date: '2027-02-01', quote: ADD_ON }, { amount: 4.99, quote: ADD_ON }, { date: '2027-02-01', quote: ADD_ON }, { currency: 'CAD', quote: ADD_ON }]) {
+    const { user, leftOut } = await leftOutAfter({ signals: [], subscriptions: [priceRise(), priceRise(second)] }, TWO_CHARGES);
+    assert.equal(leftOut, 1, JSON.stringify(second));
+    assert.deepEqual(await storedCharges(user.id), [{ service: 'StreamBox', amount: 17.99, day: '2027-01-14' }]);
+  }
+});
+
+test('a line of that second charge is counted with it, never absorbed by the first', async () => {
+  const answer = { signals: chargeLines(1), subscriptions: [priceRise(), priceRise({ amount: 4.99, quote: ADD_ON })] };
+  assert.equal((await leftOutAfter(answer, TWO_CHARGES)).leftOut, 3);
+});
+
+test('the same notice listed again is not a second item: not counted, and neither are its lines', async () => {
+  const again = priceRise({ quote: CHARGE_LINE });
+  assert.equal((await leftOutAfter({ signals: [], subscriptions: [priceRise(), again] })).leftOut, 0);
+  assert.equal((await leftOutAfter({ signals: chargeLines(1), subscriptions: [priceRise(), again] })).leftOut, 0);
+  assert.equal((await leftOutAfter({ signals: [], subscriptions: Array.from({ length: 7 }, () => priceRise()) })).leftOut, 0);
+  // One the checks cannot verify is still counted, as before.
+  assert.equal((await leftOutAfter({ signals: [], subscriptions: [priceRise(), priceRise({ quote: 'words that are not in this email' })] })).leftOut, 1);
 });
 
 test('the whole path with forwarding on: consent first, an address, a forwarded mail read, the reply owed on Radar, off, deleted', async () => {

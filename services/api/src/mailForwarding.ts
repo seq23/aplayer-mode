@@ -148,7 +148,12 @@ export function provenSender(email: Parsed, raw: Uint8Array): string | null {
 }
 
 const loose = (value: string) => value.normalize('NFKC').replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/\s+/g, ' ').trim().toLowerCase();
-const LINK = /https?:\/\/|www\.|\S@\S|\b[\w-]+\.(com|net|org|io|co|app|xyz|info|biz|ru|top|ly|me)\b|\+?\d[\d ().-]{8,}\d/i;
+const LINK = /https?:\/\/|www\.|\S@\S|\b[\w-]+\.(com|net|org|io|co|app|xyz|info|biz|ru|top|ly|me)\b/i;
+const PHONE = /\+?\d[\d ().-]{8,}\d/;
+// A real calendar day written as 2027-01-14, standing on its own: PHONE would otherwise take it for a number.
+const ISO_DAY = /(?<![\d+-])(?:19|20)\d{2}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])(?![\d-])/g;
+// Links are looked for in the text as written; only the phone test skips dates.
+const hasLinkOrPhone = (text: string) => LINK.test(text) || PHONE.test(text.replace(ISO_DAY, ' '));
 const subscription = z.object({
   service: z.string().trim().min(1).max(100).regex(/^[^\x00-\x1f\x7f<>@/]+$/),
   amount: z.number().finite().min(0).max(1_000_000),
@@ -160,8 +165,6 @@ const subscription = z.object({
   confidence: z.number().min(0).max(1),
 });
 type Subscription = z.infer<typeof subscription>;
-
-const ISO_DAY = /\b\d{4}-\d{2}-\d{2}\b/g;
 
 /** Code's side of "mail text is untrusted": quote really there and no link. Money asks: see dropMoneyAsks.
  * heldBack counts what the reader reported and was not kept, so the member can be told. A line of a
@@ -184,14 +187,16 @@ export function checkExtraction(raw: unknown, sourceText: string): { signals: Ex
     const [signal] = sanitizeSignals({ signals: [item] });
     return signal && signal.confidence >= 0.65 ? [{ item, signal }] : [];
   });
-  const signals = usable.filter(({ item }) => item.asksForMoney === false && !LINK.test(item.summary)).slice(0, 12).map(({ signal }) => signal);
+  const signals = usable.filter(({ item }) => item.asksForMoney === false && !hasLinkOrPhone(item.summary)).slice(0, 12).map(({ signal }) => signal);
+  // The same service, amount and day listed again is the same notice, not a second item.
+  const kept = (item: Subscription | undefined): item is Subscription => item !== undefined
+    && stored.some((row) => row.service === item.service && row.amount === item.amount && row.currency === item.currency && row.date === item.date);
   const lines = usable.filter(({ item }) => {
     const notice = read[item.noticeIndex];
-    // A date of its own means it is something else. A written date is not a phone number here.
-    return notice !== undefined && stored.includes(notice) && (typeof item.dueAt !== 'string' || item.dueAt.startsWith(notice.date))
-      && !LINK.test(item.summary.replace(ISO_DAY, ' '));
+    // A date of its own means it is something else.
+    return kept(notice) && (typeof item.dueAt !== 'string' || item.dueAt.startsWith(notice.date)) && !hasLinkOrPhone(item.summary);
   });
-  const heldBack = list('signals').length + list('subscriptions').length - signals.length - subscriptions.length
+  const heldBack = list('signals').length + list('subscriptions').length - signals.length - read.filter(kept).length
     - lines.filter(({ signal }) => !signals.includes(signal)).length;
   return { signals, subscriptions, heldBack, noticeLines: new Set(lines.map(({ signal }) => signal)) };
 }
