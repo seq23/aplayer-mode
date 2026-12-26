@@ -337,6 +337,8 @@ test('a forwarded ask that is owed a reply shows on Radar, once', () => {
     const [item, ...more] = forwardedReply({ dueAt });
     assert.deepEqual([item.id, item.headline, item.reasonCodes, more.length], ['radar:reply_owed:s-fwd', 'Send the signed proposal', ['email.reply_owed'], 0]);
     assert.equal(item.summary, 'There’s a request in an email you forwarded that may still need a reply.');
+    // Someone asked; the member promised nothing. The card's label is "Needs a reply".
+    assert.equal(item.type, 'unanswered');
   }
   // Due within the week, the commitment's own card carries it.
   assert.deepEqual(forwardedReply({ dueAt: daysFromNow(3) }).map((item) => item.id), ['radar:commitment:c-fwd']);
