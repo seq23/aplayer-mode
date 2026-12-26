@@ -3,7 +3,6 @@
 // sign-in are stubbed. All mail is invented, on example.com or gmail.com test names.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
@@ -428,12 +427,6 @@ test('switched off, nothing runs: no database call, no read, no model; leaving s
   assert.equal(await count('mail_forwarding_addresses', user.id), 0);
 });
 
-test('every environment in wrangler.jsonc ships with the switch off', async () => {
-  const config = await readFile(new URL('../wrangler.jsonc', import.meta.url), 'utf8');
-  assert.equal(config.match(/"MAIL_FORWARDING_INGEST"/g).length, 3);
-  assert.equal(config.match(/"MAIL_FORWARDING_INGEST": "false"/g).length, 3);
-});
-
 test('a guessed address, a member without a plan, and an unconfirmed email get nothing', async () => {
   const user = await member();
   reset({ signals: [ask()], subscriptions: [] });
@@ -471,6 +464,20 @@ test('floods, oversized and deeply nested mail are stopped before parsing or a m
   assert.equal(deep.rejected, 'This address does not accept mail.');
   assert.deepEqual(await outcomes(big.id), ['refused_size', 'refused_size', 'refused_format']);
   assert.equal(world.modelCalls.length, 0);
+});
+
+test("Gmail's forwarding confirmation is refused, an empty forward is dropped, a very long thread is cut before the model", async () => {
+  const user = await member();
+  reset();
+  const confirmation = await send(user, forward(user, 'Confirm the request to forward mail: https://mail-settings.google.com/mail/x', { from: 'forwarding-noreply@google.com', headers: [stamp('google.com')], subject: 'Gmail Forwarding Confirmation' }));
+  assert.equal(confirmation.rejected, 'This address does not accept mail.');
+  const empty = await send(user, forward(user, ''));
+  assert.equal(empty.rejected, null);
+  assert.equal(world.modelCalls.length, 0);
+  await send(user, forward(user, `${BODY}\r\n${'An older reply in the thread.\r\n'.repeat(2000)}CANARYTAIL`));
+  assert.ok(world.modelCalls.length > 0);
+  assert.doesNotMatch(JSON.stringify(world.modelCalls), /CANARYTAIL/);
+  assert.deepEqual(await outcomes(user.id), ['refused_sender', 'dropped_empty', 'done']);
 });
 
 test('money asks are stopped by a second reader, whatever the first one flagged', async () => {

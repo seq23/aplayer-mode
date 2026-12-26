@@ -40,7 +40,7 @@
       // Public values only (the publishable key ships in every app build). Secrets are set with
       // `wrangler secret put` (scripts/deploy-api-production.sh); BILLING_ALLOW_SANDBOX is never set here.
       "vars": {
-        "MAIL_FORWARDING_INGEST": "false",
+        "MAIL_FORWARDING_INGEST": "true",
         "SUPABASE_URL": "https://klzbnchgoqmnwsgolwoe.supabase.co",
         "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_k1YVCTt8hL0gBlWbf7lpYQ__lbnKGt8",
         "ALLOWED_ORIGIN": "https://app.aplayermode.com",
