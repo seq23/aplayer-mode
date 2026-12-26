@@ -10,6 +10,7 @@ import { disableApmPushForSignOut } from '../integrations/push';
 import { apiBaseUrl, mergeAnonymousIntakeDraft, previewSample, reviewerSignIn, saveDisplayName, setAccessTokenRefresher } from '../api/apmApi';
 import { authStartUrl, openAuthSheet } from '../integrations/authStart';
 import { readSync, removeSync, writeSync } from '../intake/storage';
+import { clearKept, keepOnlyFor } from './keptCopy';
 import { PREVIEW, PREVIEW_DEAD_NETWORK_CODE } from '../preview/flag';
 import { AUTH_TIMEOUT_MS, timedFetch } from '../net/timedFetch';
 import { friendlyAuthError, mailLimit } from '../auth/signInOptions';
@@ -64,7 +65,8 @@ const SessionContext = createContext<SessionContextValue | null>(null);
 
 // With no connection the library retries for about 26 s before it says so; she is told it is
 // still trying after this long. Only the words on screen change: nothing is decided or thrown away.
-const RESTORE_PATIENCE_MS = 4_000;
+// Short, so an offline launch shows the saved plan within three seconds.
+const RESTORE_PATIENCE_MS = 2_000;
 
 const alreadyExists = (error: { code?: string; message?: string } | null | undefined) =>
   Boolean(error && (/identity_already_exists|email_exists|user_already_exists/.test(error.code ?? '') || /already (been )?(registered|exists|linked)/i.test(error.message ?? '')));
@@ -126,11 +128,20 @@ function PreviewSessionProvider({ children }: { children: ReactNode }) {
       signOut: async () => { await previewSample('reset'); become(undefined); },
     };
   }, [account]);
+  useKeptForAccount(value.status, value.user?.id);
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }
 
 export function SessionProvider({ children }: { children: ReactNode }) {
   return PREVIEW ? <PreviewSessionProvider>{children}</PreviewSessionProvider> : <LiveSessionProvider>{children}</LiveSessionProvider>;
+}
+
+/** The saved plan and unsent words belong to one account: gone at sign-out, or when another signs in. */
+function useKeptForAccount(status: SessionStatus, userId: string | undefined) {
+  useEffect(() => {
+    if (status === 'signed_out') clearKept();
+    else if (userId) keepOnlyFor(userId);
+  }, [status, userId]);
 }
 
 function LiveSessionProvider({ children }: { children: ReactNode }) {
@@ -196,6 +207,7 @@ function LiveSessionProvider({ children }: { children: ReactNode }) {
 
   // RevenueCat app user id = Supabase user id (docs/33); forgotten on sign-out.
   const userId = session?.user?.id;
+  useKeptForAccount(status, userId);
   useEffect(() => {
     if (userId) void identifyBillingUser(userId).catch(() => undefined);
     else void forgetBillingUser();

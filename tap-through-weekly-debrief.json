@@ -108,6 +108,35 @@
           "sweep": true
         }
       ]
+    },
+    {
+      "name": "kept-words",
+      "start": "/diary",
+      "storage": {"apm.preview.session.v1": {"kind": "account"}, "apm.preview.state.v1": {"consents": {"ageConfirmedAt": "2026-11-27T12:00:00.000Z", "healthData": {"decision": "declined", "recordedAt": "2026-11-27T12:00:00.000Z", "policyVersion": "2026-10-08"}}}},
+      "steps": [
+        {
+          "fill": "Short bullet points are enough.",
+          "value": "Missed the call because the brief was late."
+        },
+        {
+          "goto": "/today"
+        },
+        {
+          "goto": "/diary"
+        },
+        {
+          "wait": 1000,
+          "id": "draft-back"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Log it"
+          },
+          "then": "Missed the call because the brief was late.",
+          "id": "draft-logged"
+        }
+      ]
     }
   ],
   "route_storage": {
@@ -126,6 +155,11 @@
     }
   },
   "route_storage_for": {
+    "/": {
+      "apm.preview.session.v1": { "kind": "account" },
+      "apm.preview.state.v1": { "graph": null, "consents": { "ageConfirmedAt": "2026-11-27T12:00:00.000Z", "healthData": { "decision": "declined", "recordedAt": "2026-11-27T12:00:00.000Z", "policyVersion": "2026-10-08" } } },
+      "apm.kept.today.v1": { "owner": "00000000-0000-4000-8000-0000000000aa", "savedAt": "2026-12-26T12:00:00.000Z", "date": "2026-12-26", "priority": { "title": "Send the board update", "done": false }, "steps": [{ "title": "Call the lead investor", "done": false }], "blocks": ["09:00 Deep work"], "held": false }
+    },
     "/billing/return": {
       "apm.preview.build.v1": "web",
       "apm.precheckout.v1": {

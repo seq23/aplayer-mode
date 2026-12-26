@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { DailyPlan, LifeGraphSnapshot } from '@apm/domain';
 import {
   completeLifeOsItem,
@@ -22,6 +22,7 @@ import {
   type TodayLoopView,
   type TodayState,
 } from '../api/apmApi';
+import { keepToday } from './keptCopy';
 import { useSession } from './session';
 
 function emptyGraph(userId = 'unassigned'): LifeGraphSnapshot {
@@ -102,6 +103,9 @@ export function LifeGraphProvider({ children }: { children: ReactNode }) {
   const [syncError, setSyncError] = useState<string>();
 
   const isDurable = Boolean(sessionStatus === 'signed_in' && user && accessToken && isApmApiConfigured());
+  // Who is signed in now: a slow answer that lands after sign-out must not put her plan back on the phone.
+  const signedIn = useRef<string | undefined>(undefined);
+  signedIn.current = sessionStatus === 'signed_in' ? user?.id : undefined;
 
   const requireDurableSession = (): { userId: string; token: string } => {
     if (sessionStatus !== 'signed_in' || !user || !accessToken) throw new Error('Sign in before changing your APM');
@@ -115,6 +119,7 @@ export function LifeGraphProvider({ children }: { children: ReactNode }) {
     setModeState(state.mode);
     setTodayLoop(state.today);
     setSyncStatus('ready');
+    if (user && signedIn.current === user.id) keepToday(user.id, state);
   };
 
   const refreshPlan = async () => {
@@ -166,9 +171,8 @@ export function LifeGraphProvider({ children }: { children: ReactNode }) {
     ])
       .then(([state, plan]) => {
         if (!active) return;
-        setGraph(state.graph); setTodayPlan(state.plan); setModeState(state.mode); setTodayLoop(state.today);
         if (plan) setProductPlan(plan);
-        setSyncStatus('ready');
+        applyServerState(state);
       })
       .catch((error: unknown) => { if (!active) return; setSyncStatus('error'); setSyncError(error instanceof Error ? error.message : 'Unable to load your APM'); });
     return () => { active = false; };

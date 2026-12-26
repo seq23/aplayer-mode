@@ -4,6 +4,7 @@ import { View } from 'react-native';
 import type { LifeAdminItem, LifeAdminKind, LifeRelationship } from '@apm/domain';
 import { Body, Button, Card, CardTitle, ChoiceRow, ErrorState, Fill, KeyValue, Muted, Pill, Row, Screen, SectionTitle, TextField, uiStyles } from '../../src/components/ui';
 import { useLifeGraph } from '../../src/state/lifeGraph';
+import { useFormDraft } from '../../src/state/useDraft';
 import { PLAN_PRICES } from '@apm/policy';
 import { dayWords, LIFE_KIND_WORDS, LIFE_STATUS_WORDS, repeatWords, wordFor } from '../../src/content/words';
 import { plainError } from '../../src/api/errors';
@@ -120,6 +121,12 @@ function shiftTimedRangeToDate(
   return { startsAt: shiftedStart, endsAt: new Date(new Date(shiftedStart).getTime() + duration).toISOString() };
 }
 
+const NO_PERSON = { personName: '', relationshipLabel: '', birthday: '', nextContact: '', cadence: '' };
+const NO_ITEM: {
+  kind: LifeAdminKind; title: string; dueDate: string; scheduledDate: string;
+  frequency: 'none' | 'daily' | 'weekly' | 'monthly' | 'yearly'; flexible: 'fixed' | 'flexible'; amount: string; currency: string;
+} = { kind: 'appointment', title: '', dueDate: '', scheduledDate: '', frequency: 'none', flexible: 'fixed', amount: '', currency: '' };
+
 export default function LifeOsScreen() {
   const {
     graph,
@@ -139,22 +146,13 @@ export default function LifeOsScreen() {
   );
   const timezone = graph.identity.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-  const [editingRelationshipId, setEditingRelationshipId] = useState<string>();
-  const [personName, setPersonName] = useState('');
-  const [relationshipLabel, setRelationshipLabel] = useState('');
-  const [birthday, setBirthday] = useState('');
-  const [nextContact, setNextContact] = useState('');
-  const [cadence, setCadence] = useState('');
-
-  const [editingItemId, setEditingItemId] = useState<string>();
-  const [kind, setKind] = useState<LifeAdminKind>('appointment');
-  const [title, setTitle] = useState('');
-  const [dueDate, setDueDate] = useState('');
-  const [scheduledDate, setScheduledDate] = useState('');
-  const [frequency, setFrequency] = useState<'none' | 'daily' | 'weekly' | 'monthly' | 'yearly'>('none');
-  const [flexible, setFlexible] = useState<'fixed' | 'flexible'>('fixed');
-  const [amount, setAmount] = useState('');
-  const [currency, setCurrency] = useState('');
+  // Both forms are on the phone as they are filled in, until saved or cancelled.
+  const personForm = useFormDraft('life-person', NO_PERSON, 'A person', (form) => [form.personName, form.relationshipLabel].filter((w) => w.trim()).join('\n'));
+  const itemForm = useFormDraft('life-item', NO_ITEM, 'Something to handle', (form) => [form.title, form.amount].filter((w) => w.trim()).join('\n'));
+  const { personName, relationshipLabel, birthday, nextContact, cadence } = personForm.form;
+  const { kind, title, dueDate, scheduledDate, frequency, flexible, amount, currency } = itemForm.form;
+  const editingRelationshipId = personForm.editingId;
+  const editingItemId = itemForm.editingId;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
 
@@ -163,48 +161,29 @@ export default function LifeOsScreen() {
   const canMarkFlexible = (kind === 'meal_plan' || kind === 'shopping') && !dueDate.trim();
   const editingItem = editingItemId ? graph.lifeAdminItems.find((item) => item.id === editingItemId) : undefined;
 
-  const resetRelationshipForm = () => {
-    setEditingRelationshipId(undefined);
-    setPersonName('');
-    setRelationshipLabel('');
-    setBirthday('');
-    setNextContact('');
-    setCadence('');
-  };
-
-  const resetItemForm = () => {
-    setEditingItemId(undefined);
-    setKind('appointment');
-    setTitle('');
-    setDueDate('');
-    setScheduledDate('');
-    setFrequency('none');
-    setFlexible('fixed');
-    setAmount('');
-    setCurrency('');
-  };
-
   const beginRelationshipEdit = (relationship: LifeRelationship) => {
-    const person = peopleById.get(relationship.personId);
-    setEditingRelationshipId(relationship.id);
-    setPersonName(person?.name ?? '');
-    setRelationshipLabel(person?.relationship ?? '');
-    setBirthday(relationship.birthday ?? '');
-    setNextContact(formatDate(relationship.nextContactAt, timezone));
-    setCadence(relationship.cadenceDays ? String(relationship.cadenceDays) : '');
+    const saved = peopleById.get(relationship.personId);
+    personForm.edit(relationship.id, {
+      personName: saved?.name ?? '',
+      relationshipLabel: saved?.relationship ?? '',
+      birthday: relationship.birthday ?? '',
+      nextContact: formatDate(relationship.nextContactAt, timezone),
+      cadence: relationship.cadenceDays ? String(relationship.cadenceDays) : '',
+    });
     setError(undefined);
   };
 
-  const beginItemEdit = (item: LifeAdminItem) => {
-    setEditingItemId(item.id);
-    setKind(item.kind);
-    setTitle(item.title);
-    setDueDate(formatDate(item.dueAt, timezone));
-    setScheduledDate(formatDate(item.startsAt, timezone));
-    setFrequency(item.recurrence.frequency ?? 'none');
-    setFlexible(item.details.flexibleSchedule === true ? 'flexible' : 'fixed');
-    setAmount(item.amountMinor !== undefined ? (item.amountMinor / 100).toFixed(2) : '');
-    setCurrency(item.currency ?? '');
+  const beginItemEdit = (saved: LifeAdminItem) => {
+    itemForm.edit(saved.id, {
+      kind: saved.kind,
+      title: saved.title,
+      dueDate: formatDate(saved.dueAt, timezone),
+      scheduledDate: formatDate(saved.startsAt, timezone),
+      frequency: saved.recurrence.frequency ?? 'none',
+      flexible: saved.details.flexibleSchedule === true ? 'flexible' : 'fixed',
+      amount: saved.amountMinor !== undefined ? (saved.amountMinor / 100).toFixed(2) : '',
+      currency: saved.currency ?? '',
+    });
     setError(undefined);
   };
 
@@ -236,7 +215,7 @@ export default function LifeOsScreen() {
           cadenceDays,
         });
       }
-      resetRelationshipForm();
+      personForm.close();
     } catch (cause) {
       setError(plainError(cause, 'Unable to save relationship.'));
     } finally {
@@ -296,7 +275,7 @@ export default function LifeOsScreen() {
           currency: amountMinor !== undefined ? normalizedCurrency : undefined,
         });
       }
-      resetItemForm();
+      itemForm.close();
     } catch (cause) {
       setError(plainError(cause, 'Unable to save this life-area item.'));
     } finally {
@@ -309,7 +288,7 @@ export default function LifeOsScreen() {
     setBusy(true); setError(undefined);
     try {
       await completeLifeItem(itemId);
-      if (editingItemId === itemId) resetItemForm();
+      if (editingItemId === itemId) itemForm.close();
     } catch (cause) { setError(plainError(cause, 'Unable to complete item.')); }
     finally { setBusy(false); }
   };
@@ -319,7 +298,7 @@ export default function LifeOsScreen() {
     setBusy(true); setError(undefined);
     try {
       await updateLifeItem(itemId, { status: 'cancelled' });
-      if (editingItemId === itemId) resetItemForm();
+      if (editingItemId === itemId) itemForm.close();
     } catch (cause) { setError(plainError(cause, 'Unable to cancel item.')); }
     finally { setBusy(false); }
   };
@@ -359,13 +338,13 @@ export default function LifeOsScreen() {
       <Card tone="accent">
         <CardTitle>{editingRelationshipId ? 'Correct relationship' : 'Protect a relationship'}</CardTitle>
         <Body muted>{editingRelationshipId ? 'Change it here and Radar uses the new details.' : 'Birthdays and contact cadence become proactive Radar signals. This is your own list, not a shared household one.'}</Body>
-        <TextField value={personName} onChangeText={setPersonName} label="Person’s name" />
-        <TextField value={relationshipLabel} onChangeText={setRelationshipLabel} label="Relationship (friend, parent, mentor)" />
-        <TextField value={birthday} onChangeText={setBirthday} label="Birthday · YYYY-MM-DD" />
-        <TextField value={nextContact} onChangeText={setNextContact} label="Next contact · YYYY-MM-DD" />
-        <TextField value={cadence} onChangeText={setCadence} label="Cadence in days · optional" keyboardType="number-pad" />
+        <TextField value={personName} onChangeText={(personName) => personForm.type({ personName })} label="Person’s name" />
+        <TextField value={relationshipLabel} onChangeText={(relationshipLabel) => personForm.type({ relationshipLabel })} label="Relationship (friend, parent, mentor)" />
+        <TextField value={birthday} onChangeText={(birthday) => personForm.type({ birthday })} label="Birthday · YYYY-MM-DD" />
+        <TextField value={nextContact} onChangeText={(nextContact) => personForm.type({ nextContact })} label="Next contact · YYYY-MM-DD" />
+        <TextField value={cadence} onChangeText={(cadence) => personForm.type({ cadence })} label="Cadence in days · optional" keyboardType="number-pad" />
         <Button label={busy ? 'Saving…' : editingRelationshipId ? 'Save corrections' : 'Save relationship'} onPress={() => void saveRelationship()} />
-        {editingRelationshipId ? <Button label="Cancel edit" variant="secondary" onPress={resetRelationshipForm} /> : null}
+        {editingRelationshipId ? <Button label="Cancel edit" variant="secondary" onPress={personForm.close} /> : null}
       </Card>
 
       {graph.lifeRelationships.length ? (
@@ -393,30 +372,30 @@ export default function LifeOsScreen() {
       <Card>
         <CardTitle>{editingItemId ? 'Correct life-area item' : 'Add something APM should carry'}</CardTitle>
         {editingItemId ? <Body muted>Change it here and Today and Radar use the new details.</Body> : null}
-        <ChoiceRow options={kinds} value={kind} onChange={(next) => { setKind(next); if (!recurringKinds.has(next)) setFrequency('none'); }} />
-        <TextField value={title} onChangeText={setTitle} label="What needs to be handled?" />
+        <ChoiceRow options={kinds} value={kind} onChange={(next) => itemForm.type(recurringKinds.has(next) ? { kind: next } : { kind: next, frequency: 'none' })} />
+        <TextField value={title} onChangeText={(title) => itemForm.type({ title })} label="What needs to be handled?" />
         {editingItem?.startsAt || kind === 'shopping' || kind === 'meal_plan' ? (
-          <TextField value={scheduledDate} onChangeText={setScheduledDate} label="Scheduled date · YYYY-MM-DD" />
+          <TextField value={scheduledDate} onChangeText={(scheduledDate) => itemForm.type({ scheduledDate })} label="Scheduled date · YYYY-MM-DD" />
         ) : null}
-        <TextField value={dueDate} onChangeText={setDueDate} label="Due date · YYYY-MM-DD · optional" />
+        <TextField value={dueDate} onChangeText={(dueDate) => itemForm.type({ dueDate })} label="Due date · YYYY-MM-DD · optional" />
         {canMarkFlexible && scheduledDate.trim() ? <>
           <Muted>Can this task move to another day on your approval?</Muted>
-          <ChoiceRow options={[{ id: 'fixed', label: 'Keep it here' }, { id: 'flexible', label: 'Can move' }]} value={flexible} onChange={setFlexible} />
+          <ChoiceRow options={[{ id: 'fixed', label: 'Keep it here' }, { id: 'flexible', label: 'Can move' }]} value={flexible} onChange={(flexible) => itemForm.type({ flexible })} />
         </> : null}
         {kind === 'bill' || kind === 'subscription' ? (
           <View style={uiStyles.stackSm}>
-            <TextField value={amount} onChangeText={setAmount} label="Amount · optional" keyboardType="decimal-pad" />
-            <TextField value={currency} onChangeText={setCurrency} autoCapitalize="characters" label="Currency · e.g. USD" />
+            <TextField value={amount} onChangeText={(amount) => itemForm.type({ amount })} label="Amount · optional" keyboardType="decimal-pad" />
+            <TextField value={currency} onChangeText={(currency) => itemForm.type({ currency })} autoCapitalize="characters" label="Currency · e.g. USD" />
           </View>
         ) : null}
         {recurringKinds.has(kind) ? (
           <>
             <Muted>Repeat after completion</Muted>
-            <ChoiceRow options={(['none','daily','weekly','monthly','yearly'] as const).map((item) => ({ id: item, label: item[0]!.toUpperCase() + item.slice(1) }))} value={frequency} onChange={setFrequency} />
+            <ChoiceRow options={(['none','daily','weekly','monthly','yearly'] as const).map((item) => ({ id: item, label: item[0]!.toUpperCase() + item.slice(1) }))} value={frequency} onChange={(frequency) => itemForm.type({ frequency })} />
           </>
         ) : null}
         <Button label={busy ? 'Saving…' : editingItemId ? 'Save corrections' : 'Add to life areas'} onPress={() => void saveItem()} />
-        {editingItemId ? <Button label="Cancel edit" variant="secondary" onPress={resetItemForm} /> : null}
+        {editingItemId ? <Button label="Cancel edit" variant="secondary" onPress={itemForm.close} /> : null}
       </Card>
 
       <SectionTitle>Open loops</SectionTitle>

@@ -39,6 +39,8 @@ import { fetchYearPlan, saveYearPlan, type StoredYearPlanView } from '../src/api
 import { plainError } from '../src/api/errors';
 import { useLifeGraph } from '../src/state/lifeGraph';
 import { useSession } from '../src/state/session';
+import { keepDraft, readDraft } from '../src/state/keptCopy';
+import * as haptics from '../src/haptics';
 import { AREA_OPTIONS, areaDisplay } from '../src/content/areas';
 import { shortDate } from '../src/content/words';
 import {
@@ -95,7 +97,8 @@ function OnePage({ plan }: { plan: OnePagePlan }) {
 }
 
 export default function PlanYearScreen() {
-  const { accessToken } = useSession();
+  const { accessToken, user } = useSession();
+  const owner = user?.id;
   const { todayLoop, coachAccess, perform } = useLifeGraph();
   const startDate = todayLoop?.date ?? new Date().toISOString().slice(0, 10);
   const [loaded, setLoaded] = useState<'loading' | 'ready' | 'failed'>('loading');
@@ -121,6 +124,14 @@ export default function PlanYearScreen() {
   }, [accessToken]);
   useEffect(() => { void load(); }, [load]);
 
+  // The session is 25 minutes of typing: every answer is on the phone until the server has the plan.
+  useEffect(() => {
+    if (!inSession) return;
+    const words = [...Object.values(draft.lookBack), ...draft.goals.flatMap((g) => [g.title, g.why, ...g.milestones, g.habitTitle])].filter((w) => w.trim()).join('\n');
+    keepDraft(owner, 'plan-year', words ? { draft, index } : undefined, { label: 'Your 12 month plan', words });
+  }, [inSession, draft, index, owner]);
+  const unfinished = readDraft<{ draft: YearPlanDraft; index: number }>(owner, 'plan-year');
+
   const steps = stepsFor(draft);
   const step: Step = steps[Math.min(index, steps.length - 1)]!;
   const problem = stepProblem(step, draft);
@@ -135,13 +146,14 @@ export default function PlanYearScreen() {
       const outcome = await saveYearPlanOnce(toRequest(draft, requestId.current, confirmPivot), (body) => perform((token) => saveYearPlan(body, token)));
       if (outcome.kind === 'patience') setPatience(outcome.message);
       else if (outcome.kind === 'refused') setProblems(outcome.problems);
-      else { setStored(outcome.response.yearPlan); setInSession(false); setPatience(undefined); requestId.current = undefined; }
+      else { keepDraft(owner, 'plan-year', undefined, { label: '', words: '' }); setStored(outcome.response.yearPlan); setInSession(false); setPatience(undefined); requestId.current = undefined; haptics.success(); }
     } catch (cause) {
+      haptics.error();
       setSaveError(plainError(cause, 'Your plan was not saved. Your answers are still here; try again.'));
     } finally { setSaving(false); }
   };
 
-  const startSession = () => { setDraftState(emptyDraft()); setIndex(0); setInSession(true); setPatience(undefined); setProblems([]); setSaveError(undefined); requestId.current = undefined; };
+  const startSession = () => { setDraftState(unfinished?.draft ?? emptyDraft()); setIndex(unfinished?.index ?? 0); setInSession(true); setPatience(undefined); setProblems([]); setSaveError(undefined); requestId.current = undefined; };
 
   if (!inSession) {
     if (loaded === 'loading') return <Screen><LoadingState label="Opening your plan…" /></Screen>;
@@ -151,7 +163,7 @@ export default function PlanYearScreen() {
           <OnePage plan={stored.onePage} />
           <Button label="Share my plan" icon="share" variant="secondary" onPress={() => void Share.share({ message: onePagePlanText(stored.onePage) })} />
           <Button label="Open Today" onPress={() => router.navigate('/(tabs)/today')} />
-          <LinkButton label="Plan a new 12 months" onPress={startSession} />
+          <LinkButton label={unfinished ? 'Carry on with your new plan' : 'Plan a new 12 months'} onPress={startSession} />
         </Screen>
       );
     }
@@ -160,7 +172,7 @@ export default function PlanYearScreen() {
         {loaded === 'failed' ? <ErrorState message="Your saved plan could not be opened right now, so it is not shown here." onRetry={() => void load()} /> : null}
         <Card tone="feature">
           <Body>An honest look back at the last 12 months. Then up to three goals, each with a milestone for every quarter, a small daily habit and focus blocks on the days you pick. You leave with one page in your own words, and quarter 1 starts in Today.</Body>
-          <Button label="Start the session" large onPress={startSession} />
+          <Button label={unfinished ? 'Carry on where you left off' : 'Start the session'} large onPress={startSession} />
           {coachAccess?.liveCalls ? <Button label="Talk it through with your coach on a call" icon="phone" variant="secondary" onPress={() => router.navigate({ pathname: '/(tabs)/apm', params: { call: 'plan_year' } })} /> : null}
         </Card>
         <Muted>{COACH_AI_DISCLOSURE_LINE}</Muted>

@@ -12,6 +12,7 @@ import {
 } from '../../../src/components/ui';
 import { exportMyData, requestDeletion } from '../../../src/api/apmApi';
 import { forgetPartnerRef } from '../../../src/billing/partnerRef';
+import { clearKept } from '../../../src/state/keptCopy';
 import { router } from 'expo-router';
 import { useSession } from '../../../src/state/session';
 import { plainError } from '../../../src/api/errors';
@@ -51,6 +52,7 @@ export default function ExportDeleteScreen() {
     try {
       await requestDeletion(accessToken);
       forgetPartnerRef();
+      clearKept();
       await signOut().catch(() => undefined);
       router.replace({ pathname: '/welcome', params: { deleted: '1' } });
     } catch (cause) {

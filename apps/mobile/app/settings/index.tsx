@@ -15,6 +15,7 @@ import { openExternal } from '../../src/links/external';
 import { LEGAL_LINKS } from '../../src/links/legal';
 import { TrustLine } from '../../src/billing/TrustLine';
 import { forgetPartnerRef } from '../../src/billing/partnerRef';
+import { clearKept } from '../../src/state/keptCopy';
 
 
 /** Her plan by its ONE display name (ADR-0006); never retyped here. */
@@ -88,6 +89,7 @@ export default function SettingsScreen() {
     try {
       await requestDeletion(accessToken);
       forgetPartnerRef();
+      clearKept();
       await signOut().catch(() => undefined);
       router.replace({ pathname: '/welcome', params: { deleted: '1' } });
     } catch (cause) { setError(plainError(cause, 'Deletion was not requested. Check your connection and try again.')); }
@@ -109,7 +111,7 @@ export default function SettingsScreen() {
 
       <SectionTitle>Your plan</SectionTitle>
       {status === 'signed_in' ? (
-        <ListRow icon="credit-card" title={planSummary(product?.entitlement) ?? planWaitingWords(planUnread)} detail="See your plan, billing and renewal." onPress={() => router.push('/settings/plan')} />
+        <ListRow icon="credit-card" title={planSummary(product?.entitlement) ?? planWaitingWords(planUnread)} detail={!product && planUnread ? 'Open it to try again.' : 'See your plan, billing and renewal.'} onPress={() => router.push('/settings/plan')} />
       ) : null}
       <Card>
         <CardTitle>{planTitle(entitlement?.plan, usable)}</CardTitle>

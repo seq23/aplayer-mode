@@ -18,6 +18,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Feather from '@expo/vector-icons/Feather';
+import * as haptics from '../haptics';
 import { elevation, radius, spacing, tap, useTheme, useThemedStyles, type Palette, type SpaceKey, type Theme, type TypeKey } from '../theme';
 
 /**
@@ -268,6 +269,7 @@ export function Button({ label, onPress, variant = 'primary', disabled = false, 
   const press = () => {
     if (asWebLink) return; // the browser follows the link itself; opening it here too would open it twice
     if (inFlight.current || working || disabled) return;
+    if (v === 'primary' || v === 'accent') haptics.tap(); // the main buttons only
     const result = onPress();
     if (result && typeof (result as Promise<unknown>).then === 'function') {
       inFlight.current = true;

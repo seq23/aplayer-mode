@@ -54,6 +54,9 @@ import { ReportThis } from '../../src/components/ReportThis';
 import { areaDisplay, areaShort } from '../../src/content/areas';
 import { BedRoutineToday, CoachingModeChips, PillarRollUpLine, PracticesToday, QuickTaps, SaveAccountBanner } from '../../src/components/today/FirstRunCards';
 import { useSession } from '../../src/state/session';
+import { useDraft } from '../../src/state/useDraft';
+import * as haptics from '../../src/haptics';
+import { SavedToday } from '../../src/components/SavedToday';
 import { useConsent } from '../../src/state/consent';
 import { sourceAccountLabel } from '../../src/integrations/accounts';
 import { hasDailyLoopAccess, isStandaloneCoachUser, noPlanCopy, standaloneOsOptInCopy } from '../../src/billing/access';
@@ -72,7 +75,10 @@ function timeLabel(value?: string) {
 
 export default function TodayScreen() {
   const { graph, todayPlan, modeState, todayLoop, coachAccess, productPlan, completeNextAction, isDurable, syncStatus, refresh, perform } = useLifeGraph();
-  const { accessToken } = useSession();
+  // Tonight's words are on the phone as they are typed, under the day they belong to.
+  const closeNote = useDraft(`close-note:${todayLoop?.agenda.date}`, '', 'Note for today', (words) => words);
+  const carry = useDraft(`close-carry:${todayLoop?.agenda.date}`, '', 'To carry to tomorrow', (words) => words);
+  const { accessToken, user } = useSession();
   const [busy, setBusy] = useState(false);
   const [busyActionId, setBusyActionId] = useState<string>();
   // Which agenda item is saving: only THAT card says "Recording…" (docs/35 E22).
@@ -84,8 +90,6 @@ export default function TodayScreen() {
   const [notice, setNotice] = useState<string>();
   const [decision, setDecision] = useState<'promote' | 'maintain' | 'park'>();
   const [decisionReason, setDecisionReason] = useState('');
-  const [closeNote, setCloseNote] = useState('');
-  const [carry, setCarry] = useState('');
   const [pillarScores, setPillarScores] = useState<Record<string, 'hit' | 'partial' | 'miss'>>({});
   const [verdictOverride, setVerdictOverride] = useState<'full_day' | 'mvd' | 'miss'>();
   const agenda = todayLoop?.agenda;
@@ -241,10 +245,14 @@ export default function TodayScreen() {
       await perform((token) => closeToday({
         pillarReview: pillarReview.length ? pillarReview : [{ pillar: 'work', score: 'miss' }],
         ...(!todayLoop.checkedIn ? { verdict: 'miss' as const } : verdictOverride ? { verdict: verdictOverride } : {}),
-        ...(closeNote.trim() ? { note: closeNote.trim() } : {}),
-        ...(carry.trim() ? { carryForward: carry.trim() } : {}),
+        ...(closeNote.value.trim() ? { note: closeNote.value.trim() } : {}),
+        ...(carry.value.trim() ? { carryForward: carry.value.trim() } : {}),
       }, token));
+      closeNote.sent(closeNote.value);
+      carry.sent(carry.value);
+      haptics.success();
     } catch (error) {
+      haptics.error();
       setActionError(plainError(error, 'The day did not close. Try again.'));
     } finally { setClosing(false); }
   };
@@ -271,6 +279,7 @@ export default function TodayScreen() {
       {!isDurable || (syncStatus === 'error' && !todayLoop) ? (
         <ErrorState title="APM can't reach your account right now." message="Nothing is lost. Check your connection, then try again." onRetry={() => void refresh().catch(() => undefined)} />
       ) : null}
+      {syncStatus === 'error' && !todayLoop && !graph.personalOS ? <SavedToday owner={user?.id} /> : null}
 
       {graph.personalOS && !loopOpen ? (
         <Card tone="feature">
@@ -537,8 +546,8 @@ export default function TodayScreen() {
                   <Body muted>{`You marked ${doneCount} of ${planItemCount} things done today.`}</Body>
                 </>
               ) : <Body muted>No energy check today, so the day closes as missed. That's fine: tomorrow starts as a light day.</Body>}
-              <TextField value={closeNote} onChangeText={setCloseNote} placeholder="A note for today (optional)" multiline />
-              <TextField label="One item to carry to tomorrow (optional)" value={carry} onChangeText={setCarry} placeholder="e.g. Book the gym induction for Thursday" />
+              <TextField value={closeNote.value} onChangeText={closeNote.type} placeholder="A note for today (optional)" multiline />
+              <TextField label="One item to carry to tomorrow (optional)" value={carry.value} onChangeText={carry.type} placeholder="e.g. Book the gym induction for Thursday" />
               <Button label={closing ? 'Closing…' : 'Close the day'} busy={closing} onPress={() => submitClose()} />
             </Disclosure>
           ) : null}
