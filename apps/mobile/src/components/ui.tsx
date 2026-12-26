@@ -116,8 +116,8 @@ export function Display({ children }: { children: ReactNode }) { return <Txt var
 export function QuestionTitle({ children }: { children: ReactNode }) { return <Txt variant="question" role="header">{children}</Txt>; }
 export function Heading({ children }: { children: ReactNode }) { return <Txt variant="heading" role="header">{children}</Txt>; }
 export function CardTitle({ children, tone }: { children: ReactNode; tone?: Tone }) { return <Txt variant="cardTitle" tone={tone} flex>{children}</Txt>; }
-export function Body({ children, muted = false, strong = false, tone, align }: { children: ReactNode; muted?: boolean; strong?: boolean; tone?: Tone; align?: 'left' | 'center' }) {
-  return <Txt variant={strong ? 'bodyStrong' : 'body'} tone={tone ?? (muted ? 'inkMuted' : 'ink')} align={align}>{children}</Txt>;
+export function Body({ children, muted = false, strong = false, tone, align, live = false }: { children: ReactNode; live?: boolean; muted?: boolean; strong?: boolean; tone?: Tone; align?: 'left' | 'center' }) {
+  return <Txt variant={strong ? 'bodyStrong' : 'body'} tone={tone ?? (muted ? 'inkMuted' : 'ink')} align={align} live={live}>{children}</Txt>;
 }
 /** A coach's initials inside a large call portrait (Outfit, display size). */
 export function Initials({ children, tone = 'onAccent' }: { children: ReactNode; tone?: Tone }) { return <Txt variant="display" tone={tone}>{children}</Txt>; }
@@ -752,7 +752,7 @@ export function LoadingState({ label }: { label: string }) {
   );
 }
 
-export function ErrorState({ title, message, onRetry, retryLabel = 'Try again' }: { title?: string; message: string; onRetry?: () => void; retryLabel?: string }) {
+export function ErrorState({ title, message, onRetry, retryLabel = 'Try again', action }: { title?: string; message: string; onRetry?: () => void; retryLabel?: string; action?: ReactNode }) {
   return (
     <Card tone="danger">
       <Row gap="xs" align="flex-start">
@@ -764,7 +764,7 @@ export function ErrorState({ title, message, onRetry, retryLabel = 'Try again' }
           </Stack>
         </Fill>
       </Row>
-      {onRetry ? <Button label={retryLabel} variant="secondary" icon="refresh-cw" onPress={onRetry} /> : null}
+      {action ?? (onRetry ? <Button label={retryLabel} variant="secondary" icon="refresh-cw" onPress={onRetry} /> : null)}
     </Card>
   );
 }

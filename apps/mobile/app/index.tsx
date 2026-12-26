@@ -1,12 +1,12 @@
 import { Redirect } from 'expo-router';
-import { useState } from 'react';
 import { SavedToday } from '../src/components/SavedToday';
-import { Body, Button, Card, CardTitle, LoadingState, Screen } from '../src/components/ui';
+import { Body, Card, CardTitle, LoadingState, Screen } from '../src/components/ui';
 import { savedPlan } from '../src/state/keptCopy';
 import { useLifeGraph } from '../src/state/lifeGraph';
 import { useSession } from '../src/state/session';
 import { useIntake } from '../src/intake/store';
 import { landingRouteFor } from '../src/billing/access';
+import { TryAgain, useTryAgain } from '../src/components/tryAgain';
 
 /**
  * Where the app opens: an installed OS → Today; a standalone Virtual AI Coach
@@ -17,8 +17,7 @@ export default function Index() {
   const { status, user } = useSession();
   const { graph, coachAccess, syncStatus, syncError, refresh } = useLifeGraph();
   const { draft } = useIntake();
-  // With no connection a retry fails at once and this screen comes back unchanged, so it says it tried.
-  const [retried, setRetried] = useState(false);
+  const retry = useTryAgain(syncStatus === 'ready');
   const started = Object.keys(draft.answers).length > 0;
   // An OS installed from this phone: setup is finished, so an outage must never reopen it (docs/35 E1).
   const installedHere = draft.installedVersion !== undefined && draft.installedVersion !== null;
@@ -34,8 +33,7 @@ export default function Index() {
           <CardTitle>Everything on this phone is safe.</CardTitle>
           <Body muted>{syncError?.includes('configured') ? 'Setup isn\'t finished on this build.' : 'Check your connection and try again.'}</Body>
         </Card>
-        <Button label="Try again" onPress={() => { setRetried(true); void refresh().catch(() => undefined); }} />
-        {retried ? <Body muted>{'We tried again and still couldn\'t reach it.'}</Body> : null}
+        <TryAgain retry={retry} onPress={refresh} />
         <SavedToday owner={user?.id} />
       </Screen>
     );

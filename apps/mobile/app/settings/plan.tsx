@@ -13,6 +13,7 @@ import { PLAN_SCREEN } from '../../src/content/sell';
 import { PLAN_STATUS_WORDS as STATUS_WORDS } from '../../src/billing/planSummary';
 import { useSession } from '../../src/state/session';
 import { CINDY_CHARACTER_NOTICE, COACH_AI_DISCLOSURE_LINE } from '@apm/policy';
+import { TryAgain, useTryAgain } from '../../src/components/tryAgain';
 
 function formatDate(iso: string | null | undefined): string {
   if (!iso) return '—';
@@ -28,6 +29,7 @@ export default function PlanScreen() {
   // The plan answer that never came: said on the top card, with the way to ask again.
   const [planError, setPlanError] = useState<string>();
   const [attempt, setAttempt] = useState(0);
+  const retry = useTryAgain(Boolean(product?.entitlement));
 
   const entitlement = product?.entitlement;
   const billing = product?.billing ?? null;
@@ -68,7 +70,7 @@ export default function PlanScreen() {
         {!entitlement && planError ? (
           <>
             <Body>{planError}</Body>
-            <Button label="Try again" variant="secondary" onPress={() => { setPlanError(undefined); setAttempt((n) => n + 1); }} />
+            <TryAgain retry={retry} variant="secondary" onPress={() => { setPlanError(undefined); setAttempt((n) => n + 1); }} />
           </>
         ) : null}
         {entitlement ? (

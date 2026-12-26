@@ -2,12 +2,14 @@ import { useEffect, useState } from 'react';
 import type { CalendarEvent } from '@apm/domain';
 import { fetchFlexibleCalendarEvents, setAutopilotEventFlexible } from '../api/apmApi';
 import { Body, Button, Card, CardTitle, ErrorState, KeyValue } from './ui';
+import { TryAgain, useTryAgain } from './tryAgain';
 
 export function CalendarFlexibility({ events, accessToken }: { events: CalendarEvent[]; accessToken: string }) {
   const [marked, setMarked] = useState<string[]>();
   const [pending, setPending] = useState<string>();
   const [error, setError] = useState<string>();
   const [reload, setReload] = useState(0);
+  const retry = useTryAgain(marked !== undefined);
 
   useEffect(() => {
     let active = true;
@@ -36,7 +38,7 @@ export function CalendarFlexibility({ events, accessToken }: { events: CalendarE
     <CardTitle>Which block can move?</CardTitle>
     <Body muted>Mark a block flexible so APM can propose a new time. It takes a separate approval to move it.</Body>
     {error ? <ErrorState message={error} /> : null}
-    {marked === undefined && error ? <Button label="Try again" variant="secondary" onPress={() => { setError(undefined); setReload(reload + 1); }} /> : null}
+    {marked === undefined && error ? <TryAgain retry={retry} variant="secondary" onPress={() => { setError(undefined); setReload(reload + 1); }} /> : null}
     {marked === undefined && !error ? <Body muted>Checking your calendar preferences…</Body> : null}
     {marked ? events.map((event) => <Card key={event.id} tone="muted">
       <KeyValue label={event.title} value={marked?.includes(event.id) ? 'Flexible' : 'Keep its time'} />

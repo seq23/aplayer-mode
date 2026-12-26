@@ -3,7 +3,7 @@
 // React's renderer, the phone's storage and the server are stand-ins.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile , readdir, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -26,7 +26,7 @@ const stubs = {
   storage: `export const readSync = (k) => globalThis.__kept.get(k);
     export const writeSync = (k, v) => { globalThis.__kept.set(k, v); };
     export const removeSync = (k) => { globalThis.__kept.delete(k); };`,
-  ui: names('Body Button Card CardTitle ChoiceRow ErrorState KeyValue Label ListRow LoadingState Muted Screen SectionTitle TextField Toast'),
+  ui: names('Body Button Card CardTitle ChoiceRow ErrorState KeyValue Label LinkButton ListRow LoadingState Muted Screen SectionTitle TextField Toast'),
   store: `export const useIntake = () => ({ draft: { answers: {} } });`,
   session: `export const useSession = () => globalThis.__world.session;`,
   lifeGraph: `export const useLifeGraph = () => globalThis.__world.lifeGraph ?? ({ graph: { identity: {} }, refresh: async () => {} });`,
@@ -229,15 +229,118 @@ for (const [screen, label] of [['exportDelete', 'export and delete'], ['settings
   });
 }
 
-test('Try again that fails at once still answers the tap', async (t) => {
+/** The screen's Try again button, mounted the way a phone would hold it. */
+function tryAgainOn(t, screen) {
+  const element = () => elements(screen.render()).find((n) => typeof n.type === 'function' && n.type.name === 'TryAgain');
+  const props = { ...element().props };
+  const button = mount(element().type, props);
+  const look = () => { Object.assign(props, element()?.props); return button.render(); };
+  return {
+    words: () => said(look()).join(' '),
+    busy: () => elements(look()).find((n) => n.type === 'Button').props.busy,
+    press: () => elements(look()).find((n) => n.type === 'Button').props.onPress(),
+    wait: async (ms) => { await tick(); t.mock.timers.tick(ms); await tick(); },
+  };
+}
+const STILL = /We tried again and still couldn't reach it\./;
+
+test('Try again that fails at once still answers the tap, the second time too', async (t) => {
+  phone(t);
+  let tries = 0;
+  const world = { graph: { identity: {} }, syncStatus: 'error', refresh: async () => { tries += 1; throw new Error('offline'); } };
+  globalThis.__world = { session: { status: 'signed_in', user: { id: 'u1' } }, lifeGraph: world };
+  const { default: Home } = await load('home');
+  const button = tryAgainOn(t, mount(Home));
+  assert.doesNotMatch(button.words(), STILL);
+  for (const round of [1, 2]) {
+    button.press();
+    await tick();
+    assert.equal(tries, round);
+    assert.equal(button.busy(), true, `tap ${round}: the button shows it is working`);
+    assert.doesNotMatch(button.words(), STILL, `tap ${round}: nothing is claimed while it shows working`);
+    await button.wait(400);
+    assert.equal(button.busy(), false);
+    assert.match(button.words(), STILL);
+  }
+});
+
+test('a screen that swaps to loading during the try brings the button back still working', async (t) => {
   phone(t);
   const world = { graph: { identity: {} }, syncStatus: 'error', refresh: async () => { throw new Error('offline'); } };
   globalThis.__world = { session: { status: 'signed_in', user: { id: 'u1' } }, lifeGraph: world };
   const { default: Home } = await load('home');
   const view = mount(Home);
-  const before = said(view.out).join(' ');
-  assert.doesNotMatch(before, /We tried again/);
-  elements(view.out).find((n) => n.props.label === 'Try again').props.onPress();
+  tryAgainOn(t, view).press();
   await tick();
-  assert.match(said(view.render()).join(' '), /We tried again and still couldn't reach it\./);
+  const back = tryAgainOn(t, view); // a new button, as after the loading screen
+  assert.equal(back.busy(), true, 'the new button still shows the try');
+  assert.doesNotMatch(back.words(), STILL);
+  await back.wait(400);
+  assert.equal(back.busy(), false);
+  assert.match(back.words(), STILL);
+});
+
+test('Try again says nothing while a slow try is still going', async (t) => {
+  phone(t);
+  let fail;
+  const world = { graph: { identity: {} }, syncStatus: 'error', refresh: () => new Promise((_, reject) => { fail = reject; }) };
+  globalThis.__world = { session: { status: 'signed_in', user: { id: 'u1' } }, lifeGraph: world };
+  const { default: Home } = await load('home');
+  const button = tryAgainOn(t, mount(Home));
+  button.press();
+  await button.wait(20_000);
+  assert.equal(button.busy(), true);
+  assert.doesNotMatch(button.words(), STILL);
+  fail(new Error('offline'));
+  await tick();
+  assert.equal(button.busy(), false);
+  assert.match(button.words(), STILL);
+});
+
+test('an error cleared as the try starts does not count as having loaded', async (t) => {
+  phone(t);
+  const world = { graph: { identity: {} }, syncStatus: 'error', refresh: async () => {} };
+  globalThis.__world = { session: { status: 'signed_in', user: { id: 'u1' } }, lifeGraph: world };
+  const { default: Home } = await load('home');
+  const view = mount(Home);
+  const button = tryAgainOn(t, view);
+  button.press();
+  world.syncStatus = 'ready';
+  view.render();
+  world.syncStatus = 'error';
+  await button.wait(400);
+  assert.match(button.words(), STILL);
+});
+
+test('once it has loaded, a later failure does not claim a try that never happened', async (t) => {
+  phone(t);
+  const world = { graph: { identity: {} }, syncStatus: 'error', refresh: async () => {} };
+  globalThis.__world = { session: { status: 'signed_in', user: { id: 'u1' } }, lifeGraph: world };
+  const { default: Home } = await load('home');
+  const view = mount(Home);
+  const button = tryAgainOn(t, view);
+  button.press();
+  await button.wait(400);
+  assert.match(button.words(), STILL);
+  world.syncStatus = 'ready';
+  view.render();
+  world.syncStatus = 'error';
+  view.render();
+  assert.doesNotMatch(button.words(), STILL);
+});
+
+// The screens have no stand-in here, so this reads them: a retry added or put back by hand is named.
+test('every Try again on every screen is the shared one', async () => {
+  const bare = [];
+  const shared = [];
+  for (const dir of ['app', 'src']) {
+    for (const file of await readdir(join(appDir, dir), { recursive: true })) {
+      if (!file.endsWith('.tsx') || file.endsWith('tryAgain.tsx')) continue;
+      const source = await readFile(join(appDir, dir, file), 'utf8');
+      if (/<(Button|LinkButton)\b[^>]*label=(\{JOIN_COPY\.tryAgain\}|"Try again")|onRetry=\{(?!staleConflict|onRetry)/.test(source.replace(/=>/g, ''))) bare.push(`${dir}/${file}`);
+      if (source.includes('<TryAgain')) shared.push(`${dir}/${file}`);
+    }
+  }
+  assert.deepEqual(bare, []);
+  assert.ok(shared.includes('app/review.tsx') && shared.includes('app/(tabs)/today.tsx'), shared.join(', '));
 });

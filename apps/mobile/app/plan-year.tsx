@@ -58,6 +58,7 @@ import {
   type Step,
   type YearPlanDraft,
 } from '../src/yearPlan/flow';
+import { TryAgain, useTryAgain } from '../src/components/tryAgain';
 
 const WEEKDAYS: Array<{ id: Weekday; label: string }> = [
   { id: 1, label: 'Mon' }, { id: 2, label: 'Tue' }, { id: 3, label: 'Wed' }, { id: 4, label: 'Thu' }, { id: 5, label: 'Fri' }, { id: 6, label: 'Sat' }, { id: 0, label: 'Sun' },
@@ -102,6 +103,7 @@ export default function PlanYearScreen() {
   const { todayLoop, coachAccess, perform } = useLifeGraph();
   const startDate = todayLoop?.date ?? new Date().toISOString().slice(0, 10);
   const [loaded, setLoaded] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const retry = useTryAgain(loaded === 'ready');
   const [stored, setStored] = useState<StoredYearPlanView | null>(null);
   const [inSession, setInSession] = useState(false);
   const [draft, setDraftState] = useState<YearPlanDraft>(emptyDraft);
@@ -169,7 +171,7 @@ export default function PlanYearScreen() {
     }
     return (
       <Screen title="Plan your next 12 months." subtitle="A session with your executive coach, any month you like. About 25 minutes.">
-        {loaded === 'failed' ? <ErrorState message="Your saved plan could not be opened right now, so it is not shown here." onRetry={() => void load()} /> : null}
+        {loaded === 'failed' ? <ErrorState message="Your saved plan could not be opened right now, so it is not shown here." action={<TryAgain retry={retry} variant="secondary" icon="refresh-cw" onPress={load} />} /> : null}
         <Card tone="feature">
           <Body>An honest look back at the last 12 months. Then up to three goals, each with a milestone for every quarter, a small daily habit and focus blocks on the days you pick. You leave with one page in your own words, and quarter 1 starts in Today.</Body>
           <Button label={unfinished ? 'Carry on where you left off' : 'Start the session'} large onPress={startSession} />

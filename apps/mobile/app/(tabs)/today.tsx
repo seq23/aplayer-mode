@@ -66,6 +66,7 @@ import { plainError } from '../../src/api/errors';
 import { askForRatingAfterWin } from '../../src/askForRating';
 import { greetingLine, hourIn, todayLine } from '../../src/content/greeting';
 import { GATE_WORDS, ITEM_KIND_WORDS, MODE_WORDS, TODAY_COPY, VERDICT_WORDS, lockedLines, radarTag, shortDate, todaySubtitle, wordFor } from '../../src/content/words';
+import { TryAgain, useTryAgain } from '../../src/components/tryAgain';
 
 function timeLabel(value?: string) {
   if (!value) return undefined;
@@ -75,6 +76,7 @@ function timeLabel(value?: string) {
 
 export default function TodayScreen() {
   const { graph, todayPlan, modeState, todayLoop, coachAccess, productPlan, completeNextAction, isDurable, syncStatus, refresh, perform } = useLifeGraph();
+  const retry = useTryAgain(syncStatus === 'ready');
   // Tonight's words are on the phone as they are typed, under the day they belong to.
   const closeNote = useDraft(`close-note:${todayLoop?.agenda.date}`, '', 'Note for today', (words) => words);
   const carry = useDraft(`close-carry:${todayLoop?.agenda.date}`, '', 'To carry to tomorrow', (words) => words);
@@ -277,7 +279,7 @@ export default function TodayScreen() {
       <SaveAccountBanner />
 
       {!isDurable || (syncStatus === 'error' && !todayLoop) ? (
-        <ErrorState title="APM can't reach your account right now." message="Nothing is lost. Check your connection, then try again." onRetry={() => void refresh().catch(() => undefined)} />
+        <ErrorState title="APM can't reach your account right now." message="Nothing is lost. Check your connection, then try again." action={<TryAgain retry={retry} variant="secondary" icon="refresh-cw" onPress={refresh} />} />
       ) : null}
       {syncStatus === 'error' && !todayLoop && !graph.personalOS ? <SavedToday owner={user?.id} /> : null}
 

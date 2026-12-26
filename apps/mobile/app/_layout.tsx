@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Stack, usePathname, type ErrorBoundaryProps } from 'expo-router';
 import { useEffect } from 'react';
 import { Platform, StatusBar } from 'react-native';
@@ -17,15 +18,21 @@ WebBrowser.maybeCompleteAuthSession();
 import { ThemeProvider, useTheme } from '../src/theme';
 import { noteAppOpened } from '../src/askForRating';
 import { capturePartnerRef } from '../src/billing/partnerRef';
+import { TryAgain } from '../src/components/tryAgain';
 
 // Website: keep a partner link's code before any screen can redirect the address away (docs/43).
 capturePartnerRef();
 
+// A screen that throws again brings up a fresh copy of the page below, so the tap is remembered here.
+let crashRetriedAt = 0;
+
 /** Any screen that throws lands here, never on a blank page. It reads nothing saved: that may be what broke. */
 export function ErrorBoundary({ retry }: ErrorBoundaryProps) {
+  const [tried] = useState(() => Date.now() - crashRetriedAt < 3_000);
+  const again = { tried, mark: () => { crashRetriedAt = Date.now(); } };
   return (
     <Screen title="Something went wrong" fullBleed>
-      <ErrorState message="This screen did not open. Try again; if it keeps happening, close the app and open it again." onRetry={() => void retry()} />
+      <ErrorState message="This screen did not open. Try again; if it keeps happening, close the app and open it again." action={<TryAgain retry={again} still="We tried again and it still did not open." variant="secondary" icon="refresh-cw" onPress={retry} />} />
     </Screen>
   );
 }
