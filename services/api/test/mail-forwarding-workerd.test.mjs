@@ -40,6 +40,7 @@ const ON = {
   MAIL_FORWARDING_INGEST: 'true',
 };
 const OFF = { ...ON, MAIL_FORWARDING_INGEST: 'false' };
+const testing = (...ids) => ({ ...ON, MAIL_FORWARDING_INGEST: 'test', MAIL_FORWARDING_TEST_USERS: ids.join(',') });
 
 let h; let mf;
 /** What the outside world does this test: the model's answer and which part is down. */
@@ -416,15 +417,72 @@ test('the whole path with forwarding on: consent first, an address, a forwarded 
 test('switched off, nothing runs: no database call, no read, no model; leaving still works', async () => {
   const user = await member();
   reset({ signals: [ask()], subscriptions: [] });
-  for (const env of [OFF, { ...ON, MAIL_FORWARDING_INGEST: undefined }, { ...ON, MAIL_FORWARDING_INGEST: 'TRUE ' }]) {
+  for (const env of [OFF, { ...ON, MAIL_FORWARDING_INGEST: undefined }, { ...ON, MAIL_FORWARDING_INGEST: 'TRUE ' }, { ...testing(user.id), MAIL_FORWARDING_INGEST: 'Test' }]) {
     const out = await send(user, forward(user, BODY), { env });
     assert.deepEqual([out.rejected, out.read], ['This address does not accept mail.', false]);
   }
   assert.equal(world.fetches, 0);
   assert.equal((await route(user, 'POST', '/v1/mail-forwarding', undefined, OFF)).status, 409);
   assert.equal((await route(user, 'GET', '/v1/mail-forwarding', undefined, OFF)).body.available, false);
+  // A misspelled value is off for a listed account too.
+  const loose = { ...testing(user.id), MAIL_FORWARDING_INGEST: 'Test' };
+  assert.equal((await route(user, 'GET', '/v1/mail-forwarding', undefined, loose)).body.available, false);
+  assert.equal((await route(user, 'POST', '/v1/mail-forwarding', { consentVersion: CONSENT }, loose)).status, 409);
   assert.equal((await route(user, 'DELETE', '/v1/mail-forwarding', undefined, OFF)).status, 200);
   assert.equal(await count('mail_forwarding_addresses', user.id), 0);
+});
+
+test('test mode: a listed account gets an address, consents, and its forwarded mail reaches Radar', async () => {
+  const user = await member({ on: false });
+  const env = testing(U(900), ` ${user.id} `);
+  reset({ signals: [ask()], subscriptions: [] });
+  assert.equal((await route(user, 'GET', '/v1/mail-forwarding', undefined, env)).body.available, true);
+  const turned = await route(user, 'POST', '/v1/mail-forwarding', { consentVersion: CONSENT }, env);
+  assert.equal(turned.status, 200, JSON.stringify(turned));
+  user.address = turned.body.address;
+  const out = await send(user, forward(user, BODY), { env });
+  assert.deepEqual([out.rejected, out.threw, await outcomes(user.id)], [null, null, ['done']]);
+  assert.equal(await count('message_signals', user.id), 1);
+  const state = (await route(user, 'GET', '/v1/mail-forwarding', undefined, env)).body;
+  assert.deepEqual([state.available, state.on, state.consented], [true, true, true]);
+});
+
+test('test mode: an account not on the list gets the switched-off behaviour at every entry', async () => {
+  const listed = await member({ on: false });
+  // This one's address is from before, so the mail handler meets a real address.
+  const other = await member();
+  const fresh = await member({ on: false });
+  const env = testing(listed.id);
+  reset({ signals: [ask()], subscriptions: [] });
+  for (const user of [other, fresh]) {
+    assert.equal((await route(user, 'GET', '/v1/mail-forwarding', undefined, env)).body.available, false);
+    for (const body of [{ consentVersion: CONSENT }, { newAddress: true }]) {
+      const refused = await route(user, 'POST', '/v1/mail-forwarding', body, env);
+      assert.deepEqual([refused.status, refused.body.error], [409, 'mail_forwarding_off']);
+    }
+  }
+  assert.deepEqual([await consents(fresh.id), await count('mail_forwarding_addresses', fresh.id)], [[], 0]);
+  for (const to of [other.address, `me+${'b'.repeat(26)}@in.aplayermode.com`]) {
+    const out = await send({ ...other, address: to }, forward(other, BODY), { env });
+    assert.deepEqual([out.rejected, out.threw, out.read], ['This address does not accept mail.', null, false]);
+  }
+  assert.deepEqual([await outcomes(other.id), world.modelCalls.length], [[], 0]);
+  assert.equal((await route(other, 'DELETE', '/v1/mail-forwarding', undefined, env)).status, 200);
+});
+
+test('test mode with an empty or missing list is nobody, without a database call for mail', async () => {
+  const user = await member();
+  reset({ signals: [ask()], subscriptions: [] });
+  const envs = [testing(), testing(' ', ''), { ...ON, MAIL_FORWARDING_INGEST: 'test' }];
+  for (const env of envs) {
+    const out = await send(user, forward(user, BODY), { env });
+    assert.deepEqual([out.rejected, out.read], ['This address does not accept mail.', false]);
+  }
+  assert.equal(world.fetches, 0);
+  for (const env of envs) {
+    assert.equal((await route(user, 'GET', '/v1/mail-forwarding', undefined, env)).body.available, false);
+    assert.equal((await route(user, 'POST', '/v1/mail-forwarding', undefined, env)).status, 409);
+  }
 });
 
 test('a guessed address, a member without a plan, and an unconfirmed email get nothing', async () => {
@@ -580,6 +638,7 @@ test('a read that was cut off and left processing is counted by the stalled alar
   assert.equal(await stalled(), false, 'two cut off and one still running is under the alarm');
   await stuck(11);
   assert.equal(await stalled(), true);
+  assert.ok((await call({ op: 'sweep', env: testing(user.id) })).logs.some((line) => line.includes('MAIL_FORWARDING_STALLED')), 'alarms run in test mode too');
   await h.admin('delete from public.mail_forwarding_receipts where user_id = $1', [user.id]);
 });
 

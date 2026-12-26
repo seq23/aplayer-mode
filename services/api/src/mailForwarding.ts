@@ -1,4 +1,5 @@
-// Gmail by forwarding, hand-forward only (docs/42-GMAIL-BY-FORWARDING.md). Off unless MAIL_FORWARDING_INGEST === 'true'.
+// Gmail by forwarding, hand-forward only (docs/42-GMAIL-BY-FORWARDING.md). Off unless MAIL_FORWARDING_INGEST is 'true'
+// (every member) or 'test' (only the accounts in MAIL_FORWARDING_TEST_USERS).
 // Every message is hostile until the sender is proven. Raw mail, subjects and senders are never stored or logged:
 // logs carry an outcome or an error name, nothing from the message.
 import { MAIL_FORWARDING_CONSENT_VERSION } from '@apm/planning';
@@ -36,7 +37,12 @@ export class MailForwardingError extends Error {
   }
 }
 
-const enabled = (env: ApiEnv) => env.MAIL_FORWARDING_INGEST === 'true';
+/** Account ids (never addresses) that may use forwarding while the switch is 'test'. */
+const testUsers = (env: ApiEnv) => (env.MAIL_FORWARDING_TEST_USERS ?? '').split(',').map((id) => id.trim()).filter(Boolean);
+/** Whether anyone at all can use it: any other value, or 'test' with an empty list, is off. */
+const switchedOn = (env: ApiEnv) => env.MAIL_FORWARDING_INGEST === 'true' || (env.MAIL_FORWARDING_INGEST === 'test' && testUsers(env).length > 0);
+const enabledFor = (env: ApiEnv, userId: string | undefined) => env.MAIL_FORWARDING_INGEST === 'true'
+  || (env.MAIL_FORWARDING_INGEST === 'test' && userId !== undefined && testUsers(env).includes(userId));
 
 /** The member's latest recorded decision is a yes to the current wording. A failed read throws. */
 async function consented(env: ApiEnv, userId: string): Promise<boolean> {
@@ -221,7 +227,7 @@ async function persist(env: ApiEnv, userId: string, message: SourceMessage, foun
 
 /** The Worker's email() handler. A thrown error is a temporary refusal: the sender's server tries again. */
 export async function handleForwardedEmail(message: ForwardedMessage, env: ApiEnv): Promise<void> {
-  if (!enabled(env)) return message.setReject(REFUSAL);
+  if (!switchedOn(env)) return message.setReject(REFUSAL);
   const token = ADDRESS.exec(message.to.trim().toLowerCase())?.[1];
   if (!token) return message.setReject(REFUSAL);
   let receiptId: string | undefined;
@@ -233,8 +239,15 @@ export async function handleForwardedEmail(message: ForwardedMessage, env: ApiEn
   const refuse = async (outcome: string) => { await finish(outcome); message.setReject(REFUSAL); };
   try {
     const hash = await hasher(env);
+    const lookup = await hash(`address:${token}`);
+    // In test mode the address's owner is checked first, so nothing is written for anyone else.
+    if (env.MAIL_FORWARDING_INGEST !== 'true') {
+      const [owner] = await supabaseRest<Array<{ user_id: string }>>(env, SERVICE_ROLE_TOKEN,
+        `/rest/v1/mail_forwarding_addresses?lookup_hash=eq.${lookup}&select=user_id`);
+      if (!enabledFor(env, owner?.user_id)) return message.setReject(REFUSAL);
+    }
     const admitted = await serviceRpc<{ outcome: string; userId?: string; receiptId?: string }>(env, 'apm_service_mail_forwarding_admit',
-      { p_lookup_hash: await hash(`address:${token}`), p_raw_size: message.rawSize });
+      { p_lookup_hash: lookup, p_raw_size: message.rawSize });
     receiptId = admitted?.receiptId;
     if (admitted?.outcome === 'refused_size') return await refuse('refused_size');
     if (admitted?.outcome !== 'admitted' || !admitted.userId || !receiptId) {
@@ -321,7 +334,7 @@ export async function getForwarding(env: ApiEnv, userId: string) {
   ]);
   const show = (row?: { address_ciphertext: string; address_iv: string }) => (row ? decryptConnectorCredential<string>(env, row.address_ciphertext, row.address_iv) : null);
   return {
-    available: enabled(env),
+    available: enabledFor(env, userId),
     consented: await consented(env, userId),
     on: addresses.length > 0,
     address: await show(addresses[0]),
@@ -335,7 +348,7 @@ export async function getForwarding(env: ApiEnv, userId: string) {
 
 /** Turn on (keeps an existing address) or, with newAddress, replace it so the old one is dead at once. */
 export async function turnOnForwarding(env: ApiEnv, user: { id: string; email?: string }, newAddress: boolean, consentVersion?: unknown) {
-  if (!enabled(env)) throw new MailForwardingError('mail_forwarding_off', 409);
+  if (!enabledFor(env, user.id)) throw new MailForwardingError('mail_forwarding_off', 409);
   if (!(await entitled(env, user.id))) throw new MailForwardingError('mail_forwarding_plan_required', 403);
   if (!user.email) throw new MailForwardingError('mail_forwarding_email_unconfirmed', 409);
   if (!(await consented(env, user.id))) {
@@ -378,7 +391,7 @@ export async function deleteForwardedSubscription(env: ApiEnv, userId: string, i
 /** Cron: retention every tick (switch on or off), and the alarms while it is on. */
 export async function sweepForwarding(env: ApiEnv): Promise<void> {
   const hour = await serviceRpc<{ arrived: number; processed: number; refused: number; failed: number }>(env, 'apm_service_mail_forwarding_sweep', {});
-  if (!enabled(env) || !hour) return;
+  if (!switchedOn(env) || !hour) return;
   if (hour.failed >= 3 && hour.processed === 0) console.error('NAMED STOP [MAIL_FORWARDING_STALLED]', hour);
   if (hour.refused >= 20 && hour.refused * 2 > hour.arrived) console.error('NAMED STOP [MAIL_FORWARDING_REFUSALS_HIGH]', hour);
 }

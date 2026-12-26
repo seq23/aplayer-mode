@@ -13,7 +13,8 @@
   "triggers": {
     "crons": ["*/15 * * * *"]
   },
-  // Gmail by forwarding (docs/42): off in every environment until the TEST run in the runbook passes.
+  // Gmail by forwarding (docs/42): off here and in staging. Production is "test" (env.production below):
+  // only the account ids in the Worker secret MAIL_FORWARDING_TEST_USERS can use it.
   "vars": { "MAIL_FORWARDING_INGEST": "false" },
   "env": {
     "staging": {
@@ -40,7 +41,7 @@
       // Public values only (the publishable key ships in every app build). Secrets are set with
       // `wrangler secret put` (scripts/deploy-api-production.sh); BILLING_ALLOW_SANDBOX is never set here.
       "vars": {
-        "MAIL_FORWARDING_INGEST": "true",
+        "MAIL_FORWARDING_INGEST": "test",
         "SUPABASE_URL": "https://klzbnchgoqmnwsgolwoe.supabase.co",
         "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_k1YVCTt8hL0gBlWbf7lpYQ__lbnKGt8",
         "ALLOWED_ORIGIN": "https://app.aplayermode.com",

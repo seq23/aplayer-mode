@@ -3,11 +3,12 @@
 A member forwards one email by hand to their own private address. It becomes the same Radar asks and
 subscription flags that the mail connector writes. No Gmail API, no OAuth scope, no Google review.
 
-**The switch** is `MAIL_FORWARDING_INGEST` in `services/api/wrangler.jsonc`: `"true"` in production only,
-`"false"` in the local default and staging. The web screen
-(`/settings/privacy/forwarding`, linked from the Privacy Center only while the API says it is available or
-on), the privacy page and "How AI works" describe it as available. It is on for members only once that
-config is deployed: run the TEST below first.
+**It is not switched on for members.** The switch is `MAIL_FORWARDING_INGEST` in
+`services/api/wrangler.jsonc`: `"test"` in production, `"false"` in the local default and staging (see The
+switch, below). The web screen (`/settings/privacy/forwarding`, linked from the Privacy Center only while
+the API says it is available to this account or on), the privacy page and "How AI works" exist. **At
+switch-on for members, in the same change**, take "not switched on yet" out of
+`apps/mobile/public/privacy/index.html` and `apps/mobile/app/settings/privacy/how-ai-works.tsx`.
 
 ## Consent comes first
 
@@ -21,7 +22,7 @@ version, so members are asked again.
 
 | Step | Refused or dropped when |
 |---|---|
-| Address `me+<26 characters>@in.aplayermode.com` | switch off, unknown, turned off, paused, deletion requested |
+| Address `me+<26 characters>@in.aplayermode.com` | switch off for this account, unknown, turned off, paused, deletion requested |
 | Limits (before reading) | over 10 in 10 minutes, 50 a day per member, 2,000 a day in all, over 1 MiB |
 | Plan | not Executive Suite or Autopilot (same rule as Outlook alerts) |
 | Consent | the member has not agreed to the current words, or turned forwarding off |
@@ -56,7 +57,7 @@ that email is kept.
 
 ## The whole path, proven on GitHub
 
-`services/api/test/mail-forwarding-workerd.test.mjs` runs the real Worker with the switch on, against the
+`services/api/test/mail-forwarding-workerd.test.mjs` runs the real Worker with the switch on and in test mode, against the
 real migrations, with made-up mail and a stubbed model: refused without consent, agree, address, forward,
 the reply owed on `/v1/me/today`, turn off, deletion. No mail is sent or received. The screens are walked in
 the web preview (`tap-through-review.json`, sample data).
@@ -125,14 +126,24 @@ all the main domain's mail.
 
 ## The switch
 
-Migrations 0123, 0124, 0127 and 0132 are applied by the production deploy. Set `MAIL_FORWARDING_INGEST` to
-`"true"` for the environment under test and deploy. Undo: set it back to `"false"` and deploy. With it off
-every message is refused and nothing is read.
+| `MAIL_FORWARDING_INGEST` | Who can use it |
+|---|---|
+| `"true"` | every member on Executive Suite or Autopilot |
+| `"test"` | only the account ids in the Worker secret `MAIL_FORWARDING_TEST_USERS` (comma separated, never an email address). No secret or an empty one = nobody |
+| anything else | nobody |
 
-**Only production can receive mail** (the staging Worker has no email handler and no database), and the switch
-has no test-account limit: switched on, any member on Executive Suite or Autopilot can use it. So the TEST
-below cannot be run without opening it to them. Add a test-account limit, or take the owner's yes to test in
-the open, before turning it on.
+For an account that may not use it, the API says unavailable, `POST` returns 409 `mail_forwarding_off` (so no
+consent and no address), and mail to its address is refused before anything is written or read. Turning off
+and deleting always work.
+
+Migrations 0123, 0124, 0127 and 0132 are applied by the production deploy. Set the secret with
+`npx wrangler secret put MAIL_FORWARDING_TEST_USERS --env production` (or a file of that name with
+`scripts/deploy-api-production.sh --secrets-dir`), then deploy. Undo: delete the secret, or set the switch to
+`"false"` and deploy. Only production can receive mail (the staging Worker has no email handler and no
+database).
+
+The test account must be on Executive Suite or Autopilot, and its confirmed sign-in email must be the inbox
+the TEST is forwarded from. After the TEST passes, a separate change sets `"true"` and changes the words.
 
 ## TEST run (panel decision 12)
 
@@ -156,4 +167,4 @@ Then check: no subject or body in any table or Workers log line, and a sign-in c
 Record whether Gmail accepts the plus address.
 
 Afterwards: `DELETE /v1/mail-forwarding` for the test account, mark the receipts as TEST in the run notes,
-and deploy the value the run started from.
+and leave the switch at `"test"` until the change that opens it to members.
