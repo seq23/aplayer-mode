@@ -58,6 +58,7 @@ import {
 import { useLifeGraph } from '../src/state/lifeGraph';
 import { useSession } from '../src/state/session';
 import { dropSent, keepDraft, readDraft } from '../src/state/keptCopy';
+import * as haptics from '../src/haptics';
 
 function safetyTarget(action: { kind: 'call' | 'text' | 'url'; value: string }): ExternalTarget {
   return action.kind === 'url'
@@ -235,7 +236,9 @@ export default function NextSaleScreen() {
         setSaves((n) => n + 1);
         oppRequestIdRef.current = undefined;
         setNotice(draft.editingId ? 'Opportunity updated.' : 'Opportunity saved.');
+        haptics.success();
       } catch (cause) {
+        haptics.error();
         if (errorCode(cause) === 'stale_edit') {
           setFormError('This opportunity changed on another device. Reloading the latest version.');
           void load();

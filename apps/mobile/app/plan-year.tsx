@@ -40,6 +40,7 @@ import { plainError } from '../src/api/errors';
 import { useLifeGraph } from '../src/state/lifeGraph';
 import { useSession } from '../src/state/session';
 import { keepDraft, readDraft } from '../src/state/keptCopy';
+import * as haptics from '../src/haptics';
 import { AREA_OPTIONS, areaDisplay } from '../src/content/areas';
 import { shortDate } from '../src/content/words';
 import {
@@ -145,8 +146,9 @@ export default function PlanYearScreen() {
       const outcome = await saveYearPlanOnce(toRequest(draft, requestId.current, confirmPivot), (body) => perform((token) => saveYearPlan(body, token)));
       if (outcome.kind === 'patience') setPatience(outcome.message);
       else if (outcome.kind === 'refused') setProblems(outcome.problems);
-      else { keepDraft(owner, 'plan-year', undefined, { label: '', words: '' }); setStored(outcome.response.yearPlan); setInSession(false); setPatience(undefined); requestId.current = undefined; }
+      else { keepDraft(owner, 'plan-year', undefined, { label: '', words: '' }); setStored(outcome.response.yearPlan); setInSession(false); setPatience(undefined); requestId.current = undefined; haptics.success(); }
     } catch (cause) {
+      haptics.error();
       setSaveError(plainError(cause, 'Your plan was not saved. Your answers are still here; try again.'));
     } finally { setSaving(false); }
   };

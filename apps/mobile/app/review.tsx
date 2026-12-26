@@ -47,6 +47,7 @@ import { useLifeGraph } from '../src/state/lifeGraph';
 import { useSession } from '../src/state/session';
 import { dropSent, keepDraft, readDraft, unsentDrafts } from '../src/state/keptCopy';
 import { plainError } from '../src/api/errors';
+import * as haptics from '../src/haptics';
 import { debriefLines, recapGoalLine, shortDate } from '../src/content/words';
 import { openExternal } from '../src/links/external';
 
@@ -181,7 +182,9 @@ export default function WeeklyReviewScreen() {
       applyTodayState(res);
       setDebrief(res.debrief);
       setDone(true);
+      haptics.success();
     } catch (cause) {
+      haptics.error();
       const msg = plainError(cause, 'Not saved. Try again.');
       setError(msg);
       if (/another device|Reload/i.test(msg)) setStaleConflict(true);

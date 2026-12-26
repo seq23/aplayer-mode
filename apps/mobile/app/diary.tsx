@@ -3,6 +3,7 @@ import { Body, Button, Card, CardTitle, ChoiceRow, ErrorState, Label, Screen, Se
 import { logDiaryEntry } from '../src/api/apmApi';
 import { useLifeGraph } from '../src/state/lifeGraph';
 import { useDraft } from '../src/state/useDraft';
+import * as haptics from '../src/haptics';
 import { plainError } from '../src/api/errors';
 import { DIARY_KIND_WORDS, shortDate } from '../src/content/words';
 
@@ -22,7 +23,8 @@ export default function DiaryScreen() {
     try {
       const state = await perform((token) => logDiaryEntry({ kind, body: body.trim() }, token));
       setReply(state.reply); draft.sent(entry); draft.show((now) => (now.body === entry.body ? { ...now, body: '' } : now));
-    } catch (cause) { setError(plainError(cause, 'Not saved. Try again.')); }
+      haptics.success();
+    } catch (cause) { haptics.error(); setError(plainError(cause, 'Not saved. Try again.')); }
     finally { setBusy(false); }
   };
 

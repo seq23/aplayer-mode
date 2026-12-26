@@ -55,6 +55,7 @@ import { areaDisplay, areaShort } from '../../src/content/areas';
 import { BedRoutineToday, CoachingModeChips, PillarRollUpLine, PracticesToday, QuickTaps, SaveAccountBanner } from '../../src/components/today/FirstRunCards';
 import { useSession } from '../../src/state/session';
 import { useDraft } from '../../src/state/useDraft';
+import * as haptics from '../../src/haptics';
 import { SavedToday } from '../../src/components/SavedToday';
 import { useConsent } from '../../src/state/consent';
 import { sourceAccountLabel } from '../../src/integrations/accounts';
@@ -249,7 +250,9 @@ export default function TodayScreen() {
       }, token));
       closeNote.sent(closeNote.value);
       carry.sent(carry.value);
+      haptics.success();
     } catch (error) {
+      haptics.error();
       setActionError(plainError(error, 'The day did not close. Try again.'));
     } finally { setClosing(false); }
   };
