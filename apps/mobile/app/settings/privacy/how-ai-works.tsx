@@ -41,7 +41,7 @@ export default function HowAiWorksScreen() {
       <Card>
         <ListItem title="Coaching replies" detail="An approved AI model may word a coaching reply. Under each reply APM says whether a model was involved." />
         <ListItem title="Subscription alerts" detail="On Executive Suite and Autopilot, an approved AI model reads subscription notices in Outlook Mail to spot a price rise or an unused plan." />
-        <ListItem title="Forwarded email (not switched on yet)" detail="Once it is on, an email you choose to forward is read by an approved AI model, after you agree, to find requests, deadlines and subscription notices." />
+        <ListItem title="Forwarded email" detail="An email you choose to forward is read by an approved AI model, after you agree, to find requests, deadlines and subscription notices." />
       </Card>
       <Card>
         <CardTitle>No AI model</CardTitle>
