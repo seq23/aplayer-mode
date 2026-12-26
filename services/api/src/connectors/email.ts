@@ -33,8 +33,9 @@ const SIGNAL_TYPES = new Set(['commitment','request','follow_up','waiting_for','
  */
 export function sanitizeSignals(raw: unknown): ExtractedSignal[] {
   // A day with no time is saved as noon UTC. UTC midnight would be 6 PM the day before in Chicago.
+  // Local midnight (T00:00 with an offset) is a day too: midnight in Chicago is the day before in Los Angeles.
   const dueAtFromModel = (value: string): string | null => {
-    const day = /^(\d{4}-\d{2}-\d{2})(T00:00(:00(\.0+)?)?)?$/.exec(value.trim())?.[1];
+    const day = /^(\d{4}-\d{2}-\d{2})(T00:00(:00(\.0+)?)?([+-](?!00:?00)\d{2}:?\d{2})?)?$/.exec(value.trim())?.[1];
     const parsed = Date.parse(day ? `${day}T12:00:00.000Z` : value);
     return Number.isFinite(parsed) ? new Date(parsed).toISOString() : null;
   };

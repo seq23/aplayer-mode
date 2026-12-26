@@ -438,7 +438,7 @@ export function buildRadarItems(graph: LifeGraphSnapshot, options: RadarBuildOpt
     const days = daysUntilDate(commitment.dueAt, now, graph.identity.timezone);
     if (forwarded && days !== undefined && days <= 7) continue;
     items.push({
-      id: `radar:reply_owed:${signal.id}`, userId: signal.userId, type: 'promised',
+      id: `radar:reply_owed:${signal.id}`, userId: signal.userId, type: 'unanswered',
       headline: commitment.title,
       summary: forwarded ? 'There’s a request in an email you forwarded that may still need a reply.' : 'There’s a request in this email thread that may still need a reply.',
       status: 'open', severity: 'medium', confidence: signal.confidence,
