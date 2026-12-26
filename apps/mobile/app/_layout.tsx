@@ -18,7 +18,7 @@ WebBrowser.maybeCompleteAuthSession();
 import { ThemeProvider, useTheme } from '../src/theme';
 import { noteAppOpened } from '../src/askForRating';
 import { capturePartnerRef } from '../src/billing/partnerRef';
-import { TryAgain } from '../src/components/tryAgain';
+import { TryAgain, TRY_AGAIN_SHOWN_MS, useTryAgain } from '../src/components/tryAgain';
 
 // Website: keep a partner link's code before any screen can redirect the address away (docs/43).
 capturePartnerRef();
@@ -29,7 +29,13 @@ let crashRetriedAt = 0;
 /** Any screen that throws lands here, never on a blank page. It reads nothing saved: that may be what broke. */
 export function ErrorBoundary({ retry }: ErrorBoundaryProps) {
   const [tried] = useState(() => Date.now() - crashRetriedAt < 3_000);
-  const again = { tried, mark: () => { crashRetriedAt = Date.now(); } };
+  const shown = useTryAgain(false);
+  // Redrawing swaps this whole screen, so the button shows it is working first and the screen is redrawn after.
+  const again = {
+    tried: tried || shown.tried,
+    trying: shown.trying,
+    run: (attempt: () => unknown) => shown.run(() => new Promise((done) => setTimeout(done, TRY_AGAIN_SHOWN_MS)).then(() => { crashRetriedAt = Date.now(); return attempt(); })),
+  };
   return (
     <Screen title="Something went wrong" fullBleed>
       <ErrorState message="This screen did not open. Try again; if it keeps happening, close the app and open it again." action={<TryAgain retry={again} still="We tried again and it still did not open." variant="secondary" icon="refresh-cw" onPress={retry} />} />

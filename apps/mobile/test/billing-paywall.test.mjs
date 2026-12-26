@@ -212,7 +212,7 @@ test('when the store is unavailable the buy buttons say so and the paywall shows
   assert.equal(catalog.buyBlockedReason({ ...base, store: 'ready', hasPackage: false }), 'This plan is not in the store yet. Pick another or decide later.');
   const paywall = await readFile(join(appDir, 'src/billing/PlanChoice.tsx'), 'utf8');
   assert.match(paywall, /loadStoreOffering\(async \(\) => \{ await identifyBillingUser\(user\.id\); return loadOffering\(offering\.offeringId\); \}\)/, 'identify + load go through the timeout/empty guard together');
-  assert.match(paywall, /storeLoad === 'unavailable' \? <Card tone="warning"><Body>\{storeUnavailableCopy\(availability\.store, storeFault\.fault, storeFault\.code\)\}<\/Body><Button label="Try again"/, 'the outage card renders with a retry');
+  assert.match(paywall, /storeLoad === 'unavailable' \? <Card tone="warning"><Body>\{storeUnavailableCopy\(availability\.store, storeFault\.fault, storeFault\.code\)\}<\/Body><TryAgain retry=\{retry\} /, 'the outage card renders with a retry');
   assert.match(paywall, /store: storeLoad/, 'buy buttons get the store state');
   assert.match(paywall, /Boolean\(storeOffering\)/, 'buying stays disabled without a ready offering');
   assert.match(paywall, /distribution === 'store' \? storePrices\(storeOffering\) : cardPrices\(founding\)/, 'a store build prices from the store alone');
