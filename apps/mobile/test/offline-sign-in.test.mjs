@@ -488,7 +488,7 @@ test('a screen that throws shows an error with Try again, and Try again retries 
   const { ErrorBoundary } = await import(pathToFileURL(layoutFile).href);
   let retried = 0;
   const drawn = elements(ErrorBoundary({ retry: async () => { retried += 1; } }));
-  const error = drawn.find((n) => n.type?.name === 'ErrorState');
+  const error = drawn.find((n) => n.type === 'ErrorState');
   assert.ok(error, 'the error state is drawn, never a blank page');
   assert.match(error.props.message, /Try again/);
   error.props.onRetry();

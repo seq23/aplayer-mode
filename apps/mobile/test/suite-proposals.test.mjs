@@ -11,6 +11,7 @@ const require = createRequire(import.meta.url);
 const mockModules = {
   'expo-router': 'export const router = {}; export const useLocalSearchParams = () => ({ id: globalThis.suiteTest.radarId }); export const useFocusEffect = () => {};',
   'expo-store-review': 'export const isAvailableAsync = async () => false; export const requestReview = async () => {};',
+  'expo-haptics': 'export const impactAsync = async () => {}; export const notificationAsync = async () => {}; export const ImpactFeedbackStyle = {}; export const NotificationFeedbackType = {};',
   'react-native': "export const View = ({ children }) => children; export const Platform = { OS: 'web' };",
   'state/lifeGraph': 'export const useLifeGraph = () => globalThis.suiteTest.life;',
   'state/session': 'export const useSession = () => ({ accessToken: globalThis.suiteTest.token });',
