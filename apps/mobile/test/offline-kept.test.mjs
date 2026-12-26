@@ -22,13 +22,14 @@ const stubs = {
     export const useEffect = (fn, deps) => globalThis.__react.effect(fn, deps);`,
   'react/jsx-runtime': `export const jsx = (type, props) => ({ type, props }); export const jsxs = jsx; export const Fragment = 'Fragment';`,
   'react-native': `export const Platform = { OS: 'ios' }; export const Share = {};`,
-  'expo-router': `export const router = { replace: () => {}, push: () => {} };`,
+  'expo-router': `export const router = { replace: () => {}, push: () => {} }; export const Redirect = 'Redirect';`,
   storage: `export const readSync = (k) => globalThis.__kept.get(k);
     export const writeSync = (k, v) => { globalThis.__kept.set(k, v); };
     export const removeSync = (k) => { globalThis.__kept.delete(k); };`,
-  ui: names('Body Button Card CardTitle ChoiceRow ErrorState KeyValue Label ListRow Muted Screen SectionTitle TextField Toast'),
+  ui: names('Body Button Card CardTitle ChoiceRow ErrorState KeyValue Label ListRow LoadingState Muted Screen SectionTitle TextField Toast'),
+  store: `export const useIntake = () => ({ draft: { answers: {} } });`,
   session: `export const useSession = () => globalThis.__world.session;`,
-  lifeGraph: `export const useLifeGraph = () => ({ graph: { identity: {} }, refresh: async () => {} });`,
+  lifeGraph: `export const useLifeGraph = () => globalThis.__world.lifeGraph ?? ({ graph: { identity: {} }, refresh: async () => {} });`,
   apmApi: `export const isApmApiConfigured = () => true;
     ${fns('fetchTodayState fetchProductPlan requestDeletion exportMyData completeLifeOsItem createLifeOsItem createLifeRelationship persistActionCompletion installIntake persistOperatingMode updateLifeOsItem updateLifeRelationship')}`,
   partnerRef: `export const forgetPartnerRef = () => {};`,
@@ -44,7 +45,7 @@ const stubs = {
   exportFile: `export const browserDownload = () => {}; export const exportMessage = () => ''; export const handOverExport = async () => {};`,
 };
 
-const stubbed = /^(react|react\/jsx-runtime|react-native|expo-router|@apm\/policy)$|\/(intake\/storage|components\/ui|state\/session|state\/lifeGraph|api\/apmApi|billing\/partnerRef|billing\/planSummary|billing\/purchases|billing\/webCheckout|billing\/TrustLine|links\/external|links\/legal|content\/words|api\/errors|integrations\/exportFile|src\/theme)$|^\.\/(ui|session)$/;
+const stubbed = /^(react|react\/jsx-runtime|react-native|expo-router|@apm\/policy)$|\/(intake\/storage|intake\/store|components\/ui|state\/session|state\/lifeGraph|api\/apmApi|billing\/partnerRef|billing\/planSummary|billing\/purchases|billing\/webCheckout|billing\/TrustLine|links\/external|links\/legal|content\/words|api\/errors|integrations\/exportFile|src\/theme)$|^\.\/(ui|session)$/;
 
 let outDir; let files = {}; let copies = 0;
 test.before(async () => {
@@ -56,6 +57,7 @@ test.before(async () => {
     lifeGraph: `export { LifeGraphProvider } from './src/state/lifeGraph.tsx?real';`,
     exportDelete: `export { default } from './app/settings/privacy/export-delete';`,
     settings: `export { default } from './app/settings/index';`,
+    home: `export { default } from './app/index';`,
   };
   for (const [name, contents] of Object.entries(entries)) {
     files[name] = join(outDir, `${name}.mjs`);
@@ -226,3 +228,16 @@ for (const [screen, label] of [['exportDelete', 'export and delete'], ['settings
     assert.equal(globalThis.__kept.size, 0);
   });
 }
+
+test('Try again that fails at once still answers the tap', async (t) => {
+  phone(t);
+  const world = { graph: { identity: {} }, syncStatus: 'error', refresh: async () => { throw new Error('offline'); } };
+  globalThis.__world = { session: { status: 'signed_in', user: { id: 'u1' } }, lifeGraph: world };
+  const { default: Home } = await load('home');
+  const view = mount(Home);
+  const before = said(view.out).join(' ');
+  assert.doesNotMatch(before, /We tried again/);
+  elements(view.out).find((n) => n.props.label === 'Try again').props.onPress();
+  await tick();
+  assert.match(said(view.render()).join(' '), /We tried again and still couldn't reach it\./);
+});

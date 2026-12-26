@@ -1,4 +1,5 @@
 import { Redirect } from 'expo-router';
+import { useState } from 'react';
 import { SavedToday } from '../src/components/SavedToday';
 import { Body, Button, Card, CardTitle, LoadingState, Screen } from '../src/components/ui';
 import { savedPlan } from '../src/state/keptCopy';
@@ -16,6 +17,8 @@ export default function Index() {
   const { status, user } = useSession();
   const { graph, coachAccess, syncStatus, syncError, refresh } = useLifeGraph();
   const { draft } = useIntake();
+  // With no connection a retry fails at once and this screen comes back unchanged, so it says it tried.
+  const [retried, setRetried] = useState(false);
   const started = Object.keys(draft.answers).length > 0;
   // An OS installed from this phone: setup is finished, so an outage must never reopen it (docs/35 E1).
   const installedHere = draft.installedVersion !== undefined && draft.installedVersion !== null;
@@ -31,7 +34,8 @@ export default function Index() {
           <CardTitle>Everything on this phone is safe.</CardTitle>
           <Body muted>{syncError?.includes('configured') ? 'Setup isn\'t finished on this build.' : 'Check your connection and try again.'}</Body>
         </Card>
-        <Button label="Try again" onPress={() => void refresh().catch(() => undefined)} />
+        <Button label="Try again" onPress={() => { setRetried(true); void refresh().catch(() => undefined); }} />
+        {retried ? <Body muted>{'We tried again and still couldn\'t reach it.'}</Body> : null}
         <SavedToday owner={user?.id} />
       </Screen>
     );
