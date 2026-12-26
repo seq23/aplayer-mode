@@ -23,7 +23,7 @@ const stubs = {
     export const useMemo = (fn) => fn(); export const useCallback = (fn) => fn;
     export const useEffect = (fn, deps) => globalThis.__react.effect(fn, deps);`,
   'react/jsx-runtime': `export const jsx = (type, props) => ({ type, props }); export const jsxs = jsx; export const Fragment = 'Fragment';`,
-  'react-native': `export const Platform = { OS: 'web' }; export const View = 'View'; export const StatusBar = 'StatusBar'; export const StyleSheet = { absoluteFill: {} };
+  'react-native': `export const Platform = { OS: 'web' }; export const useWindowDimensions = () => ({ width: 390, height: 800, fontScale: 1 }); export const View = 'View'; export const StatusBar = 'StatusBar'; export const StyleSheet = { absoluteFill: {} };
     export const AppState = { addEventListener: () => ({ remove() {} }) };`,
   'expo-secure-store': `export const getItemAsync = async () => null; export const setItemAsync = async () => {}; export const deleteItemAsync = async () => {};`,
   'expo-crypto': `export const randomUUID = () => 'id';`,
@@ -48,7 +48,7 @@ const stubs = {
   flag: `export const PREVIEW = false; export const PREVIEW_DEAD_NETWORK_CODE = '000000';`,
   signInOptions: `export const friendlyAuthError = (message) => message; export const mailLimit = () => undefined;`,
   ui: names('Body Button Card CardTitle ErrorState HeaderSlot Label LinkButton LoadingState Muted Screen TabIcon TabLabel'),
-  theme: `export const ThemeProvider = 'ThemeProvider'; export const spacing = { md: 16 };export const useTheme = () => ({ colors: { bg: 'bg' }, scheme: 'light', type: { cardTitle: {} } });`,
+  theme: `export const ThemeProvider = 'ThemeProvider'; export const spacing = { md: 16 }; export const typeScale = { tab: { line: 16, maxScale: 2 } };export const useTheme = () => ({ colors: { bg: 'bg' }, scheme: 'light', type: { cardTitle: {} } });`,
   session: `export const SessionProvider = 'SessionProvider'; export const useSession = () => globalThis.__world.session;`,
   consent: `export const ConsentProvider = 'ConsentProvider'; export const useConsent = () => ({ ageConfirmed: true });`,
   robots: `export const applyRobots = () => {};`, askForRating: `export const noteAppOpened = async () => {};`,
@@ -94,7 +94,7 @@ test.before(async () => {
   joinFile = await bundle('join', { entryPoints: [join(appDir, 'app/join.tsx')] },
     /^(react|react\/jsx-runtime|react-native|expo-router)$|\/(components\/ui|api\/apmApi|state\/session|state\/consent|billing\/purchases|theme)$|^\.\/ui$/);
   layoutFile = await bundle('layout', { entryPoints: [join(appDir, 'app/_layout.tsx')] }, /^(react|react\/jsx-runtime|react-native|expo-router|expo-web-browser)$|^\.\.\/src\//);
-  tabsFile = await bundle('tabs', { entryPoints: [join(appDir, 'app/(tabs)/_layout.tsx')] }, /^(react|react\/jsx-runtime|expo-router|react-native-safe-area-context)$|^\.\.\/\.\.\/src\//);
+  tabsFile = await bundle('tabs', { entryPoints: [join(appDir, 'app/(tabs)/_layout.tsx')] }, /^(react|react\/jsx-runtime|react-native|expo-router|react-native-safe-area-context)$|^\.\.\/\.\.\/src\//);
 });
 test.after(async () => { if (outDir) await rm(outDir, { recursive: true, force: true }); });
 
