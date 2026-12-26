@@ -284,6 +284,8 @@ test('a plan that could not be read says so, offers to try again, and is never g
   assert.match(menu, /!product && planUnread \? <LinkButton label="Try again" onPress=\{\(\) => setAttempt\(\(n\) => n \+ 1\)\}/);
   assert.match(menu, /\}, \[open, accessToken, attempt\]\);/);
   assert.match(await screen('app/settings/index.tsx'), /!product && planUnread \? 'Open it to try again\.'/);
+  // Autopilot's rules that could not be read stop saying they are loading.
+  assert.match(await screen('app/settings/autopilot.tsx'), /subtitle=\{error \? 'Your rules could not be read\.' : 'Loading your rules…'\}/);
   const gate = await screen('scripts/device-gate/checks.ts');
   assert.match(gate, /\/Loading your plan\|could not be read\/i/);
 });

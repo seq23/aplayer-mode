@@ -223,7 +223,7 @@ export default function AutopilotScreen() {
 
   if (!overview) {
     return (
-      <Screen title="Standing authority, inside your rules." subtitle="Loading your rules…">
+      <Screen title="Standing authority, inside your rules." subtitle={error ? 'Your rules could not be read.' : 'Loading your rules…'}>
         {error ? <Card tone="danger"><Body>{error}</Body><Button label="Try again" variant="secondary" onPress={() => { setError(undefined); void load(); }} /></Card> : null}
       </Screen>
     );

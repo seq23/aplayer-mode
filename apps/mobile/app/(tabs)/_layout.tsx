@@ -1,7 +1,7 @@
 import { Redirect, Tabs } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSession } from '../../src/state/session';
-import { TabIcon, TabLabel, type IconName } from '../../src/components/ui';
+import { LoadingState, Screen, TabIcon, TabLabel, type IconName } from '../../src/components/ui';
 import { useTheme } from '../../src/theme';
 
 /** One icon set (Feather) for the tab bar. */
@@ -12,7 +12,8 @@ export default function TabsLayout() {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
 
-  if (status === 'loading') return null;
+  // A link straight to a tab, before the sign-in is read: never a blank page.
+  if (status === 'loading') return <Screen fullBleed eyebrow="A Player Mode" title="Opening your APM…"><LoadingState label="Opening your APM" /></Screen>;
   if (status !== 'signed_in') return <Redirect href="/welcome" />;
 
   return (

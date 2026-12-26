@@ -30,7 +30,8 @@ const stubs = {
   'expo-apple-authentication': `export const AppleAuthenticationScope = {}; export const signInAsync = async () => ({});`,
   'expo-linking': `export const createURL = (path) => path;`,
   'expo-web-browser': `export const openAuthSessionAsync = async () => ({ type: 'cancel' }); export const maybeCompleteAuthSession = () => {};`,
-  'expo-router': `export const Redirect = 'Redirect'; export const usePathname = () => globalThis.__world?.path ?? '/'; export const Stack = { Screen: 'StackScreen' };
+  'react-native-safe-area-context': `export const useSafeAreaInsets = () => ({ bottom: 0 });`,
+  'expo-router': `export const Redirect = 'Redirect'; export const Tabs = { Screen: 'TabsScreen' }; export const usePathname = () => globalThis.__world?.path ?? '/'; export const Stack = { Screen: 'StackScreen' };
     export const useGlobalSearchParams = () => globalThis.__world?.params ?? {};
     export const router = { replace: (to) => globalThis.__world.routes.push(['replace', to]), push: () => {},
       back: () => globalThis.__world.routes.push(['back']), canGoBack: () => globalThis.__world.history };
@@ -46,7 +47,7 @@ const stubs = {
     export const removeSync = (k) => { globalThis.__phone?.delete(k); };`,
   flag: `export const PREVIEW = false; export const PREVIEW_DEAD_NETWORK_CODE = '000000';`,
   signInOptions: `export const friendlyAuthError = (message) => message; export const mailLimit = () => undefined;`,
-  ui: names('Body Button Card CardTitle ErrorState HeaderSlot Label LinkButton LoadingState Muted Screen'),
+  ui: names('Body Button Card CardTitle ErrorState HeaderSlot Label LinkButton LoadingState Muted Screen TabIcon TabLabel'),
   theme: `export const ThemeProvider = 'ThemeProvider'; export const spacing = { md: 16 };export const useTheme = () => ({ colors: { bg: 'bg' }, scheme: 'light', type: { cardTitle: {} } });`,
   session: `export const SessionProvider = 'SessionProvider'; export const useSession = () => globalThis.__world.session;`,
   consent: `export const ConsentProvider = 'ConsentProvider'; export const useConsent = () => ({ ageConfirmed: true });`,
@@ -77,7 +78,7 @@ async function bundle(name, options, stubbed) {
   return outfile;
 }
 
-let appFile; let joinFile; let layoutFile;
+let appFile; let joinFile; let layoutFile; let tabsFile;
 test.before(async () => {
   outDir = await mkdtemp(join(tmpdir(), 'apm-offline-'));
   await writeFile(join(outDir, 'package.json'), '{"type":"module"}');
@@ -92,6 +93,7 @@ test.before(async () => {
   joinFile = await bundle('join', { entryPoints: [join(appDir, 'app/join.tsx')] },
     /^(react|react\/jsx-runtime|react-native|expo-router)$|\/(components\/ui|api\/apmApi|state\/session|state\/consent|billing\/purchases|theme)$/);
   layoutFile = await bundle('layout', { entryPoints: [join(appDir, 'app/_layout.tsx')] }, /^(react|react\/jsx-runtime|react-native|expo-router|expo-web-browser)$|^\.\.\/src\//);
+  tabsFile = await bundle('tabs', { entryPoints: [join(appDir, 'app/(tabs)/_layout.tsx')] }, /^(react|react\/jsx-runtime|expo-router|react-native-safe-area-context)$|^\.\.\/\.\.\/src\//);
 });
 test.after(async () => { if (outDir) await rm(outDir, { recursive: true, force: true }); });
 
@@ -493,4 +495,11 @@ test('a screen that throws shows an error with Try again, and Try again retries 
   assert.match(error.props.message, /Try again/);
   error.props.onRetry();
   assert.equal(retried, 1);
+});
+
+test('a link straight to a tab while the sign-in is being read shows the loading screen, never a blank page', async () => {
+  const TabsLayout = (await import(pathToFileURL(tabsFile).href)).default;
+  globalThis.__world = { session: { status: 'loading' } };
+  const drawn = elements(TabsLayout()).map((n) => n.type);
+  assert.ok(drawn.includes('LoadingState'), 'something is on screen while she waits');
 });
