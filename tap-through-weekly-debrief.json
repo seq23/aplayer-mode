@@ -108,6 +108,43 @@
           "sweep": true
         }
       ]
+    },
+    {
+      "name": "kept-words",
+      "start": "/",
+      "steps": [
+        {
+          "tap": {
+            "role": "button",
+            "name": "Start: reduce my load"
+          }
+        },
+        {
+          "goto": "/diary"
+        },
+        {
+          "fill": "Short bullet points are enough.",
+          "value": "Missed the call because the brief was late."
+        },
+        {
+          "goto": "/today"
+        },
+        {
+          "goto": "/diary"
+        },
+        {
+          "wait": 1000,
+          "id": "draft-back"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Log it"
+          },
+          "then": "Missed the call because the brief was late.",
+          "id": "draft-logged"
+        }
+      ]
     }
   ],
   "route_storage": {
