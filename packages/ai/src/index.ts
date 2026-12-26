@@ -113,6 +113,8 @@ export function buildOpenRouterProviderPolicy(route: ModelRoute) {
 export interface JsonSchemaDefinition {
   name: string;
   schema: Record<string, unknown>;
+  /** A looser shape to accept back, when the caller treats a missing key as "unknown" rather than a bad answer. */
+  accepts?: Record<string, unknown>;
 }
 
 export interface InferenceTask<TContext = unknown> {
@@ -288,7 +290,7 @@ async function callRoute<T>(route: ModelRoute, task: InferenceTask, input: { api
       throw refuse('Structured inference returned invalid JSON');
     }
     // An LLM response does not own truth: valid JSON in the wrong shape is refused.
-    const problems = validateJsonSchema(value, task.jsonSchema.schema);
+    const problems = validateJsonSchema(value, task.jsonSchema.accepts ?? task.jsonSchema.schema);
     if (problems.length) throw refuse(`schema_mismatch: ${problems.slice(0, 3).join('; ')}`);
   }
 

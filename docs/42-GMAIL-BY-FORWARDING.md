@@ -43,6 +43,11 @@ subscriptions taken from one email) is counted on that email's receipt (`held_ba
 number, never the item). Radar and the forwarding screen then say how many were left out in the last 7 days
 and ask the member to open the email. The item itself is not shown: it was not safe or sure enough to keep.
 
+A price or charge line of a subscription notice that is kept is not counted: it is already on the screen as
+that notice. The reader says which notice each item is a line of. Code absorbs it only when that notice is
+stored, the item's quoted words are in the email, the reader was sure of it, it carries no link or phone
+number and it has no date other than the notice's. With no such link it is counted.
+
 The money check is a model reading the email, never a word list. When no model can answer, nothing from
 that email is kept.
 
@@ -178,7 +183,8 @@ and put back after.
 | Gmail and the plus address | accepted |
 
 Found and fixed: local midnight was stored as an instant (a day early further west), and an ask read "You
-promised this". Known: a price notice can also count its charge lines as "left out", so the note can overcount.
+promised this". A price notice also counted its own charge lines as "left out"; fixed after this run (see
+"Nothing is left out in silence"), proven by tests with an invented notice, not yet by a live send.
 
 
 Afterwards: `DELETE /v1/mail-forwarding` for the test account, mark the receipts as TEST in the run notes,
