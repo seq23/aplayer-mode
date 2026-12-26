@@ -3,12 +3,10 @@
 A member forwards one email by hand to their own private address. It becomes the same Radar asks and
 subscription flags that the mail connector writes. No Gmail API, no OAuth scope, no Google review.
 
-**It is not switched on for members.** The switch is `MAIL_FORWARDING_INGEST` in
-`services/api/wrangler.jsonc`: `"test"` in production, `"false"` in the local default and staging (see The
-switch, below). The web screen (`/settings/privacy/forwarding`, linked from the Privacy Center only while
-the API says it is available to this account or on), the privacy page and "How AI works" exist. **At
-switch-on for members, in the same change**, take "not switched on yet" out of
-`apps/mobile/public/privacy/index.html` and `apps/mobile/app/settings/privacy/how-ai-works.tsx`.
+**The switch** is `MAIL_FORWARDING_INGEST` in `services/api/wrangler.jsonc`: `"true"` in production,
+`"false"` in the local default and staging (see The switch, below). The web screen
+(`/settings/privacy/forwarding`, linked from the Privacy Center only while the API says it is available or
+on), the privacy page and "How AI works" describe it as available.
 
 ## Consent comes first
 
@@ -143,7 +141,7 @@ Migrations 0123, 0124, 0127 and 0132 are applied by the production deploy. Set t
 database).
 
 The test account must be on Executive Suite or Autopilot, and its confirmed sign-in email must be the inbox
-the TEST is forwarded from. After the TEST passes, a separate change sets `"true"` and changes the words.
+the TEST is forwarded from. Production is `"true"`; use `"test"` to narrow it again for a new TEST.
 
 ## TEST run (panel decision 12)
 
@@ -167,4 +165,4 @@ Then check: no subject or body in any table or Workers log line, and a sign-in c
 Record whether Gmail accepts the plus address.
 
 Afterwards: `DELETE /v1/mail-forwarding` for the test account, mark the receipts as TEST in the run notes,
-and leave the switch at `"test"` until the change that opens it to members.
+and leave the switch as the run found it.
