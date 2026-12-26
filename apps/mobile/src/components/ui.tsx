@@ -15,11 +15,12 @@ import {
   type AccessibilityRole,
   type ColorValue,
   type TextInputProps,
+  useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Feather from '@expo/vector-icons/Feather';
 import * as haptics from '../haptics';
-import { elevation, radius, spacing, tap, useTheme, useThemedStyles, type Palette, type SpaceKey, type Theme, type TypeKey } from '../theme';
+import { elevation, radius, spacing, tap, typeScale, useTheme, useThemedStyles, wordSafeScale, type Palette, type SpaceKey, type Theme, type TypeKey } from '../theme';
 
 /**
  * The A Player Mode primitives (the design system's components). Screens are built ONLY
@@ -44,7 +45,7 @@ export function TabIcon({ icon, focused }: { icon: IconName; focused: boolean })
 }
 
 /** One icon set app-wide: Feather (stroke icons, matching the Outfit line weight). */
-/** A tab label that keeps the type scale's own cap (1.4×): uncapped, AX5 text overflowed the 62 pt tab bar (docs/36 A-5). */
+/** A tab label that keeps the type scale's own cap: uncapped, AX5 text overflowed the tab bar (docs/36 A-5). The bar grows with it. */
 export function TabLabel({ children, color }: { children: ReactNode; color: ColorValue }) {
   const { type } = useTheme();
   const { maxFontSizeMultiplier, ...font } = type.tab;
@@ -56,18 +57,31 @@ export function Icon({ name, size = 20, tone = 'ink', label }: { name: IconName;
   return <Feather name={name} size={size} color={colors[tone]} accessibilityElementsHidden={!label} importantForAccessibility={label ? 'yes' : 'no-hide-descendants'} accessibilityLabel={label} />;
 }
 
-function Txt({ variant, tone = 'ink', children, align, upper, strike, role, live, numberOfLines, flex, label }: {
+/**
+ * The points beside a big line that it cannot use: the screen's gutters, and for a heading its card's too.
+ * These are the styles that stop growing before a word breaks.
+ */
+const GUTTERS: Partial<Record<TypeKey, number>> = { hero: 2 * spacing.lg, display: 2 * spacing.lg, question: 2 * spacing.lg, heading: 2 * spacing.lg + 2 * spacing.xl };
+
+const textOf = (node: ReactNode): string => Array.isArray(node) ? node.map(textOf).join('') : typeof node === 'string' || typeof node === 'number' ? String(node) : '';
+
+function Txt({ variant, tone = 'ink', children, align, upper, strike, role, live, numberOfLines, flex, label, maxScale }: {
+  /** For text in a box of fixed size, which cannot grow as far as its style does. */
+  maxScale?: number;
   variant: TypeKey; tone?: Tone; children: ReactNode; align?: 'left' | 'center' | 'right'; upper?: boolean; strike?: boolean;
   role?: AccessibilityRole; live?: boolean; numberOfLines?: number; flex?: boolean; label?: string;
 }) {
   const { colors, type } = useTheme();
+  const { width } = useWindowDimensions();
   const { maxFontSizeMultiplier, ...font } = type[variant];
+  const gutters = GUTTERS[variant];
+  const cap = maxScale ?? maxFontSizeMultiplier;
   return (
     <Text
       accessibilityRole={role}
       accessibilityLabel={label}
       accessibilityLiveRegion={live ? 'polite' : undefined}
-      maxFontSizeMultiplier={maxFontSizeMultiplier}
+      maxFontSizeMultiplier={gutters === undefined ? cap : wordSafeScale(textOf(children), typeScale[variant].size, width - gutters, cap)}
       numberOfLines={numberOfLines}
       style={[font, { color: colors[tone] }, align ? { textAlign: align } : null, upper ? styles.upper : null, strike ? styles.strike : null, flex ? styles.flexShrink : null]}
     >
@@ -120,7 +134,7 @@ export function Body({ children, muted = false, strong = false, tone, align, liv
   return <Txt variant={strong ? 'bodyStrong' : 'body'} tone={tone ?? (muted ? 'inkMuted' : 'ink')} align={align} live={live}>{children}</Txt>;
 }
 /** A coach's initials inside a large call portrait (Outfit, display size). */
-export function Initials({ children, tone = 'onAccent' }: { children: ReactNode; tone?: Tone }) { return <Txt variant="display" tone={tone}>{children}</Txt>; }
+export function Initials({ children, tone = 'onAccent' }: { children: ReactNode; tone?: Tone }) { return <Txt variant="display" tone={tone} maxScale={1.5}>{children}</Txt>; }
 /** Small secondary text. */
 export function Muted({ children, align }: { children: ReactNode; align?: 'left' | 'center' }) { return <Txt variant="small" tone="inkMuted" align={align}>{children}</Txt>; }
 export function Small({ children, strong = false, tone = 'ink', strike }: { children: ReactNode; strong?: boolean; tone?: Tone; strike?: boolean }) {
@@ -458,7 +472,7 @@ export function Stepper({ value, label, onMinus, onPlus, minusLabel = 'Less', pl
       accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
       onAccessibilityAction={(event) => (event.nativeEvent.actionName === 'increment' ? onPlus() : onMinus())}>
       <Pressable accessibilityRole="button" accessibilityLabel={minusLabel} onPress={onMinus} style={({ pressed }) => [s.step, pressed && styles.pressed]}><Icon name="minus" size={24} /></Pressable>
-      <View style={styles.fill}><Txt variant="display" align="center">{value}</Txt></View>
+      <View style={styles.fill}><Txt variant="display" align="center" maxScale={1.5}>{value}</Txt></View>
       <Pressable accessibilityRole="button" accessibilityLabel={plusLabel} onPress={onPlus} style={({ pressed }) => [s.step, pressed && styles.pressed]}><Icon name="plus" size={24} /></Pressable>
     </View>
   );
@@ -731,7 +745,7 @@ export function AvatarButton({ initial, label, expanded, onPress }: { initial: s
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={label} aria-expanded={expanded} onPress={onPress} hitSlop={4}
       style={({ pressed }) => [s.avatar, pressed && s.pressed]}>
-      <Txt variant="cardTitle" tone="onAccent">{initial}</Txt>
+      <Txt variant="cardTitle" tone="onAccent" maxScale={1.4}>{initial}</Txt>
     </Pressable>
   );
 }
