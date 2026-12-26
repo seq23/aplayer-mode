@@ -28,7 +28,7 @@ version, so members are asked again.
 | Repeat | the same Message-ID was already read |
 | Safety stop | sign-in code, password reset, security alert or sign-in link, in the subject, either body or a link target. A sign-in link over 2,048 characters is dropped unread |
 | Model | the pinned no-training mail route only (`SUITE_MAIL_ROUTE`); no approved route means nothing is kept |
-| After the model | the quote is not in the email, the ask means paying money (the read says so, or a second model read of the ask does; a missing answer keeps nothing), the summary has a link, address or phone number, confidence under 0.65 |
+| After the model | the quote is not in the email, the ask means paying money (the read says so, or a second model read of the ask does; a missing answer keeps nothing), the summary has a link, address or phone number (a day written as 2027-01-14 is not a phone number), confidence under 0.65 |
 
 Ten refusals for size, format or sender in one hour pause the address; turning forwarding on again lifts
 the pause.
@@ -41,7 +41,11 @@ A whole email that is refused or dropped is counted, and the screen shows how ma
 An item the reader found in an email and the checks above did not keep (and any over the 12 requests or 6
 subscriptions taken from one email) is counted on that email's receipt (`held_back`, migration 0132: a
 number, never the item). Radar and the forwarding screen then say how many were left out in the last 7 days
-and ask the member to open the email. The item itself is not shown: it was not safe or sure enough to keep.
+and ask the member to open the email. The item itself is not shown: it was not safe or sure enough to keep,
+or there was no place for it.
+
+One charge is kept for each service in an email, so a second one with another amount, currency or date is
+counted. The same service, amount, currency and date listed again is the same notice and is not counted.
 
 A price or charge line of a subscription notice that is kept is not counted: it is already on the screen as
 that notice. The reader says which notice each item is a line of. Code absorbs it only when that notice is
