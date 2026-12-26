@@ -153,6 +153,8 @@ async function shotProblems(files, want, [min, max]) {
 test('every listed store screenshot is there, at the store\'s size, with no alpha, in count', async () => {
   assert.deepEqual(await shotProblems(listing.screenshots.map((s) => s.file), [1320, 2868], [1, 10]), []);
   assert.deepEqual(await shotProblems(play.graphics.phoneScreenshots, [1080, 1920], [2, 8]), []);
+  assert.deepEqual(await shotProblems(play.graphics.sevenInchScreenshots ?? [], [1080, 1920], [4, 8]), []);
+  assert.deepEqual(await shotProblems(play.graphics.tenInchScreenshots ?? [], [1440, 2560], [4, 8]), []);
   assert.deepEqual(listing.screenshots.map((s) => s.order), listing.screenshots.map((_, i) => i + 1), 'orders run 1..n');
 });
 
@@ -163,6 +165,30 @@ test('the screenshot check fails on a missing file, a wrong size and an alpha ch
   rgba[25] = 6;
   assert.deepEqual(pngProblems(rgba, [1080, 1920]), ['has an alpha channel']);
   assert.ok((await shotProblems([], [1080, 1920], [2, 8]))[0].startsWith('0 screenshots'));
+});
+
+// A picture the listing does not name is one nobody looks at again: it goes out of date and can be uploaded by
+// hand with the rest of the folder (an old one with a date and the wrong phone frame did sit here).
+const named = [...listing.screenshots.map((s) => s.file), ...Object.values(play.graphics).flat()];
+async function unlisted(names) {
+  const { readdir } = await import('node:fs/promises');
+  const found = [];
+  for (const folder of ['app-store', 'google-play']) {
+    for (const file of await readdir(new URL(`../store/${folder}/`, import.meta.url), { recursive: true })) {
+      if (/\.(png|jpe?g|webp)$/i.test(file)) found.push(`${folder}/${file}`);
+    }
+  }
+  assert.ok(found.length > 0, 'no picture found in the store folders');
+  return found.filter((file) => !names.includes(file)).sort();
+}
+
+test('every picture in the store folders is named in its listing file', async () => {
+  assert.deepEqual(await unlisted(named), []);
+});
+
+test('the unlisted-picture check names a picture its listing leaves out (negative proof)', async () => {
+  const [first] = play.graphics.phoneScreenshots;
+  assert.deepEqual(await unlisted(named.filter((file) => file !== first)), [first]);
 });
 
 // The review notes (store/app-review-notes.md) are what App Review and Play read to reach every
@@ -316,8 +342,12 @@ test('the coach listing check fails on a wrong coach price, a yearly bundle and 
 });
 test('the store shots lead with the idea, then the AI coach and a live call, on both stores', async () => {
   const board = JSON.parse(await readFile(new URL('../scripts/store-shots/storyboard.json', import.meta.url), 'utf8'));
-  for (const set of [board.appstore, board.play]) assert.deepEqual(set.slice(0, 3).map((s) => s.screen), ['welcome-jobs', 'coach-cindy', 'live-call']);
-  assert.deepEqual(listing.screenshots.slice(1, 3).map((s) => s.scene), ['coach-cindy', 'live-call']);
+  for (const set of [board.appstore, board.play]) {
+    assert.match(set[0].head, /executive team/);
+    // The first picture shows today's one thing, the second the coaching itself, the third the live call.
+    assert.deepEqual(set.slice(0, 3).map((s) => s.screen), ['today', 'coach-session', 'live-call']);
+  }
+  assert.deepEqual(listing.screenshots.slice(1, 3).map((s) => s.scene), ['coach-session', 'live-call']);
 });
 
 // The paste gate (scripts/store-listing-ready.mjs): the listings sell live calls only while production serves them.

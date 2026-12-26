@@ -1,10 +1,13 @@
 // THE STORE IMAGES from the app's own screens (capture.mjs): the 10 App Store shots (1320 x 2868, Apple's 6.9" iPhone
-// size), the 8 Google Play phone shots (1080 x 1920) and the Play feature graphic (1024 x 500), as storyboard.json lists
-// them, and the file lists in ../../store/app-store.json and google-play.json. Brand: design-a-player-mode (stone, ink,
-// moss kicker, brass highlighter; Outfit 600 headings, Nunito Sans body). The web preview has no phone status bar, so
-// the phone shows a plain stone band with the camera island above the screen (no invented time or signal).
+// size), the 8 Google Play phone shots (1080 x 1920), the Play 7" and 10" tablet shots (the app's own screen at that
+// size with no words or frame added: Google asks large-screen shots to carry only the app) and the Play feature graphic
+// (1024 x 500), as storyboard.json lists them, and the file lists in ../../store/app-store.json and google-play.json.
+// Brand: design-a-player-mode (stone, ink, moss kicker, brass highlighter; Outfit 600 headings, Nunito Sans body). The
+// web preview has no phone status bar, so the phone shows a plain band in the screen's own colour above the screen (no
+// invented time or signal): with the camera island on the iPhone, without it on Android. The phone runs off the bottom
+// edge so the screen's text is readable at the size a store shows the picture.
 // Every image is an RGB PNG with no alpha channel (App Store Connect refuses transparency).
-//   node scripts/store-shots/compose.mjs <screens dir>
+//   node scripts/store-shots/compose.mjs <phone screens> <7" tablet screens> <10" tablet screens>
 // Needs playwright, sharp, @expo-google-fonts/outfit and nunito-sans resolvable from apps/mobile, and Chrome installed.
 import { chromium } from 'playwright';
 import sharp from 'sharp';
@@ -12,8 +15,8 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
-const screens = process.argv[2];
-if (!screens) { console.error('usage: compose.mjs <screens dir>'); process.exit(2); }
+const [screens, tab7, tab10] = process.argv.slice(2);
+if (!screens || !tab7 || !tab10) { console.error('usage: compose.mjs <phone screens> <tab7 screens> <tab10 screens>'); process.exit(2); }
 const board = JSON.parse(fs.readFileSync(here('./storyboard.json'), 'utf8'));
 const store = here('../../store/');
 // The fonts sit in apps/mobile/node_modules or, after a workspace install, the repo root's node_modules.
@@ -36,9 +39,11 @@ async function screen(name) {
 }
 // band = the stone band (in screen pixels at 1320 wide) that stands in for the status bar.
 const LAYOUT = {
-  appstore: { W: 1320, H: 2868, pad: 96, rule: 128, kick: 38, h1: 104, note: 34, capTop: 176, phoneW: 860, phoneTop: 760, bezel: 16, radius: 120, band: 150 },
-  play: { W: 1080, H: 1920, pad: 72, rule: 80, kick: 28, h1: 68, note: 25, capTop: 112, phoneW: 560, phoneTop: 520, bezel: 11, radius: 76, band: 150 },
+  appstore: { W: 1320, H: 2868, pad: 96, rule: 112, kick: 40, h1: 108, note: 36, capTop: 156, phoneW: 1040, phoneTop: 720, bezel: 18, radius: 140, band: 150, island: true },
+  play: { W: 1080, H: 1920, pad: 72, rule: 72, kick: 29, h1: 72, note: 27, capTop: 100, phoneW: 780, phoneTop: 472, bezel: 12, radius: 58, band: 80, island: false },
 };
+// The least of the phone's height that stays on the picture.
+const SHOWN = 0.8;
 function page(L, s, { uri, top }) {
   const scale = L.phoneW / 1320, screenH = Math.round((2868 + L.band) * scale), left = Math.round((L.W - L.phoneW - 2 * L.bezel) / 2);
   return `<!doctype html><html><head><style>${FONTS}
@@ -55,7 +60,7 @@ function page(L, s, { uri, top }) {
   .phone img{display:block;width:${L.phoneW}px;margin-top:${Math.round(L.band * scale)}px}
   .island{position:absolute;left:50%;top:${Math.round(34 * scale)}px;width:${Math.round(378 * scale)}px;height:${Math.round(110 * scale)}px;margin-left:-${Math.round(189 * scale)}px;background:#000;border-radius:999px}
   </style></head><body><div class="rule"></div><div class="cap"><div class="kicker">${esc(s.kicker)}</div><h1>${head(s.head)}</h1>${s.note ? `<div class="note">${esc(s.note)}</div>` : ''}</div>
-  <div class="phone"><img src="${uri}"><div class="island"></div></div></body></html>`;
+  <div class="phone"><img src="${uri}">${L.island ? '<div class="island"></div>' : ''}</div></body></html>`;
 }
 async function shoot(p, html, w, h, file, checks) {
   await p.setViewportSize({ width: w, height: h });
@@ -68,7 +73,8 @@ const fits = (L, name) => async (p) => {
     return { capBottom: c.bottom, phoneBottom: ph.bottom, wide: h.scrollWidth > h.clientWidth + 1 }; });
   if (r.capBottom > L.phoneTop - 36) throw Error(`CAPTION_TOO_TALL ${name}: words end at ${Math.round(r.capBottom)}, the phone starts at ${L.phoneTop}`);
   if (r.wide) throw Error(`CAPTION_TOO_WIDE ${name}`);
-  if (r.phoneBottom > L.H - 20) throw Error(`PHONE_CUT ${name}: phone ends at ${Math.round(r.phoneBottom)} of ${L.H}`);
+  const shown = (L.H - L.phoneTop) / (r.phoneBottom - L.phoneTop);
+  if (shown < SHOWN) throw Error(`PHONE_CUT ${name}: only ${Math.round(shown * 100)}% of the phone is on the picture`);
 };
 
 const b = await chromium.launch({ channel: 'chrome' });
@@ -87,6 +93,22 @@ for (const [key, dir, name] of [['appstore', 'app-store/screenshots', (i) => `a-
 // The listing files name every shot, in order, with what it says (store-listing.test.mjs reads them).
 listing.screenshots = board.appstore.map((s, i) => ({ order: i + 1, file: `app-store/screenshots/a-player-mode-${String(i + 1).padStart(2, '0')}.png`, caption: s.head.replace(/==/g, ''), ...(s.note ? { note: s.note } : {}), scene: s.screen }));
 play.graphics.phoneScreenshots = board.play.map((s, i) => `google-play/screenshots/${String(i + 1).padStart(2, '0')}-${s.slug}.png`);
+
+// The tablet sets: the same screens in the same order, saved exactly as captured (alpha removed).
+for (const [key, dir, from, W, H] of [['sevenInchScreenshots', 'google-play/tablet-7', tab7, 1080, 1920], ['tenInchScreenshots', 'google-play/tablet-10', tab10, 1440, 2560]]) {
+  fs.mkdirSync(`${store}${dir}`, { recursive: true });
+  for (const f of fs.readdirSync(`${store}${dir}`).filter((f) => f.endsWith('.png'))) fs.rmSync(`${store}${dir}/${f}`);
+  play.graphics[key] = [];
+  for (const [i, s] of board.play.entries()) {
+    const source = `${from}/${s.screen}.png`, file = `${dir}/${String(i + 1).padStart(2, '0')}-${s.slug}.png`;
+    if (!fs.existsSync(source)) throw Error(`NO_SCREEN ${s.screen}: not in ${from}`);
+    const m = await sharp(source).metadata();
+    if (m.width !== W || m.height !== H) throw Error(`SCREEN_SIZE ${source}: ${m.width}x${m.height}, want ${W}x${H}`);
+    await sharp(source).flatten({ background: C.stone }).removeAlpha().png({ compressionLevel: 9 }).toFile(`${store}${file}`);
+    play.graphics[key].push(file);
+    made.push(file);
+  }
+}
 /** Writes a listing file as the repo keeps it: two-space JSON, each screenshot entry on one line. */
 const keep = (o) => JSON.stringify(o, null, 2).replace(/\{\n\s+("order"[^}]+?)\n\s+\}/g, (_, body) => `{ ${body.replace(/,\n\s+/g, ', ')} }`) + '\n';
 fs.writeFileSync(`${store}app-store.json`, keep(listing));

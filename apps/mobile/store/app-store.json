@@ -10,15 +10,12 @@
   "privacyPolicyUrl": "https://app.aplayermode.com/privacy",
   "_eula": "App Store Connect keeps Apple's standard EULA (App Information > License Agreement); Guideline 3.1.2 needs the Terms of Use link in the metadata, so it is in the description above. Paste the description as written.",
   "screenshots": [
-    { "order": 1, "file": "app-store/screenshots/a-player-mode-01.png", "caption": "Billionaires have an executive team. Now you do too.", "scene": "welcome-jobs" },
-    { "order": 2, "file": "app-store/screenshots/a-player-mode-02.png", "caption": "Your coach picks up.", "note": "With Autopilot or Virtual AI Coach", "scene": "coach-cindy" },
+    { "order": 1, "file": "app-store/screenshots/a-player-mode-01.png", "caption": "Billionaires have an executive team. Now you do too.", "scene": "today" },
+    { "order": 2, "file": "app-store/screenshots/a-player-mode-02.png", "caption": "Stuck? Talk it through, one question at a time.", "note": "With Autopilot or Virtual AI Coach", "scene": "coach-session" },
     { "order": 3, "file": "app-store/screenshots/a-player-mode-03.png", "caption": "Think out loud. She answers.", "note": "AI coach · live voice & video calls", "scene": "live-call" },
-    { "order": 4, "file": "app-store/screenshots/a-player-mode-04.png", "caption": "One priority before 9 a.m.", "note": "Included with Executive Roundtable", "scene": "today-first-hour" },
+    { "order": 4, "file": "app-store/screenshots/a-player-mode-04.png", "caption": "Your week, reviewed in five minutes.", "scene": "weekly-review" },
     { "order": 5, "file": "app-store/screenshots/a-player-mode-05.png", "caption": "It remembers what you promised.", "note": "Bills and relationships with Executive Suite", "scene": "radar" },
-    { "order": 6, "file": "app-store/screenshots/a-player-mode-06.png", "caption": "Easy taps to a working plan. No essays.", "scene": "intake-games" },
-    { "order": 7, "file": "app-store/screenshots/a-player-mode-07.png", "caption": "Goal to plan to daily steps.", "note": "Included with Executive Roundtable", "scene": "goals" },
-    { "order": 8, "file": "app-store/screenshots/a-player-mode-08.png", "caption": "Stuck? Talk it through, one question at a time.", "note": "With Autopilot or Virtual AI Coach", "scene": "coach-session" },
-    { "order": 9, "file": "app-store/screenshots/a-player-mode-09.png", "caption": "Birthdays, bills, travel. Off your mind.", "note": "Included with Executive Suite", "scene": "life-areas" },
-    { "order": 10, "file": "app-store/screenshots/a-player-mode-10.png", "caption": "It acts only inside rules you set.", "note": "Included with Autopilot · it never spends money", "scene": "autopilot" }
+    { "order": 6, "file": "app-store/screenshots/a-player-mode-06.png", "caption": "Easy taps to a working plan. No essays.", "scene": "intake-carry" },
+    { "order": 7, "file": "app-store/screenshots/a-player-mode-07.png", "caption": "It acts only inside rules you set.", "note": "Included with Autopilot · it never spends money", "scene": "autopilot" }
   ]
 }

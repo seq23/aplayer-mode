@@ -1,0 +1,67 @@
+# THE STORE PICTURES: photographs this commit's own free web preview (sample data only) with
+# apps/mobile/scripts/store-shots and keeps the finished sets as one artifact: App Store 6.9" iPhone, Google Play
+# phone, 7" tablet and 10" tablet. capture.mjs stops on a demo mark, a date or a price on a screen, and compose.mjs on a
+# wrong size or a clipped caption. Nothing is uploaded to a store and nothing is committed: a person downloads the set.
+name: Store pictures
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['apps/mobile/scripts/store-shots/**', 'apps/mobile/src/preview/**', '.github/workflows/store-shots.yml']
+permissions:
+  contents: read
+concurrency:
+  group: store-shots-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CI: '1'
+  EXPO_NO_TELEMETRY: '1'
+  # Sample data only. No API address, database address or checkout link is given to this build on purpose.
+  EXPO_PUBLIC_APM_PREVIEW: '1'
+  EXPO_PUBLIC_APM_DISTRIBUTION: store
+  EXPO_PUBLIC_TERMS_URL: https://app.aplayermode.com/terms
+  EXPO_PUBLIC_PRIVACY_POLICY_URL: https://app.aplayermode.com/privacy
+jobs:
+  pictures:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22.13.0'
+      - run: npm install --legacy-peer-deps --no-audit --no-fund > install.log 2>&1 || { tail -40 install.log; exit 1; }
+      - name: The two picture tools (not app dependencies)
+        run: npm install --no-save --legacy-peer-deps --no-audit --no-fund playwright@1.62.1 sharp@0.34.4 > tools.log 2>&1 || { tail -40 tools.log; exit 1; }
+      - name: Export the phone app for the web (preview mode)
+        run: npm run preview:web -w @apm/mobile
+      - name: Bundled fonts and pictures move where a static host serves them
+        run: node --input-type=module -e "const { moveBundledAssets } = await import('./apps/mobile/scripts/preview/host.mjs'); console.log(moveBundledAssets('apps/mobile/dist'));"
+      - name: Serve the export on the runner
+        run: |
+          nohup npx --yes http-server@14.1.1 apps/mobile/dist -a 127.0.0.1 -p 8788 -c-1 -d false -P "http://127.0.0.1:8788?" > "$RUNNER_TEMP/serve.log" 2>&1 &
+          for _ in $(seq 1 90); do curl -fsS -o /dev/null http://127.0.0.1:8788/ && exit 0; sleep 2; done
+          echo "NAMED STOP [PREVIEW_NOT_SERVED] the export never answered"; tail -20 "$RUNNER_TEMP/serve.log"; exit 1
+      - name: Photograph the screens (phone, 7" tablet, 10" tablet)
+        working-directory: apps/mobile
+        run: |
+          failed=0
+          for device in phone tab7 tab10; do
+            node scripts/store-shots/capture.mjs "$RUNNER_TEMP/screens/$device" http://127.0.0.1:8788 "$device" || failed=1
+          done
+          exit $failed
+      - name: Frame and caption the store sets
+        working-directory: apps/mobile
+        run: node scripts/store-shots/compose.mjs "$RUNNER_TEMP/screens/phone" "$RUNNER_TEMP/screens/tab7" "$RUNNER_TEMP/screens/tab10"
+      - name: Gather the finished sets and the raw screens
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/out/store"
+          cp -R apps/mobile/store/app-store apps/mobile/store/google-play apps/mobile/store/app-store.json apps/mobile/store/google-play.json "$RUNNER_TEMP/out/store/" || true
+          cp -R "$RUNNER_TEMP/screens" "$RUNNER_TEMP/out/screens" || true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: store-pictures
+          path: ${{ runner.temp }}/out
+          if-no-files-found: error
+          retention-days: 30
