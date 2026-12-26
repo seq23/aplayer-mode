@@ -75,6 +75,21 @@ export function isSupabaseConfigured(): boolean {
   return Boolean(supabaseUrl && supabasePublishableKey);
 }
 
+/**
+ * Only a real "no" from the server ends a sign-in. The auth library removes the stored sign-in for
+ * any answer it cannot retry, so a rate limit, a hotel network's sign-in page or a proxy's error
+ * would sign a paying member out. A renewal refused that way is thrown as "not reached" instead:
+ * a real refusal is a 400, 401 or 403 in the server's own JSON.
+ */
+export async function authFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const response = await timedFetch(input, init, AUTH_TIMEOUT_MS);
+  if (!response.ok && String(input).includes('grant_type=refresh_token')) {
+    const refused = [400, 401, 403].includes(response.status) && (response.headers.get('content-type') ?? '').includes('json');
+    if (!refused) throw new TypeError(`The sign-in server did not answer (${response.status}).`);
+  }
+  return response;
+}
+
 let client: SupabaseClient | null = null;
 let autoRefreshRegistered = false;
 
@@ -94,7 +109,7 @@ export function getSupabaseClient(): SupabaseClient {
         flowType: 'pkce',
       },
       // No account call (send code, verify, save name, refresh) can hang forever on a dead network.
-      global: { fetch: (input, init) => timedFetch(input, init, AUTH_TIMEOUT_MS) },
+      global: { fetch: authFetch },
     });
   }
 

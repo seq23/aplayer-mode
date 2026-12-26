@@ -1,5 +1,6 @@
 import { StyleSheet, View } from 'react-native';
 import { useGlobalSearchParams, usePathname } from 'expo-router';
+import { SavedToday } from './SavedToday';
 import { Body, Button, Card, CardTitle, Screen } from './ui';
 import { needsAccount } from '../content/offline';
 import { useSession } from '../state/session';
@@ -8,7 +9,8 @@ import { useTheme } from '../theme';
 /**
  * Over every screen that needs the account while the sign-in cannot be checked (the server has not
  * answered, or was not reached): never the signed-out page. The navigator stays mounted underneath,
- * so she is left where she was when the answer arrives. It shows no plan and stores nothing.
+ * so she is left where she was when the answer arrives. It shows the plan and words kept on this
+ * phone, read only and dated.
  */
 export function OfflineGate() {
   const { offline, stillTrying, retrySession } = useSession();
@@ -28,6 +30,7 @@ export function OfflineGate() {
           </Body>
         </Card>
         <Button label="Try again" icon="refresh-cw" onPress={retrySession} />
+        <SavedToday />
       </Screen>
     </View>
   );

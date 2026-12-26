@@ -54,6 +54,7 @@ import { ReportThis } from '../../src/components/ReportThis';
 import { areaDisplay, areaShort } from '../../src/content/areas';
 import { BedRoutineToday, CoachingModeChips, PillarRollUpLine, PracticesToday, QuickTaps, SaveAccountBanner } from '../../src/components/today/FirstRunCards';
 import { useSession } from '../../src/state/session';
+import { SavedToday } from '../../src/components/SavedToday';
 import { useConsent } from '../../src/state/consent';
 import { sourceAccountLabel } from '../../src/integrations/accounts';
 import { hasDailyLoopAccess, isStandaloneCoachUser, noPlanCopy, standaloneOsOptInCopy } from '../../src/billing/access';
@@ -72,7 +73,7 @@ function timeLabel(value?: string) {
 
 export default function TodayScreen() {
   const { graph, todayPlan, modeState, todayLoop, coachAccess, productPlan, completeNextAction, isDurable, syncStatus, refresh, perform } = useLifeGraph();
-  const { accessToken } = useSession();
+  const { accessToken, user } = useSession();
   const [busy, setBusy] = useState(false);
   const [busyActionId, setBusyActionId] = useState<string>();
   // Which agenda item is saving: only THAT card says "Recording…" (docs/35 E22).
@@ -271,6 +272,7 @@ export default function TodayScreen() {
       {!isDurable || (syncStatus === 'error' && !todayLoop) ? (
         <ErrorState title="APM can't reach your account right now." message="Nothing is lost. Check your connection, then try again." onRetry={() => void refresh().catch(() => undefined)} />
       ) : null}
+      {syncStatus === 'error' && !todayLoop && !graph.personalOS ? <SavedToday owner={user?.id} /> : null}
 
       {graph.personalOS && !loopOpen ? (
         <Card tone="feature">

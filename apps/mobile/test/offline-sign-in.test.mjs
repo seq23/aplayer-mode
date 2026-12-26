@@ -42,10 +42,11 @@ const stubs = {
     export const reviewerSignIn = async () => ({}); export const saveDisplayName = async () => {}; export const setAccessTokenRefresher = () => {};
     export const fetchBillingOffering = async () => ({}); export const fetchFoundingPlaces = async () => ({}); export const fetchProductPlan = async () => ({});`,
   authStart: `export const authStartUrl = () => ''; export const openAuthSheet = async () => ({ type: 'cancel' });`,
-  storage: `export const readSync = () => undefined; export const writeSync = () => {}; export const removeSync = () => {};`,
+  storage: `export const readSync = (k) => globalThis.__phone?.get(k); export const writeSync = (k, v) => { globalThis.__phone?.set(k, v); };
+    export const removeSync = (k) => { globalThis.__phone?.delete(k); };`,
   flag: `export const PREVIEW = false; export const PREVIEW_DEAD_NETWORK_CODE = '000000';`,
   signInOptions: `export const friendlyAuthError = (message) => message; export const mailLimit = () => undefined;`,
-  ui: names('Body Button Card CardTitle HeaderSlot LinkButton LoadingState Screen'),
+  ui: names('Body Button Card CardTitle HeaderSlot Label LinkButton LoadingState Muted Screen'),
   theme: `export const ThemeProvider = 'ThemeProvider'; export const spacing = { md: 16 };export const useTheme = () => ({ colors: { bg: 'bg' }, scheme: 'light', type: { cardTitle: {} } });`,
   session: `export const SessionProvider = 'SessionProvider'; export const useSession = () => globalThis.__world.session;`,
   consent: `export const ConsentProvider = 'ConsentProvider'; export const useConsent = () => ({ ageConfirmed: true });`,
@@ -142,6 +143,10 @@ const answers = {
   'server down': () => json(503, { message: 'unavailable' }),
   refused: () => json(400, { error: 'invalid_grant', error_description: 'Invalid Refresh Token: Refresh Token Not Found', code: 'refresh_token_not_found', msg: 'Invalid Refresh Token' }),
   renewed: () => json(200, { access_token: 'new-access', refresh_token: 'new-refresh', token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, user }),
+  // Answers that are not the server saying no: a rate limit, a hotel network's sign-in page, a proxy.
+  'rate limited': () => json(429, { message: 'Too many requests', code: 'over_request_rate_limit' }),
+  'hotel wifi': () => new Response('<html>Sign in to the network</html>', { status: 403, headers: { 'content-type': 'text/html' } }),
+  'proxy error': () => new Response('<html>Request timeout</html>', { status: 408, headers: { 'content-type': 'text/html' } }),
   // A connection that works, slowly: the answer is good and arrives after 9 seconds.
   slow: () => new Promise((resolve) => setTimeout(() => resolve(answers.renewed()), 9000)),
 };
@@ -160,6 +165,12 @@ async function start(t, { server = 'no network', stored = true, goodForFirstRead
   };
   const localStorage = { getItem: read, setItem: (k, v) => { kept.set(k, String(v)); }, removeItem: (k) => { kept.delete(k); } };
   const net = { server, calls: [] };
+  // What the app keeps on the phone for her: a plan and an unsent note.
+  const onPhone = new Map([
+    ['apm.kept.today.v1', JSON.stringify({ owner: user.id, savedAt: new Date().toISOString(), date: '2026-12-01', steps: [], blocks: [], held: false })],
+    ['apm.kept.drafts.v1', JSON.stringify({ owner: user.id, slots: { diary: { value: {}, base: 'null', label: 'Diary entry', words: 'private' } } })],
+  ]);
+  set('__phone', onPhone);
   const set = (name, value) => Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
   set('localStorage', localStorage);
   set('window', { localStorage, addEventListener() {}, removeEventListener() {}, location: { href: 'https://app.example.test/' } });
@@ -183,6 +194,7 @@ async function start(t, { server = 'no network', stored = true, goodForFirstRead
     return {
       title: all.find((n) => n.type === 'Screen').props.title,
       retry: all.find((n) => n.type === 'Button').props,
+      saved: all.some((n) => typeof n.type === 'function' && n.type.name === 'SavedToday'),
     };
   };
   t.after(async () => {
@@ -199,10 +211,47 @@ async function start(t, { server = 'no network', stored = true, goodForFirstRead
     }
     assert.fail(`never happened: ${what} (status ${context().status}, offline ${context().offline})`);
   };
-  return { net, kept, context, until, screen, client: app.getSupabaseClient };
+  return { net, kept, onPhone, context, until, screen, client: app.getSupabaseClient };
 }
 
 const tokenCalls = (net) => net.calls.filter((url) => url.includes('/auth/v1/token')).length;
+
+test('within 3 seconds of an offline launch the saved plan is on screen', async (t) => {
+  const app = await start(t);
+  for (let i = 0; i < 12; i += 1) {
+    for (let j = 0; j < 5; j += 1) await new Promise((r) => setImmediate(r));
+    t.mock.timers.tick(250);
+  }
+  const shown = app.screen('/');
+  assert.ok(shown, 'the offline screen is up');
+  assert.ok(shown.saved, 'and it draws the saved plan');
+  assert.equal(app.onPhone.size, 2, 'nothing is thrown away while the server is unreached');
+});
+
+for (const server of ['rate limited', 'hotel wifi', 'proxy error']) {
+  test(`${server} on a refresh is not a "no": she stays signed in and loses nothing`, async (t) => {
+    const app = await start(t, { server });
+    await app.until(() => app.context().offline, 'the offline screen');
+    assert.equal(app.context().status, 'loading');
+    assert.ok(app.kept.has(STORAGE_KEY), 'the sign-in is still on the device');
+    assert.equal(app.onPhone.size, 2);
+  });
+}
+
+test('the server refusing the sign-in removes the saved plan and drafts', async (t) => {
+  const app = await start(t, { server: 'refused' });
+  await app.until(() => app.context().status === 'signed_out', 'signed out');
+  assert.equal(app.onPhone.size, 0);
+});
+
+test('signing out leaves no plan and no draft on the phone', async (t) => {
+  const app = await start(t, { server: 'renewed' });
+  await app.until(() => app.context().status === 'signed_in', 'signed in');
+  assert.equal(app.onPhone.size, 2);
+  app.context().signOut();
+  await app.until(() => app.context().status === 'signed_out', 'signed out');
+  assert.equal(app.onPhone.size, 0);
+});
 
 for (const server of ['no network', 'server down']) {
   test(`${server} on a refresh: the offline screen, not signed out, and the sign-in is kept`, async (t) => {

@@ -1,5 +1,7 @@
 import { Redirect } from 'expo-router';
+import { SavedToday } from '../src/components/SavedToday';
 import { Body, Button, Card, CardTitle, LoadingState, Screen } from '../src/components/ui';
+import { savedPlan } from '../src/state/keptCopy';
 import { useLifeGraph } from '../src/state/lifeGraph';
 import { useSession } from '../src/state/session';
 import { useIntake } from '../src/intake/store';
@@ -11,7 +13,7 @@ import { landingRouteFor } from '../src/billing/access';
  * the next unanswered question; otherwise the welcome page.
  */
 export default function Index() {
-  const { status } = useSession();
+  const { status, user } = useSession();
   const { graph, coachAccess, syncStatus, syncError, refresh } = useLifeGraph();
   const { draft } = useIntake();
   const started = Object.keys(draft.answers).length > 0;
@@ -19,10 +21,10 @@ export default function Index() {
   const installedHere = draft.installedVersion !== undefined && draft.installedVersion !== null;
 
   if (status === 'loading' || (status === 'signed_in' && (syncStatus === 'idle' || syncStatus === 'loading'))) {
-    return <Screen fullBleed eyebrow="A Player Mode" title="Opening your APM…"><LoadingState label="Opening your APM" /></Screen>;
+    return <Screen fullBleed eyebrow="A Player Mode" title="Opening your APM…"><LoadingState label="Opening your APM" /><SavedToday owner={user?.id} after={2_500} /></Screen>;
   }
 
-  if (status === 'signed_in' && syncStatus === 'error' && (!started || installedHere)) {
+  if (status === 'signed_in' && syncStatus === 'error' && (!started || installedHere || savedPlan(user?.id))) {
     return (
       <Screen fullBleed eyebrow="A Player Mode" title="We couldn't reach your APM yet.">
         <Card tone="warning">
@@ -30,6 +32,7 @@ export default function Index() {
           <Body muted>{syncError?.includes('configured') ? 'Setup isn\'t finished on this build.' : 'Check your connection and try again.'}</Body>
         </Card>
         <Button label="Try again" onPress={() => void refresh().catch(() => undefined)} />
+        <SavedToday owner={user?.id} />
       </Screen>
     );
   }
