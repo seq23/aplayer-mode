@@ -405,6 +405,16 @@ test('a price notice forwarded once shows the new price and date, and its own ch
   assert.equal((await leftOutAfter({ signals: [{ ...chargeLines()[0], asksForMoney: false }], subscriptions: [priceRise()] })).leftOut, 0);
 });
 
+test('forwarded numbered dates: a day-first one is kept with its day, a two-way one keeps the ask with no date', async () => {
+  const sure = 'Please send the signed form by 14.01.2027.';
+  const unsure = 'Please return the deposit slip by 03.04.2027.';
+  const items = [ask({ summary: sure, quote: sure, dueAt: '2027-01-14', noticeIndex: -1 }), ask({ summary: unsure, quote: unsure, dueAt: '2027-04-03', noticeIndex: -1 })];
+  const { user, leftOut } = await leftOutAfter({ signals: items, subscriptions: [] }, `${sure}\r\n${unsure}`);
+  assert.equal(leftOut, 0);
+  const rows = (await h.admin('select summary, due_at from public.message_signals where user_id = $1 order by summary', [user.id])).rows;
+  assert.deepEqual(rows.map((row) => [row.summary, row.due_at ? new Date(row.due_at).toISOString().slice(0, 10) : null]), [[unsure, null], [sure, '2027-01-14']]);
+});
+
 test('a price notice with a separate unkept ask still counts exactly that ask', async () => {
   const other = 'Please wire the $200 studio deposit by Friday.';
   const body = `${PRICE_NOTICE}\r\n${other}`;
