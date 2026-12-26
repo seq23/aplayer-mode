@@ -190,11 +190,14 @@ export const typeScale = {
 } as const satisfies Record<string, { role: FontRole; size: number; line: number; tracking: number; maxScale: number }>;
 export type TypeKey = keyof typeof typeScale;
 
-/** A letter's width as a share of its size (Outfit 600, rounded up). */
+/** A letter's width as a share of its size: the app's Outfit and Nunito Sans letters as measured, rounded up. */
 function letterWidth(letter: string): number {
-  if (/[iljIft.,:;'’!|()]/.test(letter)) return 0.36;
-  if (/[mwMW@%]/.test(letter)) return 0.9;
-  return /[A-Z0-9$]/.test(letter) ? 0.68 : 0.58;
+  if (/[ijI.,:;'’!|]/.test(letter)) return 0.3;
+  if (/[fltr()]/.test(letter)) return 0.43;
+  if (letter === 'W') return 1.12;
+  if (/[mwM@%]/.test(letter)) return 0.95;
+  if (/[A-Z&]/.test(letter)) return 0.83;
+  return /[0-9]/.test(letter) ? 0.66 : 0.61;
 }
 
 /**

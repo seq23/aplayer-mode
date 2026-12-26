@@ -57,7 +57,7 @@ Source: light `tokens.ts:65-96`, dark `tokens.ts:103-134`.
 
 Fonts are Google fonts, bundled in the app (`ThemeProvider.tsx:71`) and loaded from Google Fonts on the live site.
 
-Type scale (`tokens.ts:173-190`; sizes scale with Dynamic Type up to `maxScale`, the logo never scales. `hero`, `display`, `question`, `heading` and `tab` reach 2x and body 2.2x; a big heading stops earlier, at the size where its longest word still fits the screen (`wordSafeScale`), so no word breaks in two. The tab bar grows with its label):
+Type scale (`tokens.ts:173-190`; sizes scale with Dynamic Type up to `maxScale`, the logo never scales. `hero`, `display`, `question`, `heading` and `tab` reach 2x and body 2.2x; a heading or card title stops earlier, at the size where its longest word still fits its space (`wordSafeScale`), so no word breaks in two. The tab bar grows with its label):
 
 | Key | Font | Size / line | Tracking |
 |---|---|---|---|

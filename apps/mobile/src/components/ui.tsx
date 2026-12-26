@@ -58,10 +58,12 @@ export function Icon({ name, size = 20, tone = 'ink', label }: { name: IconName;
 }
 
 /**
- * The points beside a big line that it cannot use: the screen's gutters, and for a heading its card's too.
- * These are the styles that stop growing before a word breaks.
+ * Headings stop growing before their longest word would break; body text keeps its full growth.
+ * Each number is the width of the screen a heading cannot use: the screen's padding and its card's,
+ * and for a card title the deepest nesting on the welcome screen. Measured in the web preview at 320.
  */
-const GUTTERS: Partial<Record<TypeKey, number>> = { hero: 2 * spacing.lg, display: 2 * spacing.lg, question: 2 * spacing.lg, heading: 2 * spacing.lg + 2 * spacing.xl };
+const BIG_GUTTER = 2 * spacing.lg + 2 * spacing.xl;
+const GUTTERS: Partial<Record<TypeKey, number>> = { hero: BIG_GUTTER, display: BIG_GUTTER, question: BIG_GUTTER, heading: BIG_GUTTER, cardTitle: 6 * spacing.xl };
 
 const textOf = (node: ReactNode): string => Array.isArray(node) ? node.map(textOf).join('') : typeof node === 'string' || typeof node === 'number' ? String(node) : '';
 

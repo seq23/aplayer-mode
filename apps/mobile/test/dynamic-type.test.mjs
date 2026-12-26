@@ -71,31 +71,41 @@ async function primitives() {
 
 /** The cap the phone is given for one primitive's words, at a screen width. */
 function capOf(ui, name, children, width) {
+  assert.equal(typeof ui[name], 'function', name);
   globalThis.__width = width;
   const element = ui[name]({ children });
   return element.type(element.props).props.maxFontSizeMultiplier;
 }
 
-/** Points the longest word takes, at the widths the app's Outfit letters are measured to (rounded up). */
-const widest = (text) => Math.max(...text.split(' ').map((word) => [...word].reduce((sum, l) => sum + (/[iljIft.,'!]/.test(l) ? 0.36 : /[mwMW]/.test(l) ? 0.9 : /[A-Z0-9$]/.test(l) ? 0.68 : 0.58), 0)));
+/** The app's Outfit 600 letters as a share of their size, read off the web preview's canvas. */
+const EM = {
+  a: 0.59, b: 0.6, c: 0.49, d: 0.6, e: 0.54, f: 0.42, g: 0.6, h: 0.58, i: 0.26, j: 0.26, k: 0.54, l: 0.32, m: 0.88, n: 0.58, o: 0.58, p: 0.6,
+  r: 0.43, s: 0.49, t: 0.39, u: 0.58, v: 0.53, w: 0.85, x: 0.55, y: 0.53, z: 0.47, A: 0.74, C: 0.69, E: 0.6, G: 0.78, R: 0.69, S: 0.63, T: 0.63, W: 1.11, Y: 0.68, '.': 0.29,
+};
+/** Points the longest word really takes at size 1. */
+const widest = (text) => Math.max(...text.split(' ').map((word) => [...word].reduce((sum, l) => {
+  assert.ok(EM[l], `no measured width for ${l}`);
+  return sum + EM[l];
+}, 0)));
 
-test('big headings grow to twice their size where their words fit', async () => {
+test('headings grow to twice their size where their words fit', async () => {
   const ui = await primitives();
-  for (const name of ['Hero', 'Display', 'QuestionTitle', 'Heading']) assert.equal(capOf(ui, name, 'Your day', 390), 2, name);
+  for (const name of ['Hero', 'Display', 'QuestionTitle', 'Heading', 'CardTitle']) assert.equal(capOf(ui, name, 'Your day', 390), 2, name);
   assert.equal(capOf(ui, 'Display', 'Today', 320), 2);
 });
 
 test('a heading stops growing before its longest word would break, at 320 and 390 wide', async () => {
   const ui = await primitives();
-  const sizes = { Hero: 40, Display: 32, QuestionTitle: 28, Heading: 22 };
-  const long = ['Executive Roundtable', 'Your commitments', 'Something went wrong', 'What matters tomorrow'];
+  const sizes = { Hero: 40, Display: 32, QuestionTitle: 28, Heading: 22, CardTitle: 18 };
+  const long = ['Accountability', 'Your background', 'Good afternoon.', 'Talk it through.', 'Executive Roundtable', 'Your commitments', 'Something went wrong', 'What matters tomorrow', 'When You Want'];
   for (const width of [320, 390]) {
     for (const [name, size] of Object.entries(sizes)) {
       for (const words of long) {
         const cap = capOf(ui, name, words, width);
-        const room = width - (name === 'Heading' ? 88 : 40);
+        // The narrowest each was measured at 320: a title 236 wide, a card title 176.
+        const room = width - (name === 'CardTitle' ? 144 : 84);
         assert.ok(cap >= 1 && cap <= 2, `${name} "${words}" ${width}: ${cap}`);
-        assert.ok(cap === 1 || widest(words) * size * cap <= room + 0.01, `${name} "${words}" ${width}: the word is ${widest(words) * size * cap} wide in ${room}`);
+        assert.ok(cap === 1 || widest(words) * size * cap <= room, `${name} "${words}" ${width}: the word is ${widest(words) * size * cap} wide in ${room}`);
       }
     }
   }
