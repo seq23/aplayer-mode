@@ -1,4 +1,4 @@
-import { Stack, usePathname } from 'expo-router';
+import { Stack, usePathname, type ErrorBoundaryProps } from 'expo-router';
 import { useEffect } from 'react';
 import { Platform, StatusBar } from 'react-native';
 import { applyRobots } from '../src/web/robots';
@@ -9,6 +9,7 @@ import { ConsentProvider } from '../src/state/consent';
 import { ConsentGate } from '../src/components/consent/ConsentViews';
 import { AccountMenu } from '../src/components/AccountMenu';
 import { OfflineGate } from '../src/components/OfflineGate';
+import { ErrorState, Screen } from '../src/components/ui';
 import * as WebBrowser from 'expo-web-browser';
 
 // Web: completes the Google sign-in popup (no-op on native).
@@ -19,6 +20,15 @@ import { capturePartnerRef } from '../src/billing/partnerRef';
 
 // Website: keep a partner link's code before any screen can redirect the address away (docs/43).
 capturePartnerRef();
+
+/** Any screen that throws lands here, never on a blank page. It reads nothing saved: that may be what broke. */
+export function ErrorBoundary({ retry }: ErrorBoundaryProps) {
+  return (
+    <Screen title="Something went wrong" fullBleed>
+      <ErrorState message="This screen did not open. Try again; if it keeps happening, close the app and open it again." onRetry={() => void retry()} />
+    </Screen>
+  );
+}
 
 export default function RootLayout() {
   return (

@@ -46,7 +46,7 @@ const stubs = {
     export const removeSync = (k) => { globalThis.__phone?.delete(k); };`,
   flag: `export const PREVIEW = false; export const PREVIEW_DEAD_NETWORK_CODE = '000000';`,
   signInOptions: `export const friendlyAuthError = (message) => message; export const mailLimit = () => undefined;`,
-  ui: names('Body Button Card CardTitle HeaderSlot Label LinkButton LoadingState Muted Screen'),
+  ui: names('Body Button Card CardTitle ErrorState HeaderSlot Label LinkButton LoadingState Muted Screen'),
   theme: `export const ThemeProvider = 'ThemeProvider'; export const spacing = { md: 16 };export const useTheme = () => ({ colors: { bg: 'bg' }, scheme: 'light', type: { cardTitle: {} } });`,
   session: `export const SessionProvider = 'SessionProvider'; export const useSession = () => globalThis.__world.session;`,
   consent: `export const ConsentProvider = 'ConsentProvider'; export const useConsent = () => ({ ageConfirmed: true });`,
@@ -170,8 +170,8 @@ async function start(t, { server = 'no network', stored = true, goodForFirstRead
     ['apm.kept.today.v1', JSON.stringify({ owner: user.id, savedAt: new Date().toISOString(), date: '2026-12-01', steps: [], blocks: [], held: false })],
     ['apm.kept.drafts.v1', JSON.stringify({ owner: user.id, slots: { diary: { value: {}, base: 'null', label: 'Diary entry', words: 'private' } } })],
   ]);
-  set('__phone', onPhone);
   const set = (name, value) => Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
+  set('__phone', onPhone);
   set('localStorage', localStorage);
   set('window', { localStorage, addEventListener() {}, removeEventListener() {}, location: { href: 'https://app.example.test/' } });
   set('document', { visibilityState: 'visible' });

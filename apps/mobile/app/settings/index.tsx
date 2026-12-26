@@ -111,7 +111,7 @@ export default function SettingsScreen() {
 
       <SectionTitle>Your plan</SectionTitle>
       {status === 'signed_in' ? (
-        <ListRow icon="credit-card" title={planSummary(product?.entitlement) ?? planWaitingWords(planUnread)} detail="See your plan, billing and renewal." onPress={() => router.push('/settings/plan')} />
+        <ListRow icon="credit-card" title={planSummary(product?.entitlement) ?? planWaitingWords(planUnread)} detail={!product && planUnread ? 'Open it to try again.' : 'See your plan, billing and renewal.'} onPress={() => router.push('/settings/plan')} />
       ) : null}
       <Card>
         <CardTitle>{planTitle(entitlement?.plan, usable)}</CardTitle>

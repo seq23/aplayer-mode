@@ -99,7 +99,7 @@ test('E3: a 401 refreshes the session once and retries; E2: a stalled request gi
 test('E1: an installed user who opens the app offline gets "Try again", never the setup again', async () => {
   const index = await src('app/index.tsx');
   assert.match(index, /installedHere = draft\.installedVersion !== undefined && draft\.installedVersion !== null/);
-  assert.match(index, /syncStatus === 'error' && \(!started \|\| installedHere\)/);
+  assert.match(index, /syncStatus === 'error' && \(!started \|\| installedHere \|\| savedPlan\(user\?\.id\)\)/);
   assert.match(index, /label="Try again"/);
 });
 

@@ -28,7 +28,7 @@ const stubs = {
     export const removeSync = (k) => { globalThis.__kept.delete(k); };`,
   ui: names('Body Button Card CardTitle ChoiceRow ErrorState KeyValue Label ListRow Muted Screen SectionTitle TextField Toast'),
   session: `export const useSession = () => globalThis.__world.session;`,
-  lifeGraph: `export const useLifeGraph = () => ({ graph: {}, refresh: async () => {} });`,
+  lifeGraph: `export const useLifeGraph = () => ({ graph: { identity: {} }, refresh: async () => {} });`,
   apmApi: `export const isApmApiConfigured = () => true;
     ${fns('fetchTodayState fetchProductPlan requestDeletion exportMyData completeLifeOsItem createLifeOsItem createLifeRelationship persistActionCompletion installIntake persistOperatingMode updateLifeOsItem updateLifeRelationship')}`,
   partnerRef: `export const forgetPartnerRef = () => {};`,

@@ -44,7 +44,8 @@ test('a timeout reads as a retry sentence on the sign-in screen, never "code did
 
 test('every account call goes through the timed fetch, and every media download has a ceiling', async () => {
   const supa = await readFile(join(appDir, 'src/auth/supabase.ts'), 'utf8');
-  assert.match(supa, /global:\s*\{\s*fetch:\s*\(input, init\) => timedFetch\(input, init, AUTH_TIMEOUT_MS\)/);
+  assert.match(supa, /global:\s*\{\s*fetch:\s*authFetch\s*\}/);
+  assert.match(supa, /function authFetch\([^\n]*\n\s*const response = await timedFetch\(input, init, AUTH_TIMEOUT_MS\);/);
   const audio = await readFile(join(appDir, 'src/media/audioCache.ts'), 'utf8');
   assert.match(audio, /timedFetch\(input\.url/);
   assert.match(audio, /Promise\.race\(\[\s*fs\.File\.downloadFileAsync/);
