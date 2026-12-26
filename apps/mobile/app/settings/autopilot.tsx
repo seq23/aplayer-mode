@@ -22,6 +22,7 @@ import {
 import { useLifeGraph } from '../../src/state/lifeGraph';
 import { plainError } from '../../src/api/errors';
 import { useSession } from '../../src/state/session';
+import { TryAgain, useTryAgain } from '../../src/components/tryAgain';
 
 const WEEKDAYS: Array<{ id: number; label: string }> = [
   { id: 1, label: 'Mon' }, { id: 2, label: 'Tue' }, { id: 3, label: 'Wed' }, { id: 4, label: 'Thu' },
@@ -197,6 +198,7 @@ export default function AutopilotScreen() {
   const [done, setDone] = useState<AutopilotDoneItem[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const retry = useTryAgain(Boolean(overview));
 
   const load = useCallback(async () => {
     if (!accessToken) return;
@@ -224,7 +226,7 @@ export default function AutopilotScreen() {
   if (!overview) {
     return (
       <Screen title="Standing authority, inside your rules." subtitle={error ? 'Your rules could not be read.' : 'Loading your rules…'}>
-        {error ? <Card tone="danger"><Body>{error}</Body><Button label="Try again" variant="secondary" onPress={() => { setError(undefined); void load(); }} /></Card> : null}
+        {error ? <Card tone="danger"><Body>{error}</Body><TryAgain retry={retry} variant="secondary" onPress={() => { setError(undefined); return load(); }} /></Card> : null}
       </Screen>
     );
   }

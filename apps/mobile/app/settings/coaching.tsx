@@ -8,6 +8,7 @@ import { CoachingInterview } from '../../src/components/intake/CoachingInterview
 import { ErrorState, LoadingState, Screen } from '../../src/components/ui';
 import { useIntake } from '../../src/intake/store';
 import { useSession } from '../../src/state/session';
+import { TryAgain, useTryAgain } from '../../src/components/tryAgain';
 
 const editKey = (key: string) => key.replace(/^_ci_/, '_ce_');
 
@@ -17,6 +18,7 @@ export default function CoachingSettings() {
   const [saved, setSaved] = useState<{ context: CoachingInterviewContext | null; games: string[]; business: boolean }>();
   const [failure, setFailure] = useState<string>();
   const [attempt, setAttempt] = useState(0);
+  const retry = useTryAgain(Boolean(saved));
   const exit = () => router.canGoBack() ? router.back() : router.replace('/settings');
 
   useEffect(() => {
@@ -35,7 +37,7 @@ export default function CoachingSettings() {
 
   if (!accessToken) return <Screen title="Coaching context"><ErrorState message="Sign in to edit your coaching context." /></Screen>;
   if (!saved) return <Screen title="Coaching context">
-    {failure ? <ErrorState message={failure} onRetry={() => { setFailure(undefined); setAttempt(attempt + 1); }} /> : <LoadingState label="Loading your coaching context…" />}
+    {failure ? <ErrorState message={failure} action={<TryAgain retry={retry} variant="secondary" icon="refresh-cw" onPress={() => { setFailure(undefined); setAttempt(attempt + 1); }} />} /> : <LoadingState label="Loading your coaching context…" />}
   </Screen>;
 
   const answers: Record<string, AnswerValue> = { games: saved.games };

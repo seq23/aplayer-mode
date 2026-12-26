@@ -10,6 +10,7 @@ import { accountInitial, accountMenuShown } from '../content/accountMenu';
 import { planSummary } from '../billing/planSummary';
 import { plainError } from '../api/errors';
 import { planWaitingWords } from '../content/words';
+import { TryAgain, useTryAgain } from './tryAgain';
 
 /**
  * Top right of every signed-in page (owner, 9 Oct 2026): her initial; tapped, it shows the email
@@ -27,6 +28,7 @@ export function AccountMenu() {
   const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const retry = useTryAgain(Boolean(product));
   const shown = accountMenuShown(pathname, status === 'signed_in' && !isAnonymous && Boolean(user?.email));
 
   useEffect(() => { setOpen(false); }, [pathname, user?.id]);
@@ -56,7 +58,7 @@ export function AccountMenu() {
           <Small strong>{user.email}</Small>
           <Muted>Plan</Muted>
           <Small>{product ? (planSummary(product.entitlement) ?? 'No plan yet') : planWaitingWords(planUnread)}</Small>
-          {!product && planUnread ? <LinkButton label="Try again" onPress={() => setAttempt((n) => n + 1)} /> : null}
+          {!product && planUnread ? <TryAgain link retry={retry} onPress={() => setAttempt((n) => n + 1)} /> : null}
           <LinkButton label="Settings" onPress={() => { setOpen(false); router.push('/settings'); }} />
           {error ? <Small tone="warning">{error}</Small> : null}
           <Button label={busy ? 'Signing out…' : 'Sign out'} variant="secondary" busy={busy} onPress={() => leave()} />

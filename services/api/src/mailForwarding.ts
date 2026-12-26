@@ -152,8 +152,30 @@ const LINK = /https?:\/\/|www\.|\S@\S|\b[\w-]+\.(com|net|org|io|co|app|xyz|info|
 const PHONE = /\+?\d[\d ().-]{8,}\d/;
 // A real calendar day written as 2027-01-14, standing on its own: PHONE would otherwise take it for a number.
 const ISO_DAY = /(?<![\d+-])(?:19|20)\d{2}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])(?![\d-])/g;
+// The same day written in numbers with dots or dashes: 14.01.2027, 14-01-2027, 01.14.27. Which number is
+// the day is the sender's habit, so a date that works both ways (03.04.2027) names two days, not one.
+const NUMBER_DAY = /(?<![\d+.-])(\d{1,2})([.-])(\d{1,2})\2((?:19|20)\d{2}|\d{2})(?![\d-]|\.\d)/g;
+function daysRead(first: string, second: string, year: string): string[] {
+  if (year.length === 2 && (first.length < 2 || second.length < 2)) return [];
+  const full = year.length === 2 ? `20${year}` : year;
+  const read = [[first, second], [second, first]].flatMap(([day, month]) => {
+    const written = `${full}-${month!.padStart(2, '0')}-${day!.padStart(2, '0')}`;
+    const real = new Date(`${written}T12:00:00.000Z`);
+    return Number.isFinite(real.getTime()) && real.toISOString().startsWith(written) ? [written] : [];
+  });
+  return [...new Set(read)];
+}
+/** Days the email only writes in a way that could be read two ways: a reader that returns one has guessed. */
+function guessableDays(source: string): Set<string> {
+  const days = [...source.matchAll(NUMBER_DAY)].flatMap((found) => {
+    const read = daysRead(found[1]!, found[3]!, found[4]!);
+    return read.length > 1 ? read : [];
+  });
+  return new Set(days.filter((day) => !source.includes(day)));
+}
 // Links are looked for in the text as written; only the phone test skips dates.
-const hasLinkOrPhone = (text: string) => LINK.test(text) || PHONE.test(text.replace(ISO_DAY, ' '));
+const hasLinkOrPhone = (text: string) => LINK.test(text) || PHONE.test(text.replace(ISO_DAY, ' ')
+  .replace(NUMBER_DAY, (all, first: string, _mark: string, second: string, year: string) => (daysRead(first, second, year).length ? ' ' : all)));
 const subscription = z.object({
   service: z.string().trim().min(1).max(100).regex(/^[^\x00-\x1f\x7f<>@/]+$/),
   amount: z.number().finite().min(0).max(1_000_000),
@@ -174,18 +196,22 @@ export function checkExtraction(raw: unknown, sourceText: string): { signals: Ex
   const source = loose(sourceText);
   const quoted = (quote: unknown) => typeof quote === 'string' && loose(quote).length >= 8 && source.includes(loose(quote));
   const list = (key: string): any[] => (Array.isArray((raw as any)?.[key]) ? (raw as any)[key] : []);
+  const unsure = guessableDays(source);
+  const guessed = (date: unknown) => typeof date === 'string' && unsure.has(date.slice(0, 10));
   const read = list('subscriptions').map((item) => {
     const parsed = subscription.safeParse(item);
     return parsed.success && parsed.data.confidence >= 0.65 && quoted(parsed.data.quote) && !/:\/\/|www\./i.test(parsed.data.service)
-      && source.includes(loose(parsed.data.service)) ? parsed.data : undefined;
+      && source.includes(loose(parsed.data.service)) && !guessed(parsed.data.date) ? parsed.data : undefined;
   });
   const subscriptions = read.filter((item) => item !== undefined).slice(0, 6);
   // Only a notice that will be stored can absorb its lines: one row for each service in an email.
   const stored = subscriptions.filter((item, at) => subscriptions.findIndex((other) => other.service === item.service) === at);
   const usable = list('signals').flatMap((item) => {
     if (!quoted(item?.quote) || typeof item.summary !== 'string') return [];
-    const [signal] = sanitizeSignals({ signals: [item] });
-    return signal && signal.confidence >= 0.65 ? [{ item, signal }] : [];
+    // A day the reader had to guess is left out, the same as any other unsure date: the ask is kept.
+    const sure = guessed(item.dueAt) ? { ...item, dueAt: null } : item;
+    const [signal] = sanitizeSignals({ signals: [sure] });
+    return signal && signal.confidence >= 0.65 ? [{ item: sure, signal }] : [];
   });
   const signals = usable.filter(({ item }) => item.asksForMoney === false && !hasLinkOrPhone(item.summary)).slice(0, 12).map(({ signal }) => signal);
   // The same service, amount and day listed again is the same notice, not a second item.

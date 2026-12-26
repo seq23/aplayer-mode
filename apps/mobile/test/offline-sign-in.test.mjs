@@ -23,7 +23,7 @@ const stubs = {
     export const useMemo = (fn) => fn(); export const useCallback = (fn) => fn;
     export const useEffect = (fn, deps) => globalThis.__react.effect(fn, deps);`,
   'react/jsx-runtime': `export const jsx = (type, props) => ({ type, props }); export const jsxs = jsx; export const Fragment = 'Fragment';`,
-  'react-native': `export const Platform = { OS: 'web' }; export const View = 'View'; export const StatusBar = 'StatusBar'; export const StyleSheet = { absoluteFill: {} };
+  'react-native': `export const Platform = { OS: 'web' }; export const useWindowDimensions = () => ({ width: 390, height: 800, fontScale: 1 }); export const View = 'View'; export const StatusBar = 'StatusBar'; export const StyleSheet = { absoluteFill: {} };
     export const AppState = { addEventListener: () => ({ remove() {} }) };`,
   'expo-secure-store': `export const getItemAsync = async () => null; export const setItemAsync = async () => {}; export const deleteItemAsync = async () => {};`,
   'expo-crypto': `export const randomUUID = () => 'id';`,
@@ -48,11 +48,12 @@ const stubs = {
   flag: `export const PREVIEW = false; export const PREVIEW_DEAD_NETWORK_CODE = '000000';`,
   signInOptions: `export const friendlyAuthError = (message) => message; export const mailLimit = () => undefined;`,
   ui: names('Body Button Card CardTitle ErrorState HeaderSlot Label LinkButton LoadingState Muted Screen TabIcon TabLabel'),
-  theme: `export const ThemeProvider = 'ThemeProvider'; export const spacing = { md: 16 };export const useTheme = () => ({ colors: { bg: 'bg' }, scheme: 'light', type: { cardTitle: {} } });`,
+  theme: `export const ThemeProvider = 'ThemeProvider'; export const spacing = { md: 16 }; export const typeScale = { tab: { line: 16, maxScale: 2 } };export const useTheme = () => ({ colors: { bg: 'bg' }, scheme: 'light', type: { cardTitle: {} } });`,
   session: `export const SessionProvider = 'SessionProvider'; export const useSession = () => globalThis.__world.session;`,
   consent: `export const ConsentProvider = 'ConsentProvider'; export const useConsent = () => ({ ageConfirmed: true });`,
   robots: `export const applyRobots = () => {};`, askForRating: `export const noteAppOpened = async () => {};`,
   partnerRef: `export const capturePartnerRef = () => {}; export const forgetPartnerRef = () => {}; export const storedPartnerRef = () => undefined;`,
+  tryAgain: `export function TryAgain() {} export const TRY_AGAIN_SHOWN_MS = 400; export const useTryAgain = () => ({ tried: false, trying: false, run: (attempt) => attempt() });`,
   lifeGraph: `export const LifeGraphProvider = 'LifeGraphProvider';`, store: `export const IntakeProvider = 'IntakeProvider';`,
   ConsentViews: `export const ConsentGate = 'ConsentGate';`, AccountMenu: `export const AccountMenu = 'AccountMenu';`,
   OfflineGate: `export const OfflineGate = 'OfflineGate';`,
@@ -91,9 +92,9 @@ test.before(async () => {
     },
   }, /^(react|react\/jsx-runtime|react-native|expo-router|expo-secure-store|expo-apple-authentication|expo-crypto|expo-linking|expo-web-browser)$|\/(billing\/purchases|integrations\/push|integrations\/authStart|api\/apmApi|intake\/storage|preview\/flag|auth\/signInOptions|theme)$|^\.\/ui$/);
   joinFile = await bundle('join', { entryPoints: [join(appDir, 'app/join.tsx')] },
-    /^(react|react\/jsx-runtime|react-native|expo-router)$|\/(components\/ui|api\/apmApi|state\/session|state\/consent|billing\/purchases|theme)$/);
+    /^(react|react\/jsx-runtime|react-native|expo-router)$|\/(components\/ui|api\/apmApi|state\/session|state\/consent|billing\/purchases|theme)$|^\.\/ui$/);
   layoutFile = await bundle('layout', { entryPoints: [join(appDir, 'app/_layout.tsx')] }, /^(react|react\/jsx-runtime|react-native|expo-router|expo-web-browser)$|^\.\.\/src\//);
-  tabsFile = await bundle('tabs', { entryPoints: [join(appDir, 'app/(tabs)/_layout.tsx')] }, /^(react|react\/jsx-runtime|expo-router|react-native-safe-area-context)$|^\.\.\/\.\.\/src\//);
+  tabsFile = await bundle('tabs', { entryPoints: [join(appDir, 'app/(tabs)/_layout.tsx')] }, /^(react|react\/jsx-runtime|react-native|expo-router|react-native-safe-area-context)$|^\.\.\/\.\.\/src\//);
 });
 test.after(async () => { if (outDir) await rm(outDir, { recursive: true, force: true }); });
 
@@ -186,6 +187,16 @@ async function start(t, { server = 'no network', stored = true, goodForFirstRead
   const outer = app.SessionProvider({ children: null });
   const provider = mount(outer.type, outer.props);
   const context = () => provider.out.props.value;
+  /**
+   * The shared Try again button, drawn as the phone would draw it. A press goes through that button, and
+   * `onPress` here hands back the promise of the try it started, so a test can wait for it to end.
+   */
+  const pressable = (all) => {
+    const shared = all.find((n) => typeof n.type === 'function' && n.type.name === 'TryAgain');
+    let attempt;
+    const button = elements(shared.type({ ...shared.props, onPress: () => (attempt = shared.props.onPress()) })).find((n) => n.type === 'Button').props;
+    return { ...button, onPress: () => { button.onPress(); return attempt; } };
+  };
   /** What the offline screen draws over the app right now: its words, or nothing. */
   const screen = (path = '/today', params = {}) => {
     provider.out.type.value = context();
@@ -195,7 +206,7 @@ async function start(t, { server = 'no network', stored = true, goodForFirstRead
     const all = elements(tree);
     return {
       title: all.find((n) => n.type === 'Screen').props.title,
-      retry: all.find((n) => n.type === 'Button').props,
+      retry: pressable(all),
       saved: all.some((n) => typeof n.type === 'function' && n.type.name === 'SavedToday'),
     };
   };
@@ -486,15 +497,25 @@ test('the offline screen is mounted at the root of the app, over every screen', 
   assert.ok(drawn.indexOf('OfflineGate') > drawn.indexOf('ThemedStack'), 'after the navigator, account menu and consent screens, so it is drawn on top');
 });
 
-test('a screen that throws shows an error with Try again, and Try again retries it', async () => {
+test('a screen that throws shows an error with Try again, and Try again retries it', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
+  globalThis.__react = { state: (initial) => [typeof initial === 'function' ? initial() : initial, () => {}], effect: () => {}, slot: (make) => make() };
+  const settle = () => new Promise((done) => setImmediate(done));
   const { ErrorBoundary } = await import(pathToFileURL(layoutFile).href);
   let retried = 0;
-  const drawn = elements(ErrorBoundary({ retry: async () => { retried += 1; } }));
-  const error = drawn.find((n) => n.type === 'ErrorState');
+  const crash = () => elements(ErrorBoundary({ retry: async () => { retried += 1; } })).find((n) => n.type === 'ErrorState');
+  const error = crash();
   assert.ok(error, 'the error state is drawn, never a blank page');
   assert.match(error.props.message, /Try again/);
-  error.props.onRetry();
+  const button = error.props.action.props;
+  assert.equal(button.retry.tried, false);
+  button.retry.run(button.onPress);
+  await settle();
+  assert.equal(retried, 0, 'the button is seen working before the screen is redrawn');
+  t.mock.timers.tick(400);
+  await settle();
   assert.equal(retried, 1);
+  assert.equal(crash().props.action.props.retry.tried, true, 'thrown again: the fresh screen says it tried');
 });
 
 test('a link straight to a tab while the sign-in is being read shows the loading screen, never a blank page', async () => {

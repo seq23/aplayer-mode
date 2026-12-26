@@ -54,7 +54,7 @@ test.before(async () => {
     plugins: [{
       name: 'stand-ins',
       setup(b) {
-        b.onResolve({ filter: /^(react|react\/jsx-runtime|expo-router)$|\/(components\/ui|api\/apmApi|state\/session|state\/consent|intake\/store|billing\/purchases|links\/external|billing\/PlanChoice|coach\/CoachAvatar|components\/Testimonials|intake\/(AccountPanel|CoachingInterview|QuestionView|Interstitials|Reveal|primitives)|api\/errors|integrations\/push)$|^react-native$/ }, (a) => ({
+        b.onResolve({ filter: /^(react|react\/jsx-runtime|expo-router)$|^\.\/ui$|\/(components\/ui|api\/apmApi|state\/session|state\/consent|intake\/store|billing\/purchases|links\/external|billing\/PlanChoice|coach\/CoachAvatar|components\/Testimonials|intake\/(AccountPanel|CoachingInterview|QuestionView|Interstitials|Reveal|primitives)|api\/errors|integrations\/push)$|^react-native$/ }, (a) => ({
           path: a.path in stubs ? a.path : a.path.split('/').pop(), namespace: 'stand-in',
         }));
         b.onLoad({ filter: /.*/, namespace: 'stand-in' }, (a) => ({ contents: stubs[a.path], loader: 'js' }));

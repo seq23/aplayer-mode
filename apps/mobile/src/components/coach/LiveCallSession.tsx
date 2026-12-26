@@ -20,6 +20,7 @@ import { Body, Button, CallControl, Card, CardTitle, ErrorState, Fill, Label, Mu
 import { CoachVideoView } from './CoachVideoView';
 import { CrisisLineButtons } from './CrisisLineButtons';
 import { CoachAvatar, CoachCharacterNotice } from './CoachAvatar';
+import { TryAgain, useTryAgain } from '../tryAgain';
 
 export interface LiveCallSessionProps {
   tier: CoachAccessTier;
@@ -61,6 +62,7 @@ export function LiveCallSession({ tier, persona, accessToken, liveSecondsRemaini
   const call = mode === 'video' && videoOn ? video : voice;
   const { view, controller } = call;
   const onCall = view.phase === 'connecting' || view.phase === 'live';
+  const retryCall = useTryAgain(onCall);
   const busy = view.phase === 'checking';
   const depleted = liveSecondsRemaining <= 0;
 
@@ -144,7 +146,7 @@ export function LiveCallSession({ tier, persona, accessToken, liveSecondsRemaini
           </Body>
           <Row wrap gap="xs">
             {callRuntimePlatform === 'native' ? <Button label="Open Settings" icon="settings" onPress={openAppSettings} /> : null}
-            <Button label="Try again" variant="secondary" onPress={() => startCall(view.mode)} />
+            <TryAgain retry={retryCall} still="We checked again and it is still off." variant="secondary" onPress={() => startCall(view.mode)} />
           </Row>
         </Card>
       ) : null}

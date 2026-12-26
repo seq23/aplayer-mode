@@ -268,7 +268,7 @@ test('a plan that could not be read says so, offers to try again, and is never g
   const plan = await screen('app/settings/plan.tsx');
   assert.match(plan, /entitlement\?\.displayName \?\? planWaitingWords\(Boolean\(planError\)\)/);
   assert.match(plan, /!entitlement && planError \?/);
-  assert.match(plan, /label="Try again"[^\n]*setPlanError\(undefined\); setAttempt\(\(n\) => n \+ 1\)/);
+  assert.match(plan, /<TryAgain [^\n]*setPlanError\(undefined\); setAttempt\(\(n\) => n \+ 1\)/);
   assert.match(plan, /<PlanChoice key=\{attempt\} onProduct=\{onProduct\} onLoadFailed=\{setPlanError\} \/>/);
   const choice = await screen('src/billing/PlanChoice.tsx');
   // Told to the screen above only while nothing was read; otherwise this card still says it.
@@ -281,7 +281,7 @@ test('a plan that could not be read says so, offers to try again, and is never g
   }
   // The menu asks again where it stands; the settings row sends her to the screen that does.
   const menu = await screen('src/components/AccountMenu.tsx');
-  assert.match(menu, /!product && planUnread \? <LinkButton label="Try again" onPress=\{\(\) => setAttempt\(\(n\) => n \+ 1\)\}/);
+  assert.match(menu, /!product && planUnread \? <TryAgain link retry=\{retry\} onPress=\{\(\) => setAttempt\(\(n\) => n \+ 1\)\}/);
   assert.match(menu, /\}, \[open, accessToken, attempt\]\);/);
   assert.match(await screen('app/settings/index.tsx'), /!product && planUnread \? 'Open it to try again\.'/);
   // Autopilot's rules that could not be read stop saying they are loading.

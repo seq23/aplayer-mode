@@ -44,7 +44,7 @@ test.before(async () => {
     plugins: [{
       name: 'stand-ins',
       setup(b) {
-        b.onResolve({ filter: /^(react|react\/jsx-runtime|expo-router)$|\/(components\/ui|api\/apmApi|state\/session|state\/consent|billing\/purchases|consent\/ConsentViews)$/ }, (a) => ({
+        b.onResolve({ filter: /^(react|react\/jsx-runtime|expo-router)$|^\.\/ui$|\/(components\/ui|api\/apmApi|state\/session|state\/consent|billing\/purchases|consent\/ConsentViews)$/ }, (a) => ({
           path: a.path in stubs ? a.path : a.path.split('/').pop(), namespace: 'stand-in',
         }));
         b.onLoad({ filter: /.*/, namespace: 'stand-in' }, (a) => ({ contents: stubs[a.path], loader: 'js' }));
@@ -102,7 +102,7 @@ async function mount(Component) {
   await settle();
   const walk = (node, seen = []) => {
     if (Array.isArray(node)) node.forEach((n) => walk(n, seen));
-    else if (node && typeof node === 'object') { seen.push(node); walk(node.props?.children, seen); }
+    else if (node && typeof node === 'object') { seen.push(node); walk(node.type?.name === 'TryAgain' ? node.type(node.props) : node.props?.children, seen); }
     return seen;
   };
   const words = () => walk(tree).flatMap((n) => [n.props.eyebrow, n.props.title, n.props.label, typeof n.props.children === 'string' ? n.props.children : undefined]).filter(Boolean).join('\n');

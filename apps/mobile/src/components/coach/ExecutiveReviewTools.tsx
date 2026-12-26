@@ -39,6 +39,7 @@ import {
   THINKING_TOOL_CARDS,
 } from './executiveReviewToolsState';
 import { useDraft } from '../../state/useDraft';
+import { TryAgain, useTryAgain } from '../tryAgain';
 
 interface ExecutiveReviewToolsProps {
   graph: LifeGraphSnapshot;
@@ -88,6 +89,7 @@ export function ExecutiveReviewTools({
   const [running, setRunning] = useState(false);
   const [toolError, setToolError] = useState<string>();
   const [result, setResult] = useState<ThinkingToolResponse>();
+  const retryTool = useTryAgain(Boolean(result));
 
   // Editable action preview state
   const [actionTitle, setActionTitle] = useState('');
@@ -486,7 +488,7 @@ export function ExecutiveReviewTools({
             <Button label="Close tool" variant="ghost" onPress={closeTool} />
           </Row>
 
-          {toolError ? <ErrorState message={toolError} onRetry={() => void runTool()} /> : null}
+          {toolError ? <ErrorState message={toolError} action={<TryAgain retry={retryTool} still="We tried again and it still did not go through." variant="secondary" icon="refresh-cw" onPress={runTool} />} /> : null}
 
           {/* Safety stop from worksheet input */}
           {result?.safetyStop && result.safety ? (
