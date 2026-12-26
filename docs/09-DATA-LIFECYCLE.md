@@ -57,7 +57,7 @@ Life Graph
 
 Where product functionality can work from derived state + source reference, do not retain raw message bodies indefinitely.
 
-Email a member forwards by hand to their private address (switched off until proven) follows the same
+Email a member forwards by hand to their private address (not switched on for members until proven) follows the same
 rule: the raw message is never stored. What is kept and for how long: `42-GMAIL-BY-FORWARDING.md`.
 
 ## AI processing lifecycle

@@ -3,11 +3,12 @@
 A member forwards one email by hand to their own private address. It becomes the same Radar asks and
 subscription flags that the mail connector writes. No Gmail API, no OAuth scope, no Google review.
 
-**It ships switched off**: `MAIL_FORWARDING_INGEST` is `"false"` in every environment of
-`services/api/wrangler.jsonc`. The web screen
-(`/settings/privacy/forwarding`, linked from the Privacy Center only while the API says it is available or
-on) and the privacy page wording exist. **At switch-on, in the same change**, take "not switched on yet" out
-of `apps/mobile/public/privacy/index.html` and `apps/mobile/app/settings/privacy/how-ai-works.tsx`.
+**It is not switched on for members.** The switch is `MAIL_FORWARDING_INGEST` in
+`services/api/wrangler.jsonc`: `"test"` in production, `"false"` in the local default and staging (see The
+switch, below). The web screen (`/settings/privacy/forwarding`, linked from the Privacy Center only while
+the API says it is available to this account or on), the privacy page and "How AI works" exist. **At
+switch-on for members, in the same change**, take "not switched on yet" out of
+`apps/mobile/public/privacy/index.html` and `apps/mobile/app/settings/privacy/how-ai-works.tsx`.
 
 ## Consent comes first
 
@@ -21,7 +22,7 @@ version, so members are asked again.
 
 | Step | Refused or dropped when |
 |---|---|
-| Address `me+<26 characters>@in.aplayermode.com` | switch off, unknown, turned off, paused, deletion requested |
+| Address `me+<26 characters>@in.aplayermode.com` | switch off for this account, unknown, turned off, paused, deletion requested |
 | Limits (before reading) | over 10 in 10 minutes, 50 a day per member, 2,000 a day in all, over 1 MiB |
 | Plan | not Executive Suite or Autopilot (same rule as Outlook alerts) |
 | Consent | the member has not agreed to the current words, or turned forwarding off |
@@ -56,7 +57,7 @@ that email is kept.
 
 ## The whole path, proven on GitHub
 
-`services/api/test/mail-forwarding-workerd.test.mjs` runs the real Worker with the switch on, against the
+`services/api/test/mail-forwarding-workerd.test.mjs` runs the real Worker with the switch on and in test mode, against the
 real migrations, with made-up mail and a stubbed model: refused without consent, agree, address, forward,
 the reply owed on `/v1/me/today`, turn off, deletion. No mail is sent or received. The screens are walked in
 the web preview (`tap-through-review.json`, sample data).
@@ -108,28 +109,45 @@ this, and must not promise that deleting here removes it.
 - An untouched ask leaves Radar 7 days after its date, because nothing says it was answered.
 - Mail that reads as health or other highly sensitive text has no approved route and is dropped.
 
-## Routing setup (later, by the coordinator, on her yes to switch on)
+## Routing setup (done 26 December 2026)
 
-Not done by the code change. Not yet tried: whether a subaddressed rule works on a subdomain.
+Email Routing for `aplayermode.com` has the subdomain `in` (MX and SPF on `in.` only), subaddressing on, and
+one literal rule: `me@in.aplayermode.com` to the production Worker `aplayer-mode-api`. No catch-all. Records
+outside `in.` were compared before and after and are unchanged. Subaddressing is zone-wide: a plus address on
+any forwarded address of the main domain is now accepted and forwarded too.
 
-1. Snapshot DNS first and keep the output:
-   `for n in aplayermode.com mail.aplayermode.com send.mail.aplayermode.com in.aplayermode.com; do echo "== $n"; dig +short MX $n; dig +short TXT $n; done`
-2. Migrations 0123, 0124, 0127 and 0132 are applied by the production deploy. Check which Supabase project the Worker under test
-   reads before turning anything on.
-3. Cloudflare dashboard, Email Routing for `aplayermode.com`: add the subdomain `in` (it adds MX and TXT
-   for `in.` only). Turn on subaddressing. Add one rule: `me@in.aplayermode.com` to the Worker under test.
-   Never a catch-all, never a rule on the apex.
-   Undo: delete the rule, then remove the `in` subdomain from Email Routing.
-4. Run step 1 again. Only `in.` may differ. Then request a sign-in code and check it arrives.
-5. Set `MAIL_FORWARDING_INGEST` to `"true"` for the environment under test and deploy.
-   Undo: set it back to `"false"` and deploy. With it off every message is refused and nothing is read.
+Checked with the switch off, from an owner test inbox: a plus address on `in.` came back
+`555 ... This address does not accept mail` (it reaches the Worker), another `in.` address came back `550`,
+and mail to a main-domain address arrived. A sign-in code was not requested.
 
-If the plus address does not work on the subdomain, stop. The fallback (one literal rule per member) is
-capped at 150 members and needs its own change.
+Undo, in this order: delete the `me@in` rule, turn subaddressing off, then remove the `in` subdomain under
+Email Routing, Settings, Subdomains. Never turn Email Routing's DNS records off for the whole zone: that stops
+all the main domain's mail.
+
+## The switch
+
+| `MAIL_FORWARDING_INGEST` | Who can use it |
+|---|---|
+| `"true"` | every member on Executive Suite or Autopilot |
+| `"test"` | only the account ids in the Worker secret `MAIL_FORWARDING_TEST_USERS` (comma separated, never an email address). No secret or an empty one = nobody |
+| anything else | nobody |
+
+For an account that may not use it, the API says unavailable, `POST` returns 409 `mail_forwarding_off` (so no
+consent and no address), and mail to its address is refused before anything is written or read. Turning off
+and deleting always work.
+
+Migrations 0123, 0124, 0127 and 0132 are applied by the production deploy. Set the secret with
+`npx wrangler secret put MAIL_FORWARDING_TEST_USERS --env production` (or a file of that name with
+`scripts/deploy-api-production.sh --secrets-dir`), then deploy. Undo: delete the secret, or set the switch to
+`"false"` and deploy. Only production can receive mail (the staging Worker has no email handler and no
+database).
+
+The test account must be on Executive Suite or Autopilot, and its confirmed sign-in email must be the inbox
+the TEST is forwarded from. After the TEST passes, a separate change sets `"true"` and changes the words.
 
 ## TEST run (panel decision 12)
 
-From one of her own test inboxes, with the test account's address from `POST /v1/mail-forwarding`,
+**Not yet run.** From one of the owner's test inboxes, with the test account's address from `POST /v1/mail-forwarding`,
 hand-forward made-up emails with `TEST` in the subject and body:
 
 | Send | Pass |
@@ -149,4 +167,4 @@ Then check: no subject or body in any table or Workers log line, and a sign-in c
 Record whether Gmail accepts the plus address.
 
 Afterwards: `DELETE /v1/mail-forwarding` for the test account, mark the receipts as TEST in the run notes,
-and set the switch back to `"false"`.
+and leave the switch at `"test"` until the change that opens it to members.
