@@ -259,7 +259,7 @@ test('E7–E13: confirmation, retries, double-submit, keyboard, sign-out, instal
   const store = await src('src/intake/store.tsx');
   assert.match(store, /if \(status !== undefined && status >= 400 && status < 500 && status !== 409\) \{[^}]*throw error;[^}]*\}\s*\/\/ Offline/, 'E13: a refusal is thrown BEFORE the install is queued');
   const coach = await src('app/(tabs)/apm.tsx');
-  assert.match(coach, /setMessage\(input\.message\)/, 'E9: a failed send puts the words back');
+  assert.match(coach, /const unsent = input\.message;\s+draft\.update\(/, 'E9: a failed send puts the words back');
   assert.match(coach, /focus: \(focus\.trim\(\) \|\| suggestedFocus\)/, 'U2: APM names the Deep Work task');
   const layout = await src('app/_layout.tsx');
   for (const name of ['diary', 'review', 'settings/os']) assert.match(layout, new RegExp(`name="${name}" options=\\{\\{ title: '`), `E14: ${name} has a title`);

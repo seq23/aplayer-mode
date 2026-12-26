@@ -38,6 +38,7 @@ import {
   saveNextActionOnce,
   THINKING_TOOL_CARDS,
 } from './executiveReviewToolsState';
+import { useDraft } from '../../state/useDraft';
 
 interface ExecutiveReviewToolsProps {
   graph: LifeGraphSnapshot;
@@ -57,6 +58,8 @@ function safetyTarget(action: { kind: 'call' | 'text' | 'url'; value: string }):
     : { kind: action.kind, number: action.value };
 }
 
+const NO_WORDS = { decision: '', alternative: '', availableTime: '', stakeholder: '', dependency: '', plannedFor: '', winSummary: '', winEvidence: '', precedingSteps: '', hypothesis: '', repeatableStep: '', outcome: '', knownFact: '', assumption: '', smallestTest: '', evidenceCriteria: '' };
+
 export function ExecutiveReviewTools({
   graph,
   accessToken,
@@ -72,27 +75,15 @@ export function ExecutiveReviewTools({
     activeGoals[0] ? { kind: 'goal', id: activeGoals[0].id } : { kind: 'decision' },
   );
 
-  // Shared and per-tool inputs (pure local state; opening a tool writes nothing)
-  const [decision, setDecision] = useState('');
-  const [alternative, setAlternative] = useState('');
-  const [availableTime, setAvailableTime] = useState('');
-  const [stakeholder, setStakeholder] = useState('');
-  const [dependency, setDependency] = useState('');
-  const [plannedFor, setPlannedFor] = useState('');
+  // Shared and per-tool inputs. Opening a tool writes nothing on the server; what she types is kept on
+  // the phone until the worksheet is built from it.
+  const worksheet = useDraft('review-tools', NO_WORDS, 'Review worksheet', (w) => Object.values(w).filter((v) => v.trim()).join('\n'));
+  const { decision, alternative, availableTime, stakeholder, dependency, plannedFor, winSummary, winEvidence, precedingSteps, hypothesis, repeatableStep, outcome, knownFact, assumption, smallestTest, evidenceCriteria } = worksheet.value;
+  const write = (patch: Partial<typeof NO_WORDS>) => worksheet.type({ ...worksheet.value, ...patch });
 
   const [evidenceId, setEvidenceId] = useState<string | undefined>(recordedWins[0]?.id);
   const [capturingNewWin, setCapturingNewWin] = useState(recordedWins.length === 0);
-  const [winSummary, setWinSummary] = useState('');
-  const [winEvidence, setWinEvidence] = useState('');
-  const [precedingSteps, setPrecedingSteps] = useState('');
-  const [hypothesis, setHypothesis] = useState('');
-  const [repeatableStep, setRepeatableStep] = useState('');
 
-  const [outcome, setOutcome] = useState('');
-  const [knownFact, setKnownFact] = useState('');
-  const [assumption, setAssumption] = useState('');
-  const [smallestTest, setSmallestTest] = useState('');
-  const [evidenceCriteria, setEvidenceCriteria] = useState('');
 
   const [running, setRunning] = useState(false);
   const [toolError, setToolError] = useState<string>();
@@ -183,6 +174,7 @@ export function ExecutiveReviewTools({
     setSavedAction(undefined);
     try {
       const response = await runExecutiveReviewTool(buildPayload(openTool), accessToken);
+      worksheet.sent(worksheet.value);
       setResult(response);
       requestIdRef.current = undefined;
       if (response.actionPreview) {
@@ -310,7 +302,7 @@ export function ExecutiveReviewTools({
                 label="Decision you are weighing"
                 accessibilityLabel="Decision you are weighing"
                 value={decision}
-                onChangeText={setDecision}
+                onChangeText={(decision) => write({ decision })}
                 placeholder="e.g. Run a second shop trial or rewrite the site"
                 multiline
               />
@@ -318,35 +310,35 @@ export function ExecutiveReviewTools({
                 label="Competing option (optional)"
                 accessibilityLabel="Competing option (optional)"
                 value={alternative}
-                onChangeText={setAlternative}
+                onChangeText={(alternative) => write({ alternative })}
                 placeholder="e.g. Broad website rewrite"
               />
               <TextField
                 label="Actual time opening this week (optional)"
                 accessibilityLabel="Actual time opening this week (optional)"
                 value={availableTime}
-                onChangeText={setAvailableTime}
+                onChangeText={(availableTime) => write({ availableTime })}
                 placeholder="e.g. 25 minutes Wednesday morning"
               />
               <TextField
                 label="Who carries the cost or needs to agree (optional)"
                 accessibilityLabel="Who carries the cost or needs to agree (optional)"
                 value={stakeholder}
-                onChangeText={setStakeholder}
+                onChangeText={(stakeholder) => write({ stakeholder })}
                 placeholder="e.g. Shop manager, operations lead, or school office"
               />
               <TextField
                 label="Dependency or blocker (optional)"
                 accessibilityLabel="Dependency or blocker (optional)"
                 value={dependency}
-                onChangeText={setDependency}
+                onChangeText={(dependency) => write({ dependency })}
                 placeholder="e.g. Needs a one-page sample before involving the owner"
               />
               <TextField
                 label="When you plan to do it (optional)"
                 accessibilityLabel="When you plan to do it (optional)"
                 value={plannedFor}
-                onChangeText={setPlannedFor}
+                onChangeText={(plannedFor) => write({ plannedFor })}
                 placeholder="e.g. Wednesday 10:30"
               />
             </View>
@@ -386,7 +378,7 @@ export function ExecutiveReviewTools({
                   label="Observed win"
                   accessibilityLabel="Observed win"
                   value={winSummary}
-                  onChangeText={setWinSummary}
+                  onChangeText={(winSummary) => write({ winSummary })}
                   placeholder="e.g. First shop owner booked a trial"
                   multiline
                 />
@@ -395,7 +387,7 @@ export function ExecutiveReviewTools({
                 label="Concrete evidence it happened (optional)"
                 accessibilityLabel="Concrete evidence it happened (optional)"
                 value={winEvidence}
-                onChangeText={setWinEvidence}
+                onChangeText={(winEvidence) => write({ winEvidence })}
                 placeholder="e.g. Confirmed Tuesday review after seeing one store reconcile"
                 multiline
               />
@@ -403,7 +395,7 @@ export function ExecutiveReviewTools({
                 label="What preceded it — observed steps (optional)"
                 accessibilityLabel="What preceded it — observed steps (optional)"
                 value={precedingSteps}
-                onChangeText={setPrecedingSteps}
+                onChangeText={(precedingSteps) => write({ precedingSteps })}
                 placeholder="One step per line or separated by semicolons"
                 multiline
               />
@@ -411,7 +403,7 @@ export function ExecutiveReviewTools({
                 label="Your hypothesis about why it worked (optional)"
                 accessibilityLabel="Your hypothesis about why it worked (optional)"
                 value={hypothesis}
-                onChangeText={setHypothesis}
+                onChangeText={(hypothesis) => write({ hypothesis })}
                 placeholder="Kept separate from observed facts until repeated"
                 multiline
               />
@@ -419,14 +411,14 @@ export function ExecutiveReviewTools({
                 label="One repeatable step for this week (optional)"
                 accessibilityLabel="One repeatable step for this week (optional)"
                 value={repeatableStep}
-                onChangeText={setRepeatableStep}
+                onChangeText={(repeatableStep) => write({ repeatableStep })}
                 placeholder="e.g. Annotate one store reconciliation page for Maple"
               />
               <TextField
                 label="When this week (optional)"
                 accessibilityLabel="When this week (optional)"
                 value={plannedFor}
-                onChangeText={setPlannedFor}
+                onChangeText={(plannedFor) => write({ plannedFor })}
                 placeholder="e.g. Wednesday 10:30"
               />
             </View>
@@ -438,7 +430,7 @@ export function ExecutiveReviewTools({
                 label="Outcome you want"
                 accessibilityLabel="Outcome you want"
                 value={outcome}
-                onChangeText={setOutcome}
+                onChangeText={(outcome) => write({ outcome })}
                 placeholder="e.g. Two shops through a trial this quarter"
                 multiline
               />
@@ -446,7 +438,7 @@ export function ExecutiveReviewTools({
                 label="One known fact or hard constraint (optional)"
                 accessibilityLabel="One known fact or hard constraint (optional)"
                 value={knownFact}
-                onChangeText={setKnownFact}
+                onChangeText={(knownFact) => write({ knownFact })}
                 placeholder="e.g. 25 minutes open Wednesday; evening after 7 is protected"
                 multiline
               />
@@ -454,7 +446,7 @@ export function ExecutiveReviewTools({
                 label="Assumption you are relying on (optional)"
                 accessibilityLabel="Assumption you are relying on (optional)"
                 value={assumption}
-                onChangeText={setAssumption}
+                onChangeText={(assumption) => write({ assumption })}
                 placeholder="e.g. The manager needs a full site rewrite before deciding"
                 multiline
               />
@@ -462,7 +454,7 @@ export function ExecutiveReviewTools({
                 label="Smallest reversible test (optional)"
                 accessibilityLabel="Smallest reversible test (optional)"
                 value={smallestTest}
-                onChangeText={setSmallestTest}
+                onChangeText={(smallestTest) => write({ smallestTest })}
                 placeholder="e.g. Send one anonymized reconciliation page first"
                 multiline
               />
@@ -470,7 +462,7 @@ export function ExecutiveReviewTools({
                 label="What would count as evidence (optional)"
                 accessibilityLabel="What would count as evidence (optional)"
                 value={evidenceCriteria}
-                onChangeText={setEvidenceCriteria}
+                onChangeText={(evidenceCriteria) => write({ evidenceCriteria })}
                 placeholder="e.g. Manager confirms a 15-minute review with the owner"
                 multiline
               />
@@ -478,7 +470,7 @@ export function ExecutiveReviewTools({
                 label="When to run the test (optional)"
                 accessibilityLabel="When to run the test (optional)"
                 value={plannedFor}
-                onChangeText={setPlannedFor}
+                onChangeText={(plannedFor) => write({ plannedFor })}
                 placeholder="e.g. Tomorrow lunch window"
               />
             </View>

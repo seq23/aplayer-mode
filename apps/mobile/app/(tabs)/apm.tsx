@@ -54,6 +54,7 @@ import { formatRemainingMinutes } from '../../src/media/liveVoiceClient';
 import { coachAccessTier } from '../../src/billing/access';
 import { useLifeGraph } from '../../src/state/lifeGraph';
 import { useSession } from '../../src/state/session';
+import { useDraft } from '../../src/state/useDraft';
 import { coachEngineLine } from '../../src/content/coachEngine';
 
 const MODE_ORDER: OperatingModeKey[] = ['standard', 'high_pressure', 'executive_review', 'sprint', 'recovery', 'deep_work'];
@@ -99,7 +100,8 @@ export default function ApmScreen() {
   const { accessToken } = useSession();
   const [busyMode, setBusyMode] = useState<string>();
   const [error, setError] = useState<string>();
-  const [message, setMessage] = useState('');
+  const draft = useDraft('coach', '', 'Reply to APM', (text) => text);
+  const message = draft.value;
   const [sessionId, setSessionId] = useState<string>();
   const [turns, setTurns] = useState<ChatTurn[]>([]);
   const [last, setLast] = useState<CoachReplyView>();
@@ -247,6 +249,7 @@ export default function ApmScreen() {
         },
         accessToken,
       );
+      if (input.message) draft.sent(input.message);
       setSessionId(result.sessionId);
       setLast(result);
       if (result.disclosure) setDisclosure(result.disclosure);
@@ -266,7 +269,8 @@ export default function ApmScreen() {
       // A failed send never eats what she typed: the words go back in the box (docs/35 E9).
       if (input.message) {
         setTurns((current) => current.slice(0, -1));
-        setMessage(input.message);
+        const unsent = input.message;
+        draft.update((now) => (now.trim() && now !== unsent ? `${unsent}\n${now}` : unsent));
       }
       setError(plainError(cause, 'APM coaching is unavailable right now. Your message is still in the box.'));
     } finally { setCoachingBusy(false); }
@@ -275,7 +279,8 @@ export default function ApmScreen() {
   const submitMessage = () => {
     const text = message.trim();
     if (!text) return;
-    setMessage('');
+    draft.type(text);
+    draft.show('');
     void send({ message: text });
   };
 
@@ -430,9 +435,9 @@ export default function ApmScreen() {
 
           {last?.phase !== 'safety_stop' && last?.phase !== 'closed' ? (
             <>
-              <TextField value={message} onChangeText={setMessage} accessibilityLabel="Your reply to APM" placeholder={last?.phase === 'morning_sequence' ? 'Tell APM when you are done…' : 'Answer APM…'} multiline />
+              <TextField value={message} onChangeText={draft.type} accessibilityLabel="Your reply to APM" placeholder={last?.phase === 'morning_sequence' ? 'Tell APM when you are done…' : 'Answer APM…'} multiline />
               {hasVoiceCoach ? (
-                <VoiceInControl disabled={coachingBusy} onTranscript={(spoken) => setMessage(spoken)} />
+                <VoiceInControl disabled={coachingBusy} onTranscript={draft.type} />
               ) : null}
               <Button label={coachingBusy ? 'Thinking…' : 'Send'} icon="send" busy={coachingBusy} disabled={!message.trim() && !coachingBusy} disabledReason={coachingBusy ? undefined : 'Type a reply first.'} onPress={submitMessage} />
             </>

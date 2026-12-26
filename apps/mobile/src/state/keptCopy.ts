@@ -91,6 +91,12 @@ export function readDraft<T>(owner: string | undefined, slot: string, base?: unk
   return draft && draft.base === JSON.stringify(base ?? null) ? (draft.value as T) : undefined;
 }
 
+/** The server has `sent`: forget the kept copy, unless she has typed something newer since. */
+export function dropSent(owner: string | undefined, slot: string, sent: unknown): void {
+  if (!owner || JSON.stringify(drafts(owner).slots[slot]?.value) !== JSON.stringify(sent)) return;
+  keepDraft(owner, slot, undefined, { label: '', words: '' });
+}
+
 /** The words still waiting to be sent, for the screens shown while there is no connection. */
 export function unsentDrafts(owner?: string): Array<{ slot: string; label: string; words: string }> {
   const held = read<Drafts>(KEPT_DRAFTS_KEY);

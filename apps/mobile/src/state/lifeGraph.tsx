@@ -104,7 +104,7 @@ export function LifeGraphProvider({ children }: { children: ReactNode }) {
 
   const isDurable = Boolean(sessionStatus === 'signed_in' && user && accessToken && isApmApiConfigured());
   // Who is signed in now: a slow answer that lands after sign-out must not put her plan back on the phone.
-  const signedIn = useRef<string>();
+  const signedIn = useRef<string | undefined>(undefined);
   signedIn.current = sessionStatus === 'signed_in' ? user?.id : undefined;
 
   const requireDurableSession = (): { userId: string; token: string } => {

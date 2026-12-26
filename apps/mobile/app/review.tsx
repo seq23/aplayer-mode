@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { View } from 'react-native';
 import { router } from 'expo-router';
 import * as Crypto from 'expo-crypto';
 import {
@@ -44,6 +45,7 @@ import {
 import { coachAccessTier } from '../src/billing/access';
 import { useLifeGraph } from '../src/state/lifeGraph';
 import { useSession } from '../src/state/session';
+import { dropSent, keepDraft, readDraft, unsentDrafts } from '../src/state/keptCopy';
 import { plainError } from '../src/api/errors';
 import { debriefLines, recapGoalLine, shortDate } from '../src/content/words';
 import { openExternal } from '../src/links/external';
@@ -53,7 +55,8 @@ const CLIP_POLL_MS = 2500;
 
 /** BHPC Prompt #7 + Parts 2B & 2D: Execution Score, Promises & Quarter check, One Adjustment, Team Note. */
 export default function WeeklyReviewScreen() {
-  const { accessToken } = useSession();
+  const { accessToken, user } = useSession();
+  const owner = user?.id;
   const { graph, coachAccess, applyTodayState } = useLifeGraph();
   const [debrief, setDebrief] = useState<WeeklyDebriefView>();
   const [adjustment, setAdjustment] = useState('');
@@ -91,13 +94,15 @@ export default function WeeklyReviewScreen() {
     setLoadFailed(false); setError(undefined); setStaleConflict(false);
     void fetchWeeklyDebrief(accessToken).then((result) => {
       setDebrief(result.debrief);
-      setAdjustment((current) => current || result.debrief.savedAdjustment || result.debrief.suggestedAdjustment?.text || '');
+      // Words she typed and never recorded come back, unless the saved text has moved on since.
+      const typed = readDraft<string>(owner, `review:${result.debrief.weekStart}`, result.debrief.savedAdjustment ?? '');
+      setAdjustment((current) => current || typed || result.debrief.savedAdjustment || result.debrief.suggestedAdjustment?.text || '');
       saveRequestIdRef.current = Crypto.randomUUID();
     }).catch((cause: unknown) => {
       setLoadFailed(true);
       setError(plainError(cause, 'The debrief did not load.'));
     });
-  }, [accessToken]);
+  }, [accessToken, owner]);
   useEffect(() => { load(); }, [load]);
 
   const startWeeklyClip = async () => {
@@ -172,6 +177,7 @@ export default function WeeklyReviewScreen() {
         setSafetyStop(res.safety);
         return;
       }
+      dropSent(owner, `review:${debrief.weekStart}`, adjustment);
       applyTodayState(res);
       setDebrief(res.debrief);
       setDone(true);
@@ -314,7 +320,7 @@ export default function WeeklyReviewScreen() {
           <Card>
             {debrief.suggestedAdjustment ? <Label>APM suggests</Label> : null}
             {debrief.suggestedAdjustment ? <Body muted>{`Why: ${debrief.suggestedAdjustment.reason}`}</Body> : null}
-            <TextField label="Your adjustment" value={adjustment} onChangeText={(v) => { setAdjustment(v); if (done) { setDone(false); saveRequestIdRef.current = Crypto.randomUUID(); } }} multiline placeholder="e.g. Move the long walk to Saturday mornings" />
+            <TextField label="Your adjustment" value={adjustment} onChangeText={(v) => { setAdjustment(v); keepDraft(owner, `review:${debrief.weekStart}`, v.trim() ? v : undefined, { label: 'Weekly review', words: v, base: debrief.savedAdjustment ?? '' }); if (done) { setDone(false); saveRequestIdRef.current = Crypto.randomUUID(); } }} multiline placeholder="e.g. Move the long walk to Saturday mornings" />
             <Body muted>{debrief.adjustmentPrompt}</Body>
             <Button label={done ? 'Debrief recorded' : busy ? 'Recording…' : 'Record the debrief'} disabled={done || busy} onPress={() => void finish()} />
             {done ? <Button label="Change my plan" variant="secondary" onPress={() => router.push('/settings/os')} /> : null}
@@ -332,7 +338,10 @@ export default function WeeklyReviewScreen() {
 
           <Card tone="muted"><Body>{debrief.executiveReview.close}</Body></Card>
         </>
-      ) : loadFailed ? <Card><Button label="Try again" onPress={load} /></Card> : <LoadingState label="Loading your week…" />}
+      ) : loadFailed ? <Card><Button label="Try again" onPress={load} />{unsentDrafts(owner).filter((kept) => kept.slot.startsWith('review:')).map((kept) => (
+        // With no connection the week does not load; what she typed for it still shows.
+        <View key={kept.slot}><Label>Typed, not sent yet</Label><Body>{kept.words}</Body></View>
+      ))}</Card> : <LoadingState label="Loading your week…" />}
     </Screen>
   );
 }

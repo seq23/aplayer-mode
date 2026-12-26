@@ -57,6 +57,7 @@ import {
 } from '../src/components/coach/nextSaleState';
 import { useLifeGraph } from '../src/state/lifeGraph';
 import { useSession } from '../src/state/session';
+import { dropSent, keepDraft, readDraft } from '../src/state/keptCopy';
 
 function safetyTarget(action: { kind: 'call' | 'text' | 'url'; value: string }): ExternalTarget {
   return action.kind === 'url'
@@ -65,7 +66,8 @@ function safetyTarget(action: { kind: 'call' | 'text' | 'url'; value: string }):
 }
 
 export default function NextSaleScreen() {
-  const { accessToken } = useSession();
+  const { accessToken, user } = useSession();
+  const owner = user?.id;
   const { graph, applyTodayState, refresh } = useLifeGraph();
 
   const [data, setData] = useState<NextSaleResponse>();
@@ -154,8 +156,24 @@ export default function NextSaleScreen() {
     }
   };
 
+  // The buyer form is on the phone as it is filled in, until it is saved or she cancels it.
+  const oppSlot = (form: OpportunityFormDraft) => `next-sale:${form.editingId ?? 'new'}`;
+  const oppBase = (form: OpportunityFormDraft) => form.expectedVersion;
+  const restored = (fresh: OpportunityFormDraft) => readDraft<OpportunityFormDraft>(owner, oppSlot(fresh), oppBase(fresh)) ?? fresh;
+  const typeOpp = (patch: Partial<OpportunityFormDraft>) => setDraft((d) => {
+    const next = { ...d, ...patch };
+    const words = [next.alias, next.offer, next.latestBuyerAction, next.nextStep].filter((w) => w.trim()).join('\n');
+    keepDraft(owner, oppSlot(next), next, { label: 'Buyer conversation', words, base: oppBase(next) });
+    return next;
+  });
+  const cancelOpportunity = () => {
+    keepDraft(owner, oppSlot(draft), undefined, { label: '', words: '' });
+    setFormOpen(false);
+    setFormError(undefined);
+  };
+
   const openNewOpportunity = () => {
-    setDraft(emptyOpportunityDraft(data?.asOfDate ?? new Date().toISOString().slice(0, 10)));
+    setDraft(restored(emptyOpportunityDraft(data?.asOfDate ?? new Date().toISOString().slice(0, 10))));
     setFormError(undefined);
     setSafetyStop(undefined);
     oppRequestIdRef.current = undefined;
@@ -163,7 +181,7 @@ export default function NextSaleScreen() {
   };
 
   const openEditOpportunity = (opp: NonNullable<NextSaleResponse['opportunities']>[number]['opportunity']) => {
-    setDraft(draftFromOpportunity(opp));
+    setDraft(restored(draftFromOpportunity(opp)));
     setFormError(undefined);
     setSafetyStop(undefined);
     oppRequestIdRef.current = undefined;
@@ -210,6 +228,7 @@ export default function NextSaleScreen() {
           return;
         }
         const nextView: NextSaleResponse = { ...res.view, disclosure: res.disclosure };
+        dropSent(owner, oppSlot(draft), draft);
         setData(nextView);
         syncRecommendationDraft(nextView);
         setFormOpen(false);
@@ -519,7 +538,7 @@ export default function NextSaleScreen() {
                 label="Buyer alias or role"
                 accessibilityLabel="Buyer alias or role"
                 value={draft.alias}
-                onChangeText={(alias) => setDraft((d) => ({ ...d, alias }))}
+                onChangeText={(alias) => typeOpp({ alias })}
                 placeholder="e.g. Maple shop manager"
               />
 
@@ -530,14 +549,14 @@ export default function NextSaleScreen() {
                   { id: 'existing_customer', label: 'Existing customer' },
                 ]}
                 value={draft.relationshipKind}
-                onChange={(relationshipKind) => setDraft((d) => ({ ...d, relationshipKind }))}
+                onChange={(relationshipKind) => typeOpp({ relationshipKind })}
               />
 
               <TextField
                 label="What are they considering?"
                 accessibilityLabel="What are they considering?"
                 value={draft.offer}
-                onChangeText={(offer) => setDraft((d) => ({ ...d, offer }))}
+                onChangeText={(offer) => typeOpp({ offer })}
                 placeholder="e.g. Inventory software trial"
               />
 
@@ -548,7 +567,7 @@ export default function NextSaleScreen() {
                   { id: 'closed', label: 'Closed' },
                 ]}
                 value={draft.status}
-                onChange={(status) => setDraft((d) => ({ ...d, status }))}
+                onChange={(status) => typeOpp({ status })}
               />
 
               <Label>What is the latest from them?</Label>
@@ -560,7 +579,7 @@ export default function NextSaleScreen() {
                     label={opt.label}
                     detail={opt.detail}
                     selected={draft.signalType === opt.id}
-                    onPress={() => setDraft((d) => ({ ...d, signalType: opt.id }))}
+                    onPress={() => typeOpp({ signalType: opt.id })}
                   />
                 ))}
               </View>
@@ -569,7 +588,7 @@ export default function NextSaleScreen() {
                 label="What did they do or say?"
                 accessibilityLabel="What did they do or say?"
                 value={draft.latestBuyerAction}
-                onChangeText={(latestBuyerAction) => setDraft((d) => ({ ...d, latestBuyerAction }))}
+                onChangeText={(latestBuyerAction) => typeOpp({ latestBuyerAction })}
                 placeholder="e.g. Manager accepted Tuesday trial review"
                 multiline
               />
@@ -577,21 +596,21 @@ export default function NextSaleScreen() {
               <DatePicker
                 label="When was that?"
                 value={draft.evidenceDate}
-                onChange={(evidenceDate) => setDraft((d) => ({ ...d, evidenceDate }))}
+                onChange={(evidenceDate) => typeOpp({ evidenceDate })}
               />
 
               <TextField
                 label="Next step (optional)"
                 accessibilityLabel="Next step"
                 value={draft.nextStep}
-                onChangeText={(nextStep) => setDraft((d) => ({ ...d, nextStep }))}
+                onChangeText={(nextStep) => typeOpp({ nextStep })}
                 placeholder="e.g. Send the one-page trial outline"
               />
 
               <DatePicker
                 label={draft.signalType === 'buyer_agreed_next_step' ? 'The date they agreed to' : 'Next-step date (optional)'}
                 value={draft.nextStepDate}
-                onChange={(nextStepDate) => setDraft((d) => ({ ...d, nextStepDate }))}
+                onChange={(nextStepDate) => typeOpp({ nextStepDate })}
               />
 
               {activeGoals.length ? (
@@ -603,7 +622,7 @@ export default function NextSaleScreen() {
                     role="radio"
                     label="No linked goal"
                     selected={!draft.goalId}
-                    onPress={() => setDraft((d) => ({ ...d, goalId: undefined }))}
+                    onPress={() => typeOpp({ goalId: undefined })}
                   />
                   {activeGoals.map((g) => (
                     <AnswerCard
@@ -611,7 +630,7 @@ export default function NextSaleScreen() {
                       role="radio"
                       label={g.title}
                       selected={draft.goalId === g.id}
-                      onPress={() => setDraft((d) => ({ ...d, goalId: g.id }))}
+                      onPress={() => typeOpp({ goalId: g.id })}
                     />
                   ))}
                 </Disclosure>
@@ -626,14 +645,7 @@ export default function NextSaleScreen() {
                   label="My own note"
                   detail="Works without email or a calendar."
                   selected={draft.sourceKind === 'member_entered'}
-                  onPress={() => setDraft((d) => ({
-                    ...d,
-                    sourceKind: 'member_entered',
-                    linkedCommitmentId: undefined,
-                    linkedRadarItemId: undefined,
-                    linkedSourceConnectionId: undefined,
-                    sourceLabel: NEXT_SALE_OWN_RECORDS_SOURCE,
-                  }))}
+                  onPress={() => typeOpp({ sourceKind: 'member_entered', linkedCommitmentId: undefined, linkedRadarItemId: undefined, linkedSourceConnectionId: undefined, sourceLabel: NEXT_SALE_OWN_RECORDS_SOURCE })}
                 />
                 {data.linkableEvidence.commitments.map((cm) => (
                   <AnswerCard
@@ -642,13 +654,7 @@ export default function NextSaleScreen() {
                     label={`Promise: ${cm.title}`}
                     detail={[cm.recipient, cm.dueDay ? `Due ${formatShortIsoDay(cm.dueDay)}` : undefined].filter(Boolean).join(' · ') || 'Your confirmed promise'}
                     selected={draft.sourceKind === 'commitment_confirmed' && draft.linkedCommitmentId === cm.id}
-                    onPress={() => setDraft((d) => ({
-                      ...d,
-                      sourceKind: 'commitment_confirmed',
-                      linkedCommitmentId: cm.id,
-                      linkedRadarItemId: undefined,
-                      sourceLabel: 'Confirmed from your promises',
-                    }))}
+                    onPress={() => typeOpp({ sourceKind: 'commitment_confirmed', linkedCommitmentId: cm.id, linkedRadarItemId: undefined, sourceLabel: 'Confirmed from your promises' })}
                   />
                 ))}
                 {data.linkableEvidence.radarItems.map((ri) => (
@@ -658,13 +664,7 @@ export default function NextSaleScreen() {
                     label={`Radar: ${ri.headline}`}
                     detail={ri.sourceLabel}
                     selected={draft.sourceKind === 'radar_confirmed' && draft.linkedRadarItemId === ri.id}
-                    onPress={() => setDraft((d) => ({
-                      ...d,
-                      sourceKind: 'radar_confirmed',
-                      linkedRadarItemId: ri.id,
-                      linkedCommitmentId: undefined,
-                      sourceLabel: `Confirmed from Radar · ${ri.sourceLabel}`,
-                    }))}
+                    onPress={() => typeOpp({ sourceKind: 'radar_confirmed', linkedRadarItemId: ri.id, linkedCommitmentId: undefined, sourceLabel: `Confirmed from Radar · ${ri.sourceLabel}` })}
                   />
                 ))}
               </Disclosure>
@@ -677,7 +677,7 @@ export default function NextSaleScreen() {
                 busy={savingOpp}
                 onPress={() => void submitOpportunity()}
               />
-              <Button label="Cancel" variant="ghost" onPress={() => { setFormOpen(false); setFormError(undefined); }} />
+              <Button label="Cancel" variant="ghost" onPress={cancelOpportunity} />
             </Card>
           ) : null}
 
