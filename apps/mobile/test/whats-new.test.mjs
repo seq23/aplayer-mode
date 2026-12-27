@@ -56,3 +56,10 @@ test('the check fails on the wrong version, an empty note, a long one and a line
   assert.deepEqual(noteProblems(note(short, long.join('\n')), app.version), []);
   assert.deepEqual(noteProblems(note(short, long[0]), app.version), ['App Store note is missing 1 Play line(s)']);
 });
+
+// 1.0.3 is what both stores serve today. A build numbered at or below it cannot be submitted.
+test('the next build is numbered after the live one', () => {
+  const live = '1.0.3';
+  const rank = (v) => v.split('.').reduce((n, part) => n * 1000 + Number(part), 0);
+  assert.ok(rank(app.version) > rank(live), `${app.version} is not after the live ${live}`);
+});
