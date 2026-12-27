@@ -139,8 +139,8 @@ export function Body({ children, muted = false, strong = false, tone, align, liv
 export function Initials({ children, tone = 'onAccent' }: { children: ReactNode; tone?: Tone }) { return <Txt variant="display" tone={tone} maxScale={1.5}>{children}</Txt>; }
 /** Small secondary text. */
 export function Muted({ children, align }: { children: ReactNode; align?: 'left' | 'center' }) { return <Txt variant="small" tone="inkMuted" align={align}>{children}</Txt>; }
-export function Small({ children, strong = false, tone = 'ink', strike }: { children: ReactNode; strong?: boolean; tone?: Tone; strike?: boolean }) {
-  return <Txt variant={strong ? 'smallStrong' : 'small'} tone={tone} strike={strike}>{children}</Txt>;
+export function Small({ children, strong = false, tone = 'ink', strike, align }: { children: ReactNode; strong?: boolean; tone?: Tone; strike?: boolean; align?: 'left' | 'center' }) {
+  return <Txt variant={strong ? 'smallStrong' : 'small'} tone={tone} strike={strike} align={align}>{children}</Txt>;
 }
 /** Uppercase label above a value or a card's content. */
 export function Label({ children, tone = 'inkMuted' }: { children: ReactNode; tone?: Tone }) { return <Txt variant="label" tone={tone} upper>{children}</Txt>; }
@@ -408,7 +408,8 @@ export function CallControl({ label, icon, onPress, kind = 'neutral', active = f
   );
 }
 const callControlStyles = ({ colors }: Theme) => ({
-  wrap: { alignItems: 'center' as const, gap: spacing.xs, minWidth: 88 },
+  // flexShrink: large text wraps under its own circle; the padding keeps two names from touching.
+  wrap: { alignItems: 'center' as const, gap: spacing.xs, minWidth: 88, flexShrink: 1, paddingHorizontal: spacing.xxs },
   circle: { width: 64, height: 64, borderRadius: radius.pill, alignItems: 'center' as const, justifyContent: 'center' as const, borderWidth: 1 },
   neutral: { backgroundColor: colors.callControl, borderColor: colors.callLine },
   active: { backgroundColor: colors.onCall, borderColor: colors.onCall },

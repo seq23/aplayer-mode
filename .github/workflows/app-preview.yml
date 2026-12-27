@@ -58,6 +58,29 @@ jobs:
           path: apps/mobile/dist
           if-no-files-found: error
           retention-days: 14
+  # The live call screen at the phone's largest text: nothing drawn over anything, End call and
+  # Urgent help on screen, the minutes left seen without scrolling (26 Dec 2026).
+  call-layout:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22.13.0'
+      - run: npm install --legacy-peer-deps --no-audit --no-fund > install.log 2>&1 || { tail -40 install.log; exit 1; }
+      - name: A browser, outside the repo
+        run: |
+          npm i --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/pw" @playwright/test@1.62.1
+          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium
+      - name: The real call screen, every state, two phones, normal and largest text
+        run: PLAYWRIGHT_MODULE="$RUNNER_TEMP/pw/node_modules/@playwright/test" node apps/mobile/scripts/preview/call-layout.mjs --shots "$RUNNER_TEMP/call-layout"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: call-layout-pictures
+          path: ${{ runner.temp }}/call-layout
+          retention-days: 14
   preview:
     needs: export
     if: github.ref == 'refs/heads/main'
