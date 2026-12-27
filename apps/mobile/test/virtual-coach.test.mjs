@@ -208,7 +208,7 @@ test('Bundle ($149.99/mo · $749.99 every 6 months) vs. Virtual AI Coach ($99.99
 
   // Card checkout prices match @apm/policy exactly
   const card = catalog.cardPrices(false);
-  const monthly = catalog.coachOffers('monthly', card, 'BUNDLE_NOTE');
+  const monthly = catalog.coachOffers('monthly', card);
   assert.deepEqual(
     monthly.map((o) => [o.plan, o.priceLabel, o.packageId, o.subscriptionGroup]),
     [
@@ -220,7 +220,7 @@ test('Bundle ($149.99/mo · $749.99 every 6 months) vs. Virtual AI Coach ($99.99
   assert.match(monthly[1].note, /Works on its own/);
 
   // The longer choice: the bundle every 6 months (pay 5, get 6), the coach alone yearly (pay 9, get 12). No yearly bundle.
-  const longer = catalog.coachOffers('annual', card, 'BUNDLE_NOTE');
+  const longer = catalog.coachOffers('annual', card);
   assert.deepEqual(
     longer.map((o) => [o.plan, o.period, o.priceLabel, o.packageId]),
     [
@@ -228,7 +228,8 @@ test('Bundle ($149.99/mo · $749.99 every 6 months) vs. Virtual AI Coach ($99.99
       ['virtual_coach', 'annual', '$899.99/year', 'coach_annual'],
     ],
   );
-  assert.equal(longer[0].note, 'Pay 5 months, get 6 (1 month free), compared with $149.99/month. Renews every 6 months. Includes Autopilot and your AI coach, Cindy Mercer.');
+  assert.equal(longer[0].note, 'Pay 5 months, get 6 (1 month free), compared with $149.99/month. Renews every 6 months. Includes Autopilot and your coach, Cindy Mercer.');
+  for (const offer of longer) assert.doesNotMatch(offer.note ?? '', /\bAI\b/, 'no AI label between a price and its button');
   assert.equal(longer[1].note, 'Pay 9 months, get 12 (3 months free), compared with $99.99/month. Works on its own or alongside Executive Roundtable or Executive Suite.');
   for (const offer of longer) assert.doesNotMatch(`${offer.priceLabel} ${offer.note}`, /2 months free|1,?499|999\.99/);
   const bundleTerms = catalog.coachSubscriptionDisclosure('app_store', longer[0]).join(' ');
@@ -240,7 +241,7 @@ test('Bundle ($149.99/mo · $749.99 every 6 months) vs. Virtual AI Coach ($99.99
   // A store build shows the store's own strings for the 6-month package, never the USD list price.
   const eurLonger = catalog.coachOffers('annual', catalog.storePrices({
     availablePackages: [{ identifier: 'autopilot_coach_six_month', product: { priceString: '749,99 €' } }, { identifier: 'autopilot_coach_monthly', product: { priceString: '149,99 €' } }],
-  }), 'BUNDLE_NOTE');
+  }));
   assert.equal(eurLonger[0].priceLabel, '749,99 € every 6 months');
   assert.match(eurLonger[0].note, /^Pay 5 months, get 6 \(1 month free\), compared with 149,99 €\/month\./);
   assert.equal(eurLonger[1].priceLabel, undefined, 'coach yearly: no store price yet, so no price and no deal line');
@@ -265,14 +266,14 @@ test('Bundle ($149.99/mo · $749.99 every 6 months) vs. Virtual AI Coach ($99.99
       eurPkg('coach_monthly', '99,99 €'),
     ],
   });
-  const eurMonthly = catalog.coachOffers('monthly', eurStore, 'BUNDLE_NOTE');
+  const eurMonthly = catalog.coachOffers('monthly', eurStore);
   assert.deepEqual(eurMonthly.map((o) => o.priceLabel), ['149,99 €/month', '99,99 €/month']);
   for (const offer of eurMonthly) {
     assert.doesNotMatch(`${offer.priceLabel} ${offer.note ?? ''}`, /\$\d/, 'no USD figure beside EUR store prices');
   }
 
   // Unknown store prices -> no fallback USD anywhere
-  for (const offer of catalog.coachOffers('monthly', catalog.NO_PRICES, 'BUNDLE_NOTE')) {
+  for (const offer of catalog.coachOffers('monthly', catalog.NO_PRICES)) {
     assert.equal(offer.priceLabel, undefined);
     const disclosure = catalog.coachSubscriptionDisclosure('app_store', offer).join(' ');
     assert.doesNotMatch(disclosure, /\$\d/);
@@ -288,7 +289,7 @@ test('Bundle ($149.99/mo · $749.99 every 6 months) vs. Virtual AI Coach ($99.99
 
   // R-PRF-02 disclosure in sell.ts copy
   const copy = sell.virtualCoachCopy();
-  assert.equal(copy.disclosure, policy.COACH_AI_DISCLOSURE_LINE);
+  assert.equal(copy.disclosure, policy.COACH_AI_SHORT_LINE);
   assert.match(copy.standaloneSummary, /Works on its own/);
   assert.match(copy.bundleUpgradeWarning, /not billed twice/);
 });
@@ -316,9 +317,10 @@ test('the coach paywall sells live minutes and video recaps only while their ser
   const video = sell.virtualCoachCopy({ liveCalls: true, liveVideo: true, videoRecaps: false });
   assert.match(video.bundleSummary, /60 live voice minutes a month, with video calls when available\./);
   assert.match(video.cindyIncludedLine, /15 live voice minutes a month, with video calls when available\./);
-  // The bundle card's note is the same switched copy, never a fixed list.
-  const offers = catalog.coachOffers('monthly', { shown: {}, standard: { [catalog.coachPackageIdFor ? catalog.coachPackageIdFor('coach_bundle', 'monthly') : 'x']: { priceString: '$149.99' } } }, sell.virtualCoachCopy().bundleSummary);
-  assert.equal(Array.isArray(offers), true);
+  // The bundle card says the switched summary once, above its price: the price row carries no second copy.
+  const offers = catalog.coachOffers('monthly', { shown: {}, standard: { [catalog.coachPackageIdFor('autopilot_coach', 'monthly')]: { priceString: '$149.99' } } });
+  assert.equal(offers[0].priceLabel, '$149.99/month');
+  assert.equal(offers[0].note, undefined);
 });
 
 test('screen wiring, privacy declarations, app.json permissions, and zero Phase 2 stubs or hardcoded R2 URLs', async () => {
@@ -459,18 +461,17 @@ test('coach portraits: every coach surface uses CoachAvatar, faces follow the ti
   assert.match(await src('app/review.tsx'), /<CoachAvatar persona=\{activePersona\}/);
 });
 
-test("Cindy's fictional-character small print is on her coach card, the call card and the call screen", async () => {
+test("Cindy's fictional-character small print stays on her profile and in the store text, away from the sale and the call", async () => {
   assert.equal(policy.CINDY_CHARACTER_NOTICE, 'Cindy Mercer is a fictional, AI-generated character. Any resemblance to any real person, or to any character in film or television, is coincidental.');
   const avatarSrc = await src('src/components/coach/CoachAvatar.tsx');
-  assert.match(avatarSrc, /if \(personaId !== CINDY_PERSONA_ID\) return null;\s*return onCall \? <Small tone="onCallMuted">\{CINDY_CHARACTER_NOTICE\}<\/Small> : <Muted>\{CINDY_CHARACTER_NOTICE\}<\/Muted>;/);
+  assert.match(avatarSrc, /if \(personaId !== CINDY_PERSONA_ID\) return null;\s*return <Muted>\{CINDY_CHARACTER_NOTICE\}<\/Muted>;/);
   const grid = await src('src/components/coach/CoachRosterGrid.tsx');
   assert.match(grid, /<Muted>\{cindy\.aiDisclosureLine \|\| COACH_AI_DISCLOSURE_LINE\}<\/Muted>\s*<CoachCharacterNotice personaId=\{cindy\.id\} \/>/, 'single coach card');
-  assert.match(grid, /<CoachCharacterNotice personaId=\{persona\.id\} \/>/, 'grid cell');
-  const call = await src('src/components/coach/LiveCallSession.tsx');
-  assert.match(call, /<Muted>\{view\.disclosure[^\n]*\n\s*<CoachCharacterNotice personaId=\{persona\.id\} \/>/, 'call card');
-  assert.match(call, /<Small tone="onCallMuted">\{view\.disclosure[^\n]*\n\s*<CoachCharacterNotice personaId=\{persona\.id\} onCall \/>/, 'full-screen call');
-  for (const file of ['src/billing/PlanChoice.tsx', 'app/settings/plan.tsx', 'app/settings/index.tsx']) {
-    assert.match(await src(file), /<Muted>\{CINDY_CHARACTER_NOTICE\}<\/Muted>/, file);
+  assert.match(await src('app/settings/index.tsx'), /<Muted>\{CINDY_CHARACTER_NOTICE\}<\/Muted>/);
+  // The paywall, the plan screen and the call say the one short line instead (ai-labels.test.mjs renders them).
+  assert.equal(policy.COACH_AI_SHORT_LINE, 'Cindy is a fictional AI coach, not a therapist or licensed advisor.');
+  for (const file of ['src/billing/PlanChoice.tsx', 'app/settings/plan.tsx', 'src/components/coach/LiveCallSession.tsx']) {
+    assert.doesNotMatch(await src(file), /CINDY_CHARACTER_NOTICE|CoachCharacterNotice|view\.disclosure/, file);
   }
   for (const [file, key] of [['store/app-store.json', 'description'], ['store/google-play.json', 'fullDescription']]) {
     assert.ok(JSON.parse(await src(file))[key].trimEnd().endsWith(policy.CINDY_CHARACTER_NOTICE), `${file} ends with the notice`);
@@ -504,16 +505,15 @@ test('no show, network or company name, and no six-coach copy, anywhere in the a
 });
 
 // The tap-through robot matches a plain `see` string against a whole text block (Playwright getByText exact),
-// so a shortened notice is never "seen" even when the screen shows it (main red after #136, 5 Dec 2026).
-test("every tap-through step that looks for Cindy's small print asks for the whole notice", async () => {
+// so a shortened line is never "seen" even when the screen shows it (main red after #136, 5 Dec 2026).
+test('the live-call walk asks for the whole short line before a call and the AI-coach header on it', async () => {
   const repo = join(appDir, '../..');
   const flows = (await readdir(repo)).filter((f) => /^tap-through.*\.json$/.test(f));
   const sees = [];
   for (const f of flows) {
     for (const j of JSON.parse(await readFile(join(repo, f), 'utf8')).journeys ?? []) {
-      for (const s of j.steps ?? []) if (typeof s.see === 'string' && s.see.includes('is a fictional')) sees.push([f, s.see]);
+      for (const s of j.steps ?? []) if (typeof s.see === 'string' && /is a fictional|AI coach$/.test(s.see)) sees.push(s.see);
     }
   }
-  assert.ok(sees.length >= 3, `expected the live-call flow's three small-print checks, saw ${sees.length}`);
-  for (const [f, see] of sees) assert.equal(see, policy.CINDY_CHARACTER_NOTICE, f);
+  assert.deepEqual(sees, [policy.coachAiShortLine('Cindy Mercer'), 'Live voice call · AI coach', 'Live voice call · AI coach']);
 });

@@ -5,7 +5,7 @@
 // display-name map, so this copy can never drift from what is sold.
 // Pure TS (no React Native imports) so apps/mobile/test can pin it in Node.
 import { TRACK_DISPLAY_NAMES, type ActiveTrackKey } from '@apm/domain';
-import { CHIEF_OF_STAFF_INTRO_OFFERS, COACH_AI_DISCLOSURE_LINE, COACH_BUNDLE_PRICE, VIRTUAL_COACH_ADDON_PRICE, type CoachPlanPrice, COACH_MEDIA_LIMITS, DAILY_AI_LIMIT_LINE, PLAN_PRICES, formatUsdCents, type PaidPlan } from '@apm/policy';
+import { CHIEF_OF_STAFF_INTRO_OFFERS, COACH_AI_SHORT_LINE, COACH_BUNDLE_PRICE, VIRTUAL_COACH_ADDON_PRICE, type CoachPlanPrice, COACH_MEDIA_LIMITS, DAILY_AI_LIMIT_LINE, PLAN_PRICES, formatUsdCents, type PaidPlan } from '@apm/policy';
 import { GAMES, questionPath, setupMinutes } from '@apm/planning';
 import { packageIdFor, type Prices } from '../billing/catalog';
 import type { Distribution } from '../billing/distribution';
@@ -359,7 +359,7 @@ export function virtualCoachCopy(sw: CoachLiveSwitches = COACH_LIVE_OFF) {
   return {
     sectionTitle: 'Virtual AI Coach',
     sectionLead: `Your AI coach, Cindy Mercer, with ${full}. Bundled with Autopilot or on its own.`,
-    disclosure: COACH_AI_DISCLOSURE_LINE,
+    disclosure: COACH_AI_SHORT_LINE,
     bundleSummary: `Everything in Autopilot plus your AI coach, Cindy Mercer, with ${full}.`,
     bundleUpgradeWarning: 'Already subscribed to Virtual AI Coach separately? After upgrading to this bundle, cancel the separate Virtual AI Coach add-on in your store subscription settings so you are not billed twice.',
     standaloneSummary: `Your AI coach, Cindy Mercer, with ${full}. Works on its own without an Executive OS plan, or stacked with Executive Roundtable or Executive Suite.`,

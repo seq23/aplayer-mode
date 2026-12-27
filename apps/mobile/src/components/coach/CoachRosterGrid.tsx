@@ -85,7 +85,6 @@ export function CoachRosterGrid({
         <Label tone="accent">Choose your AI coach</Label>
         <Pill>{`${visible.length} AI personas · switch anytime`}</Pill>
       </Row>
-      <Muted>{COACH_AI_DISCLOSURE_LINE}</Muted>
       {rows.map((pair, rowIndex) => (
         <View key={`row-${rowIndex}`} style={s.gridRow}>
           {pair.map((persona) => {

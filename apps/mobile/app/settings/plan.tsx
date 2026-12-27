@@ -12,7 +12,6 @@ import { idlePlanLine, planWaitingWords } from '../../src/content/words';
 import { PLAN_SCREEN } from '../../src/content/sell';
 import { PLAN_STATUS_WORDS as STATUS_WORDS } from '../../src/billing/planSummary';
 import { useSession } from '../../src/state/session';
-import { CINDY_CHARACTER_NOTICE, COACH_AI_DISCLOSURE_LINE } from '@apm/policy';
 import { TryAgain, useTryAgain } from '../../src/components/tryAgain';
 
 function formatDate(iso: string | null | undefined): string {
@@ -132,8 +131,6 @@ export default function PlanScreen() {
               />
             </>
           ) : null}
-          <Muted>{COACH_AI_DISCLOSURE_LINE}</Muted>
-          <Muted>{CINDY_CHARACTER_NOTICE}</Muted>
         </Card>
       ) : null}
 

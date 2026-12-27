@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import { AppState, View } from 'react-native';
 import type { PurchasesPackage } from 'react-native-purchases';
 import type { BillingPeriod, CoachBillingPlan, PaidPlan } from '@apm/policy';
-import { CINDY_CHARACTER_NOTICE } from '@apm/policy';
 import { CoachFaceRow } from '../components/coach/CoachAvatar';
 import { Body, Button, Card, CardTitle, ChoiceRow, Disclosure, Figure, Heading, KeyValue, Label, Muted, Pill, Row, SectionTitle, Small, Stack, Tile, Toast, uiStyles } from '../components/ui';
 import { fetchBillingOffering, fetchProductPlan, fetchWebBillingPortal, reconcileBilling, type BillingOfferingResponse, type ProductPlanResponse } from '../api/apmApi';
@@ -135,7 +134,7 @@ export function PlanChoice({ games = [], onboarding = false, onFinished, onProdu
   const coachLive = serverOffering?.coachLive ?? COACH_LIVE_OFF;
   const VIRTUAL_COACH_COPY = virtualCoachCopy(coachLive);
   // The coach is an app feature only (coachSoldIn): the web app and sideload APK never offer it.
-  const coachPlanOffers = coachSoldIn(distribution) ? coachOffers(period, coachPrices, VIRTUAL_COACH_COPY.bundleSummary) : [];
+  const coachPlanOffers = coachSoldIn(distribution) ? coachOffers(period, coachPrices) : [];
   const banner = offerBanner({ founding, spotsLeft: serverOffering?.spotsLeft ?? null, prices });
   const gridWho = tierGridWho(prices);
   // Card checkout (RevenueCat Web Billing): web app and sideload APK only; 'unavailable' in every store build.
@@ -343,9 +342,9 @@ export function PlanChoice({ games = [], onboarding = false, onFinished, onProdu
               {isCurrent ? <Pill tone="solid">Current</Pill> : planKey === recommended ? <Pill tone="solid">{games.includes('parent') ? 'Most parents start here' : 'Recommended'}</Pill> : <Pill>{offer.tagline}</Pill>}
             </Row>
             {card ? <Body>{card.promise}</Body> : null}
+            {planKey === 'autopilot' ? <Muted>{VIRTUAL_COACH_COPY.cindyIncludedLine}</Muted> : null}
             {offer.priceLabel ? <KeyValue label="Price" value={offer.priceLabel} /> : null}
             {offer.note ? <Body muted>{offer.note}</Body> : null}
-            {planKey === 'autopilot' ? <Muted>{VIRTUAL_COACH_COPY.cindyIncludedLine}</Muted> : null}
             {/* No wall of dead buttons where this build cannot buy: the card above says where to. */}
             {!isCurrent && availability.available ? (
               <Button label={busy === planKey ? 'Opening the store…' : `${action} ${offer.displayName}`} accessibilityLabel={offer.priceLabel ? `${action} ${offer.displayName}, ${offer.priceLabel}` : undefined} variant={planKey === recommended ? 'primary' : 'secondary'} busy={busy === planKey}
@@ -364,7 +363,7 @@ export function PlanChoice({ games = [], onboarding = false, onFinished, onProdu
       <Body muted>{VIRTUAL_COACH_COPY.sectionLead}</Body>
       {/* Faces only for coaches this member already has: Tier 1/2 see none, everyone else Cindy only (ACTIVE_COACH_IDS). */}
       <CoachFaceRow tier={coachAccess?.tier ?? 'none'} />
-      <Muted>{CINDY_CHARACTER_NOTICE}</Muted>
+      <Muted>{VIRTUAL_COACH_COPY.disclosure}</Muted>
       {coachAccess?.duplicateWarning ? (
         <Card tone="warning">
           <CardTitle>{duplicateCopy.title}</CardTitle>
@@ -391,7 +390,6 @@ export function PlanChoice({ games = [], onboarding = false, onFinished, onProdu
             {offer.priceLabel ? <KeyValue label="Price" value={offer.priceLabel} /> : null}
             {offer.note ? <Body muted>{offer.note}</Body> : null}
             {isBundle && hasCoachAddon ? <Body strong tone="warning">{VIRTUAL_COACH_COPY.bundleUpgradeWarning}</Body> : null}
-            <Muted>{VIRTUAL_COACH_COPY.disclosure}</Muted>
             {!isCurrentCoach && availability.available ? (
               <Button
                 label={busy === offer.plan ? 'Opening the store…' : `${buttonPrefix} ${offer.displayName}`}

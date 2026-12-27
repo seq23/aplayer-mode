@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
   CINDY_PERSONA_ID,
   COACH_AI_DISCLOSURE_LINE,
+  COACH_AI_SHORT_LINE,
+  coachAiShortLine,
   COACH_CHAT_DISCLOSURE,
   CRISIS_LINE_NUMBER,
   MINDSET_COACH_DISCLOSURE,
@@ -97,4 +99,10 @@ test('chat start: every coaching role says AI, not a therapist or clinician, and
   assert.equal(coachSessionDisclosure('standard').text, COACH_CHAT_DISCLOSURE);
   assert.equal(COACH_CHAT_DISCLOSURE, 'I am your AI coach, not a therapist or clinician, and this is not therapy. If you are in crisis, call or text 988 (US).');
   assert.equal(CRISIS_LINE_NUMBER, '988');
+});
+
+test('the small line at the paywall and before a call: says AI, fictional, not a therapist, and names the coach given', () => {
+  assert.equal(COACH_AI_SHORT_LINE, 'Cindy is a fictional AI coach, not a therapist or licensed advisor.');
+  assert.equal(coachAiShortLine('Cindy Mercer'), COACH_AI_SHORT_LINE);
+  assert.equal(coachAiShortLine('Mei-Ling Chen'), 'Mei-Ling is a fictional AI coach, not a therapist or licensed advisor.');
 });

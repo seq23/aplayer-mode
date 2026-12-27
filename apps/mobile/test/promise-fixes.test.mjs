@@ -64,7 +64,8 @@ test('coaching: a scripted reply says "no AI model saw your words" only when no 
   for (const reply of [{ engine: 'scripted', modelSaw: true }, { engine: 'scripted' }]) {
     assert.doesNotMatch(coachEngineLine(reply), /no AI model saw/, 'asked, or unknown (an older server), is never the no-AI promise');
   }
-  assert.match(coachEngineLine({ engine: 'model', modelSaw: true }), /AI model/);
+  // A reply a model wrote gets no line under it: the screen already says AI coach (AI-label panel A7).
+  assert.equal(coachEngineLine({ engine: 'model', modelSaw: true }), null);
 });
 
 // The production switches decide what the plan copy may promise (services/api/wrangler.jsonc).

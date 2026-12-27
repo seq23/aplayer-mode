@@ -35,6 +35,15 @@ export const COACH_AI_DISCLOSURE_LINE =
   'AI coaching persona — not a human coach, therapist, or licensed advisor.';
 
 /**
+ * The one small line at the paywall and before a call (AI-label panel, 26 Dec 2026): it says AI, fictional
+ * and not a therapist once, in small print. The long notices above stay for legal, settings and the store text.
+ */
+export const coachAiShortLine = (displayName: string): string =>
+  `${displayName.split(' ')[0]} is a fictional AI coach, not a therapist or licensed advisor.`;
+
+export const COACH_AI_SHORT_LINE = coachAiShortLine('Cindy');
+
+/**
  * Her ruling 11 Dec 2026: "behavioral mindset coach stays and she needs to clearly state she isnt a
  * therapist but ppl want it". The Mindset Coach role is the coaching that resets you after an off
  * day: Recovery mode. Its line opens every new chat and every call in that mode. Every other chat
