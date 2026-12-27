@@ -50,6 +50,7 @@ import { plainError } from '../src/api/errors';
 import * as haptics from '../src/haptics';
 import { debriefLines, recapGoalLine, shortDate } from '../src/content/words';
 import { openExternal } from '../src/links/external';
+import { TryAgain, useTryAgain } from '../src/components/tryAgain';
 
 const MAX_CLIP_POLLS = 15;
 const CLIP_POLL_MS = 2500;
@@ -65,6 +66,7 @@ export default function WeeklyReviewScreen() {
   const [error, setError] = useState<string>();
   const [staleConflict, setStaleConflict] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
+  const retryLoad = useTryAgain(Boolean(debrief));
   const [busy, setBusy] = useState(false);
   const [safetyStop, setSafetyStop] = useState<DebriefSafetyStopResponse['safety']>();
   const [clipState, setClipState] = useState<'idle' | 'rendering' | 'ready' | 'fallback'>('idle');
@@ -341,7 +343,7 @@ export default function WeeklyReviewScreen() {
 
           <Card tone="muted"><Body>{debrief.executiveReview.close}</Body></Card>
         </>
-      ) : loadFailed ? <Card><Button label="Try again" onPress={load} />{unsentDrafts(owner).filter((kept) => kept.slot.startsWith('review:')).map((kept) => (
+      ) : loadFailed ? <Card><TryAgain retry={retryLoad} onPress={load} />{unsentDrafts(owner).filter((kept) => kept.slot.startsWith('review:')).map((kept) => (
         // With no connection the week does not load; what she typed for it still shows.
         <View key={kept.slot}><Label>Typed, not sent yet</Label><Body>{kept.words}</Body></View>
       ))}</Card> : <LoadingState label="Loading your week…" />}

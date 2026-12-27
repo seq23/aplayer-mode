@@ -8,6 +8,7 @@ import { appDistribution } from '../src/billing/purchases';
 import { JOIN_GUARD_COPY, PLAN_LINK_COPY, heldPlanName, joinPlanLink } from '../src/billing/joinPlans';
 import { FOUNDING_PACKAGE_ID, JOIN_COPY, STANDARD_PACKAGE_ID, foundingCheckoutUrl, joinOfferFor, payFirstAllowed, pendingCheckout, standardCheckoutUrl, type JoinOffer } from '../src/billing/precheckout';
 import { WEB_CHECKOUT_COPY, WEB_PURCHASE_LINKS, webCheckoutFor } from '../src/billing/webCheckout';
+import { TryAgain, useTryAgain } from '../src/components/tryAgain';
 
 /**
  * "Join the Founding 100" (aplayermode.com links here; the welcome page too): straight to the
@@ -36,6 +37,7 @@ export default function JoinScreen() {
   const [offer, setOffer] = useState<JoinOffer>();
   const [standardUrl, setStandardUrl] = useState<string>();
   const [round, setRound] = useState(0);
+  const retry = useTryAgain(offer !== undefined && offer !== 'unknown');
   const [held, setHeld] = useState<string>();
   const { plan } = useLocalSearchParams<{ plan?: string }>();
   const planLink = joinPlanLink(plan);
@@ -115,7 +117,7 @@ export default function JoinScreen() {
   return (
     <Screen fullBleed eyebrow="Founding 100" title={offer === 'unknown' ? JOIN_GUARD_COPY.unopenedTitle : JOIN_COPY.foundingTitle}>
       {message ? <Card tone="muted"><Body>{message}</Body></Card> : <LoadingState label="Opening the card checkout" />}
-      {offer === 'unknown' ? <Button label={JOIN_COPY.tryAgain} icon="refresh-cw" onPress={() => setRound((n) => n + 1)} /> : null}
+      {offer === 'unknown' ? <TryAgain retry={retry} label={JOIN_COPY.tryAgain} icon="refresh-cw" onPress={() => setRound((n) => n + 1)} /> : null}
     </Screen>
   );
 }

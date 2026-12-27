@@ -100,7 +100,7 @@ test('E1: an installed user who opens the app offline gets "Try again", never th
   const index = await src('app/index.tsx');
   assert.match(index, /installedHere = draft\.installedVersion !== undefined && draft\.installedVersion !== null/);
   assert.match(index, /syncStatus === 'error' && \(!started \|\| installedHere \|\| savedPlan\(user\?\.id\)\)/);
-  assert.match(index, /label="Try again"/);
+  assert.match(index, /<TryAgain retry=\{retry\} onPress=\{refresh\} \/>/);
 });
 
 // ---------------------------------------------------------------- E5/E6: plan gating never dead-ends
@@ -146,7 +146,7 @@ test('E6: the onboarding paywall always has a way on, and an anonymous session c
   assert.doesNotMatch(paywall, /Continue to Day 1/);
   // Store builds AND card-checkout builds (web, sideload APK): a subscription belongs to an account.
   assert.match(paywall, /\(availability\.available \|\| cardCheckout\.kind === 'ready'\) && isAnonymous \? \([\s\S]*<AccountPanel/);
-  assert.match(paywall, /label="Try again"/, 'a failed load can be retried');
+  assert.match(paywall, /<TryAgain [^\n]*return reload\(\)/, 'a failed load can be retried');
 });
 
 // ---------------------------------------------------------------- App Store items
@@ -250,7 +250,7 @@ test('presubmit:ios passes on the app and FAILS on each violation (negative proo
 test('E7–E13: confirmation, retries, double-submit, keyboard, sign-out, install refusal', async () => {
   const review = await src('app/review.tsx');
   assert.match(review, /if \(busy \|\| done\) return;/, 'E11: the debrief records once');
-  assert.match(review, /loadFailed \? <Card><Button label="Try again"/, 'E11: a failed load can be retried, not "Loading…" forever');
+  assert.match(review, /loadFailed \? <Card><TryAgain retry=\{retryLoad\} onPress=\{load\} \/>/, 'E11: a failed load can be retried, not "Loading…" forever');
   const ui = await src('src/components/ui.tsx');
   assert.match(ui, /<KeyboardAvoidingView behavior=\{Platform\.OS === 'ios' \? 'padding' : undefined\}/, 'E10');
   assert.match(ui, /keyboardShouldPersistTaps="handled"/);

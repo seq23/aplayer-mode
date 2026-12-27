@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import { AppState, View } from 'react-native';
 import type { PurchasesPackage } from 'react-native-purchases';
 import type { BillingPeriod, CoachBillingPlan, PaidPlan } from '@apm/policy';
@@ -20,6 +20,7 @@ import { AccountPanel } from '../components/intake/AccountPanel';
 import { Testimonials } from '../components/Testimonials';
 import { PREVIEW, PREVIEW_COPY } from '../preview/flag';
 import { TrustLine } from './TrustLine';
+import { TryAgain, useTryAgain } from '../components/tryAgain';
 
 const PLAN_RANK: Record<string, number> = { beta: 0, chief_of_staff: 1, life_os: 2, autopilot: 3, household: 0 };
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -56,7 +57,11 @@ export function PlanChoice({ games = [], onboarding = false, onFinished, onProdu
   const [busy, setBusy] = useState<string>();
   const [notice, setNotice] = useState<string>();
   const [error, setError] = useState<string>();
+  const retry = useTryAgain(storeLoad === 'ready' && !error);
   const [reloadKey, setReloadKey] = useState(0);
+  // A retry ends when the plans have been read again, not when it was asked for.
+  const reloaded = useRef<() => void>(undefined);
+  const reload = () => new Promise<void>((done) => { reloaded.current = done; setReloadKey((n) => n + 1); });
   /** A card checkout was opened in the browser; confirm with the server when the user comes back. */
   const [awaitingCard, setAwaitingCard] = useState(false);
   const recommended = recommendedTier(games);
@@ -103,7 +108,8 @@ export function PlanChoice({ games = [], onboarding = false, onFinished, onProdu
         const message = plainError(cause, 'Plans did not load. Check your connection and try again.');
         if (!read && onLoadFailed) onLoadFailed(message);
         else setError(message);
-      });
+      })
+      .finally(() => { if (active) reloaded.current?.(); });
     return () => { active = false; };
   }, [accessToken, availability.available, isAnonymous, onLoadFailed, onProduct, user?.id, reloadKey]);
 
@@ -296,7 +302,7 @@ export function PlanChoice({ games = [], onboarding = false, onFinished, onProdu
 
   return (
     <View style={uiStyles.stack}>
-      {error ? <Card tone="danger"><Body>{error}</Body><Button label="Try again" variant="secondary" onPress={() => { setError(undefined); setReloadKey((n) => n + 1); }} /></Card> : null}
+      {error ? <Card tone="danger"><Body>{error}</Body><TryAgain retry={retry} variant="secondary" onPress={() => { setError(undefined); return reload(); }} /></Card> : null}
       <Toast message={notice} />
 
       {banner ? <OfferBannerCard banner={banner} /> : null}
@@ -316,7 +322,7 @@ export function PlanChoice({ games = [], onboarding = false, onFinished, onProdu
       {cardCheckout.kind === 'not_configured' ? <Card tone="muted"><Body>{WEB_CHECKOUT_COPY.notConfigured}</Body></Card> : null}
       {storeSubscriberHere && billing && billing.store !== 'web' ? <Card tone="muted"><Body>{`Your plan is billed through ${STORE_LABELS[billing.store].settings}. Change or cancel it there; it works here on the same account.`}</Body></Card> : null}
       {/* The store did not answer (RevenueCat or Play / App Store down, Billing unavailable): say so; nothing is bought or granted. */}
-      {availability.available && !isAnonymous && storeLoad === 'unavailable' ? <Card tone="warning"><Body>{storeUnavailableCopy(availability.store, storeFault.fault, storeFault.code)}</Body><Button label="Try again" variant="secondary" onPress={() => setReloadKey((n) => n + 1)} /></Card> : null}
+      {availability.available && !isAnonymous && storeLoad === 'unavailable' ? <Card tone="warning"><Body>{storeUnavailableCopy(availability.store, storeFault.fault, storeFault.code)}</Body><TryAgain retry={retry} variant="secondary" onPress={reload} /></Card> : null}
       {(availability.available || cardCheckout.kind === 'ready') && isAnonymous ? (
         <Card tone="warning">
           <AccountPanel title="Save your account first" sub="A subscription belongs to an account, so it is never tied to one phone. No password: an emailed code, or Apple on iPhone." onDone={() => setReloadKey((n) => n + 1)} />

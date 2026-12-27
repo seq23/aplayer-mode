@@ -171,10 +171,10 @@ export const NATIVE_FALLBACK: Readonly<Record<'ios' | 'android', Readonly<Record
 
 /** The type scale (C): Outfit 600 for display, Nunito Sans for reading. Sizes scale with Dynamic Type. */
 export const typeScale = {
-  hero: { role: 'display', size: 40, line: 44, tracking: -1, maxScale: 1.4 },
-  display: { role: 'display', size: 32, line: 38, tracking: -0.6, maxScale: 1.5 },
-  question: { role: 'display', size: 28, line: 34, tracking: -0.5, maxScale: 1.6 },
-  heading: { role: 'display', size: 22, line: 28, tracking: -0.2, maxScale: 1.8 },
+  hero: { role: 'display', size: 40, line: 44, tracking: -1, maxScale: 2 },
+  display: { role: 'display', size: 32, line: 38, tracking: -0.6, maxScale: 2 },
+  question: { role: 'display', size: 28, line: 34, tracking: -0.5, maxScale: 2 },
+  heading: { role: 'display', size: 22, line: 28, tracking: -0.2, maxScale: 2 },
   cardTitle: { role: 'display', size: 18, line: 24, tracking: -0.1, maxScale: 2 },
   button: { role: 'display', size: 17, line: 22, tracking: 0, maxScale: 1.8 },
   body: { role: 'body', size: 16, line: 24, tracking: 0, maxScale: 2.2 },
@@ -183,12 +183,32 @@ export const typeScale = {
   smallStrong: { role: 'bodySemi', size: 14, line: 20, tracking: 0, maxScale: 2.2 },
   chip: { role: 'bodySemi', size: 15, line: 20, tracking: 0, maxScale: 2 },
   label: { role: 'bodyBold', size: 12, line: 16, tracking: 1.2, maxScale: 2 },
-  tab: { role: 'bodySemi', size: 11, line: 16, tracking: 0.2, maxScale: 1.4 },
+  tab: { role: 'bodySemi', size: 11, line: 16, tracking: 0.2, maxScale: 2 },
   /** The logo (design system 6 Nov 2026): the mark's "A" and the "A Player Mode" wordmark. Fixed size: a logo does not scale. */
   mark: { role: 'mark', size: 19, line: 22, tracking: -0.4, maxScale: 1 },
   wordmark: { role: 'display', size: 20, line: 24, tracking: -0.2, maxScale: 1 },
 } as const satisfies Record<string, { role: FontRole; size: number; line: number; tracking: number; maxScale: number }>;
 export type TypeKey = keyof typeof typeScale;
+
+/** A letter's width as a share of its size: the app's Outfit and Nunito Sans letters as measured, rounded up. */
+function letterWidth(letter: string): number {
+  if (/[ijI.,:;'’!|]/.test(letter)) return 0.3;
+  if (/[fltr()]/.test(letter)) return 0.43;
+  if (letter === 'W') return 1.12;
+  if (/[mwM@%]/.test(letter)) return 0.95;
+  if (/[A-Z&]/.test(letter)) return 0.83;
+  return /[0-9]/.test(letter) ? 0.66 : 0.61;
+}
+
+/**
+ * How far a big line of text may grow with her text size. It grows up to `max`, and stops earlier where its
+ * longest word would no longer fit in `room` points: a word is never broken in two. A no-break space keeps
+ * two words together, so only plain spaces, hyphens and slashes part them.
+ */
+export function wordSafeScale(text: string, size: number, room: number, max: number): number {
+  const widest = Math.max(0, ...text.split(/[ \t\n/-]+/).map((word) => [...word].reduce((sum, letter) => sum + letterWidth(letter), 0)));
+  return widest ? Math.max(1, Math.min(max, room / (widest * size))) : max;
+}
 
 /**
  * Past normal text size the display face keeps its own line height. Android scales font size and line height on

@@ -5,6 +5,7 @@ import { Body, Button, Card, CardTitle, Screen } from './ui';
 import { needsAccount } from '../content/offline';
 import { useSession } from '../state/session';
 import { useTheme } from '../theme';
+import { TryAgain, useTryAgain } from './tryAgain';
 
 /**
  * Over every screen that needs the account while the sign-in cannot be checked (the server has not
@@ -17,6 +18,7 @@ export function OfflineGate() {
   const { colors } = useTheme();
   const pathname = usePathname();
   const { plan } = useGlobalSearchParams<{ plan?: string }>();
+  const retry = useTryAgain(!(offline || stillTrying));
   if (!(offline || stillTrying) || !needsAccount(pathname, plan)) return null;
   return (
     <View accessibilityViewIsModal style={[StyleSheet.absoluteFill, { backgroundColor: colors.bg }]}>
@@ -29,7 +31,7 @@ export function OfflineGate() {
               : 'APM is still waiting for its server to check your sign-in. It carries on by itself when the answer arrives.'}
           </Body>
         </Card>
-        <Button label="Try again" icon="refresh-cw" onPress={retrySession} />
+        <TryAgain retry={retry} icon="refresh-cw" onPress={retrySession} />
         <SavedToday />
       </Screen>
     </View>

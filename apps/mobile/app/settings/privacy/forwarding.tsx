@@ -6,6 +6,7 @@ import { HeldBackNotice } from '../../../src/components/HeldBackNotice';
 import { Body, Button, Card, CardTitle, ErrorState, Label, Muted, Pill, Screen, SectionTitle } from '../../../src/components/ui';
 import { legalPageUrl, openExternal } from '../../../src/links/external';
 import { useSession } from '../../../src/state/session';
+import { TryAgain, useTryAgain } from '../../../src/components/tryAgain';
 
 /** Settings → Privacy → Forward email: the words first, then the member's private address. */
 export default function ForwardingScreen() {
@@ -14,6 +15,7 @@ export default function ForwardingScreen() {
   const [busy, setBusy] = useState<string>();
   const [error, setError] = useState<string>();
   const [confirm, setConfirm] = useState<'off' | 'new'>();
+  const retry = useTryAgain(Boolean(state));
 
   const load = useCallback(async () => {
     setError(undefined);
@@ -47,7 +49,7 @@ export default function ForwardingScreen() {
 
   return (
     <Screen title={MAIL_FORWARDING_CONSENT_TITLE} subtitle="On Executive Suite and Autopilot. You choose each email; APM never opens your inbox.">
-      {error ? <ErrorState message={error} onRetry={state ? undefined : () => void load()} /> : null}
+      {error ? <ErrorState message={error} action={state ? undefined : <TryAgain retry={retry} variant="secondary" icon="refresh-cw" onPress={load} />} /> : null}
       {!state && !error ? <Muted>Checking whether forwarding is on…</Muted> : null}
 
       {state && !state.available ? (

@@ -59,6 +59,7 @@ import { useLifeGraph } from '../src/state/lifeGraph';
 import { useSession } from '../src/state/session';
 import { dropSent, keepDraft, readDraft } from '../src/state/keptCopy';
 import * as haptics from '../src/haptics';
+import { TryAgain, useTryAgain } from '../src/components/tryAgain';
 
 function safetyTarget(action: { kind: 'call' | 'text' | 'url'; value: string }): ExternalTarget {
   return action.kind === 'url'
@@ -76,6 +77,9 @@ export default function NextSaleScreen() {
   const [loadError, setLoadError] = useState<string>();
   const [notice, setNotice] = useState<string>();
   const [error, setError] = useState<string>();
+  const retryLoad = useTryAgain(Boolean(data));
+  // The data can reload while the message about what did not go through is still up.
+  const retryAction = useTryAgain(!error);
   const [safetyStop, setSafetyStop] = useState<NextSaleSafetyStopView>();
   const [busyToggle, setBusyToggle] = useState(false);
 
@@ -120,15 +124,17 @@ export default function NextSaleScreen() {
   }, []);
 
   const load = useCallback(async () => {
-    if (!accessToken) { setLoading(false); return; }
+    if (!accessToken) { setLoading(false); return false; }
     setLoading(true);
     setLoadError(undefined);
     try {
       const res = await fetchNextSale(accessToken);
       setData(res);
       syncRecommendationDraft(res);
+      return true;
     } catch (cause) {
       setLoadError(plainError(cause, 'Could not load Where your next sale comes from right now.'));
+      return false;
     } finally {
       setLoading(false);
     }
@@ -371,7 +377,7 @@ export default function NextSaleScreen() {
   if (loadError && !data) {
     return (
       <Screen title="Where your next sale comes from">
-        <ErrorState message={loadError} onRetry={() => void load()} />
+        <ErrorState message={loadError} action={<TryAgain retry={retryLoad} variant="secondary" icon="refresh-cw" onPress={load} />} />
       </Screen>
     );
   }
@@ -392,7 +398,7 @@ export default function NextSaleScreen() {
       </Card>
 
       <Toast message={notice} />
-      {error ? <ErrorState message={error} onRetry={() => void load()} /> : null}
+      {error ? <ErrorState message={error} action={<TryAgain retry={retryAction} variant="secondary" icon="refresh-cw" onPress={async () => { if (await load()) setError(undefined); }} />} /> : null}
 
       {safetyStop ? (
         <Card tone="danger">

@@ -22,6 +22,7 @@ const stubs = {
     export const removeSync = (k) => { globalThis.__kept.delete(k); };`,
   session: `export const useSession = () => ({ user: globalThis.__owner ? { id: globalThis.__owner } : undefined });`,
   'react-native': `export const Platform = { get OS() { return globalThis.__os ?? 'ios'; } };
+    export const useWindowDimensions = () => ({ width: 390, height: 800, fontScale: 1 });
     export const StyleSheet = { create: (styles) => styles, hairlineWidth: 1, absoluteFill: {} };
     ${names('AccessibilityInfo ActivityIndicator Animated KeyboardAvoidingView Pressable ScrollView Text TextInput View')}`,
   'expo-haptics': `const call = (name) => (value) => { globalThis.__felt.push(name + ':' + value);
@@ -36,6 +37,7 @@ const stubs = {
   Feather: `export default 'Feather';`,
   theme: `const zero = new Proxy({}, { get: () => 0 });
     export const elevation = zero; export const radius = zero; export const spacing = zero; export const tap = 44;
+    export const typeScale = new Proxy({}, { get: () => ({ size: 16 }) }); export const wordSafeScale = (text, size, room, max) => max;
     export const useTheme = () => ({ colors: {}, reducedMotion: true });
     export const useThemedStyles = () => ({});`,
 };
