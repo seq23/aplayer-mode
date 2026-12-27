@@ -535,20 +535,30 @@ test('next_actions are RPC-only (0035): no direct owner writes, intake still see
   assert.equal(done.action.status, 'done');
 });
 
-// 6:30 PM Central on every weekday (already the next day in UTC), and on both clock-change days.
-const EVENINGS = [
-  ['2027-01-03', '2027-01-04T00:30:00Z'], ['2027-01-04', '2027-01-05T00:30:00Z'], ['2027-01-05', '2027-01-06T00:30:00Z'],
-  ['2027-01-06', '2027-01-07T00:30:00Z'], ['2027-01-07', '2027-01-08T00:30:00Z'], ['2027-01-08', '2027-01-09T00:30:00Z'],
-  ['2027-01-09', '2027-01-10T00:30:00Z'], ['2027-03-14', '2027-03-14T23:30:00Z'], ['2027-11-07', '2027-11-08T00:30:00Z'],
-];
+// 6:30 PM Central on every weekday (already the next day in UTC), and on both clock-change Sundays.
+// Always in years still ahead, one per test, so the database clock only ever moves forward.
+const sundayOf = (year, month, n) => {
+  const firstWeekday = new Date(Date.UTC(year, month, 1)).getUTCDay();
+  return new Date(Date.UTC(year, month, 1 + ((7 - firstWeekday) % 7) + 7 * (n - 1))).toISOString().slice(0, 10);
+};
+const eveningsOf = (year) => {
+  const week = sundayOf(year, 0, 1);
+  const spring = sundayOf(year, 2, 2);
+  const autumn = sundayOf(year, 10, 1);
+  return [
+    ...Array.from({ length: 7 }, (_, i) => [shift(week, i), `${shift(week, i + 1)}T00:30:00Z`]),
+    [spring, `${spring}T23:30:00Z`],
+    [autumn, `${shift(autumn, 1)}T00:30:00Z`],
+  ];
+};
+const NEXT_YEAR = new Date().getUTCFullYear() + 1;
 const chicagoIds = (block, n) => ({
   user: `00000000-0000-4000-8000-000000000${block}${String(n).padStart(2, '0')}`,
   goal: `00000000-0000-4000-8000-000000001${block}${String(n).padStart(2, '0')}`,
 });
 
-test('0094: the 1–10 mood is consumer health data: discarded without a live consent, required with it', async (t) => {
-  t.after(() => setDbClock());
-  for (const [evening, [day, instant]] of EVENINGS.entries()) {
+test('0094: the 1–10 mood is consumer health data: discarded without a live consent, required with it', async () => {
+  for (const [evening, [day, instant]] of eveningsOf(NEXT_YEAR).entries()) {
     setDbClock(instant);
     const setup = async (n) => {
       const { user, goal } = chicagoIds(9, evening * 3 + n);
@@ -593,10 +603,10 @@ test('0094: the 1–10 mood is consumer health data: discarded without a live co
   }
 });
 
-test('every weekday evening, on plan days 1, 7 and 30, a full day and a mood of 1 both check in', async (t) => {
-  t.after(() => setDbClock());
+// Keep these two last: the database is left a year or two ahead of the real date.
+test('every weekday evening, on plan days 1, 7 and 30, a full day and a mood of 1 both check in', async () => {
   let n = 0;
-  for (const [day, instant] of EVENINGS) {
+  for (const [day, instant] of eveningsOf(NEXT_YEAR + 1)) {
     setDbClock(instant);
     for (const planDay of [1, 7, 30]) {
       for (const mood of [7, 1]) {
