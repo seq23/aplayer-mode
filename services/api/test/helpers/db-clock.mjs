@@ -3,7 +3,8 @@
 // still granted 86 times in 200. Postgres in production stamps microseconds, so the test database's
 // clock never returns the same instant twice.
 //
-// Importing this file is enough for that. setDbClock() also moves the database to a later date, so a
+// Importing this file is enough for that (only daily-loop-db does: in the shared real-chain.mjs it made
+// app-review-db take 57 s instead of 11 s). setDbClock() also moves the database to a later date, so a
 // test can stand on any weekday and hour. Forward only: go back, and Postgres' own timers are suddenly
 // due months from now, Node fires them every millisecond and the test process never exits.
 const wall = Date.now.bind(Date);
