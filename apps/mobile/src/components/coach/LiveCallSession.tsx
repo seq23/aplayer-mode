@@ -3,7 +3,7 @@
 // CoachCallController (src/media/avatarSession.ts): the server gate, the hang-up and the settle
 // live there, so this file only shows the phase it is in.
 import { useEffect, useRef, useState } from 'react';
-import { Animated, Modal, StatusBar, StyleSheet, View } from 'react-native';
+import { Animated, Modal, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { coachAiShortLine, COACH_LIVE_NOTICE, COACH_MEDIA_LIMITS, type CoachAccessTier, type LiveCallPurpose } from '@apm/policy';
@@ -213,8 +213,25 @@ export function LiveCallSession({ tier, persona, accessToken, liveSecondsRemaini
   );
 }
 
-/** The full-screen call: ink in both schemes, portrait, clock, mute, hang up, urgent help. */
-function CallScreen({ persona, view, elapsedSeconds, visible, fallbackLine, onMute, onEnd, onUrgentHelp, onVideoFailed }: {
+const PHOTO = 168;
+const VIDEO_MIN = 96;
+
+/**
+ * The coach's photo gives way to the words (large phone text, small phone): full size when there
+ * is room, smaller when there is less, none when there is no room. 56 = her ring and the gaps.
+ */
+function photoSize(room: number, words: number): number {
+  if (!room) return PHOTO;
+  const free = Math.floor(room - words - 56);
+  return free >= PHOTO ? PHOTO : free >= 72 ? free : 0;
+}
+
+/**
+ * The full-screen call: ink in both schemes, portrait, clock, mute, hang up, urgent help.
+ * The clock stays at the top and the controls at the bottom; everything between them scrolls
+ * when it does not fit, so nothing is ever drawn over anything else.
+ */
+export function CallScreen({ persona, view, elapsedSeconds, visible, fallbackLine, onMute, onEnd, onUrgentHelp, onVideoFailed }: {
   persona: CoachPersonaRosterItem;
   fallbackLine: string | null;
   view: CallView;
@@ -228,6 +245,13 @@ function CallScreen({ persona, view, elapsedSeconds, visible, fallbackLine, onMu
   const s = useThemedStyles(callStyles);
   const live = view.phase === 'live';
   const left = Math.max(0, view.maxSeconds - elapsedSeconds);
+  const [room, setRoom] = useState(0);
+  const [wordsHeight, setWordsHeight] = useState(0);
+  const [timeHeight, setTimeHeight] = useState(0);
+  const [previewHeight, setPreviewHeight] = useState(0);
+  const [timeAtTop, setTimeAtTop] = useState(false);
+  const video = view.mode === 'video' && view.videoUrl ? view.videoUrl : null;
+  const preview = PREVIEW && !STORE_SHOTS;
   const status = !live
     ? 'Connecting…'
     : view.mode === 'video'
@@ -238,6 +262,23 @@ function CallScreen({ persona, view, elapsedSeconds, visible, fallbackLine, onMu
           ? 'You are muted'
           : 'Listening';
 
+  // The line with the minutes left (video: the whole status line). It sits where it always has
+  // unless the middle cannot hold everything; then it moves up under the clock, where it is
+  // always seen. Every number here is the same wherever the line sits, so it cannot flicker.
+  const timeText = view.mode === 'video' ? status : live ? `${formatCallClock(left)} left in this call` : null;
+  const timeLine = timeText ? (
+    <View onLayout={(e) => setTimeHeight(e.nativeEvent.layout.height)}>
+      <Small tone="onCallMuted" align={view.mode === 'video' && !timeAtTop ? 'left' : 'center'}>{timeText}</Small>
+    </View>
+  ) : null;
+  const timeBlock = timeText ? timeHeight + spacing.sm : 0;
+  const rest = (video ? VIDEO_MIN : wordsHeight) + (preview ? previewHeight + spacing.sm : 0);
+  // The measured room is smaller by the line while the line is at the top.
+  const wholeRoom = room ? room + (timeAtTop && timeText ? timeHeight + spacing.xxs : 0) : 0;
+  const atTop = wholeRoom > 0 && rest + timeBlock > wholeRoom;
+  useEffect(() => setTimeAtTop(atTop), [atTop]);
+  const photo = photoSize(room, rest + (timeAtTop ? 0 : timeBlock));
+
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="fullScreen" supportedOrientations={['portrait']} onRequestClose={onEnd} statusBarTranslucent>
       <StatusBar barStyle="light-content" />
@@ -246,26 +287,37 @@ function CallScreen({ persona, view, elapsedSeconds, visible, fallbackLine, onMu
           <View style={s.top}>
             <Small tone="onCallMuted">{view.mode === 'video' ? 'Live video call · AI coach' : 'Live voice call · AI coach'}</Small>
             <Body strong tone="onCall">{live ? formatCallClock(elapsedSeconds) : '00:00'}</Body>
+            {timeAtTop ? timeLine : null}
           </View>
 
-          {view.mode === 'video' && view.videoUrl ? (
-            <View style={s.video}>
-              <CoachVideoView url={view.videoUrl} onFailed={onVideoFailed} />
-            </View>
-          ) : (
-            <View style={s.center}>
-              <SpeakingRing speaking={live && view.coachSpeaking}>
-                <CoachAvatar persona={persona} size={168} />
-              </SpeakingRing>
-              <CardTitle tone="onCall">{persona.displayName}</CardTitle>
-              <Body tone="onCallMuted" align="center">{status}</Body>
-              {fallbackLine ? <View accessibilityRole="alert" accessibilityLiveRegion="polite"><Body tone="onCall" align="center">{fallbackLine}</Body></View> : null}
-              {live ? <Small tone="onCallMuted">{`${formatCallClock(left)} left in this call`}</Small> : null}
-            </View>
-          )}
+          <ScrollView style={s.middle} contentContainerStyle={s.middleContent} bounces={false} indicatorStyle="white" onLayout={(e) => setRoom(e.nativeEvent.layout.height)}>
+            {video ? (
+              <View style={s.video}>
+                <CoachVideoView url={video} onFailed={onVideoFailed} />
+              </View>
+            ) : (
+              <View style={s.center}>
+                {photo ? (
+                  <SpeakingRing speaking={live && view.coachSpeaking} size={photo}>
+                    <CoachAvatar persona={persona} size={photo} />
+                  </SpeakingRing>
+                ) : null}
+                <View style={s.words} onLayout={(e) => setWordsHeight(e.nativeEvent.layout.height)}>
+                  <CardTitle tone="onCall">{persona.displayName}</CardTitle>
+                  <Body tone="onCallMuted" align="center">{status}</Body>
+                  {fallbackLine ? <View accessibilityRole="alert" accessibilityLiveRegion="polite"><Body tone="onCall" align="center">{fallbackLine}</Body></View> : null}
+                </View>
+                {view.mode === 'voice' && !timeAtTop ? timeLine : null}
+              </View>
+            )}
 
-          {view.mode === 'video' ? <Small tone="onCallMuted">{status}</Small> : null}
-          {PREVIEW && !STORE_SHOTS ? <Small tone="onCallMuted">{PREVIEW_COPY.sampleCall}</Small> : null}
+            {view.mode === 'video' && !timeAtTop ? timeLine : null}
+            {preview ? (
+              <View onLayout={(e) => setPreviewHeight(e.nativeEvent.layout.height)}>
+                <Small tone="onCallMuted">{PREVIEW_COPY.sampleCall}</Small>
+              </View>
+            ) : null}
+          </ScrollView>
           <View style={s.controls}>
             {view.mode === 'voice' ? (
               <CallControl label={view.muted ? 'Unmute' : 'Mute'} icon={view.muted ? 'mic-off' : 'mic'} active={view.muted} onPress={onMute} />
@@ -280,7 +332,7 @@ function CallScreen({ persona, view, elapsedSeconds, visible, fallbackLine, onMu
 }
 
 /** A brass ring that breathes while the coach talks; still when reduced motion is on. */
-function SpeakingRing({ speaking, children }: { speaking: boolean; children: React.ReactNode }) {
+function SpeakingRing({ speaking, size, children }: { speaking: boolean; size: number; children: React.ReactNode }) {
   const s = useThemedStyles(callStyles);
   const { reducedMotion } = useTheme();
   const pulse = useRef(new Animated.Value(0)).current;
@@ -297,7 +349,7 @@ function SpeakingRing({ speaking, children }: { speaking: boolean; children: Rea
     return () => loop.stop();
   }, [speaking, reducedMotion, pulse]);
   return (
-    <View style={s.ringWrap}>
+    <View testID="call-photo" style={[s.ringWrap, { width: size + 32, height: size + 32 }]}>
       <Animated.View style={[s.ring, { opacity: pulse }]} />
       {children}
     </View>
@@ -312,9 +364,12 @@ const callStyles = ({ colors }: Theme) => ({
   surface: { flex: 1, backgroundColor: colors.callSurface },
   safe: { flex: 1, paddingHorizontal: spacing.lg, paddingBottom: spacing.md, gap: spacing.sm },
   top: { alignItems: 'center' as const, gap: spacing.xxs, paddingTop: spacing.sm },
-  center: { flex: 1, alignItems: 'center' as const, justifyContent: 'center' as const, gap: spacing.sm },
-  video: { flex: 1, borderRadius: radius.lg, overflow: 'hidden' as const, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.callLine },
+  middle: { flex: 1 },
+  middleContent: { flexGrow: 1, gap: spacing.sm },
+  center: { flexGrow: 1, alignItems: 'center' as const, justifyContent: 'center' as const, gap: spacing.sm },
+  words: { alignSelf: 'stretch' as const, alignItems: 'center' as const, gap: spacing.sm },
+  video: { flexGrow: 1, minHeight: VIDEO_MIN, borderRadius: radius.lg, overflow: 'hidden' as const, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.callLine },
   controls: { flexDirection: 'row' as const, justifyContent: 'space-evenly' as const, alignItems: 'flex-start' as const, paddingTop: spacing.sm },
-  ringWrap: { width: 200, height: 200, alignItems: 'center' as const, justifyContent: 'center' as const, marginBottom: spacing.sm },
+  ringWrap: { alignItems: 'center' as const, justifyContent: 'center' as const, marginBottom: spacing.sm },
   ring: { ...StyleSheet.absoluteFill, borderRadius: radius.pill, borderWidth: 3, borderColor: colors.brass },
 });
