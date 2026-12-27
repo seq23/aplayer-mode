@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Animated, Modal, StatusBar, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
-import { COACH_AI_DISCLOSURE_LINE, COACH_LIVE_NOTICE, COACH_MEDIA_LIMITS, type CoachAccessTier, type LiveCallPurpose } from '@apm/policy';
+import { coachAiShortLine, COACH_LIVE_NOTICE, COACH_MEDIA_LIMITS, type CoachAccessTier, type LiveCallPurpose } from '@apm/policy';
 import type { CoachPersonaRosterItem } from '../../api/apmApi';
 import { PREVIEW, PREVIEW_COPY, STORE_SHOTS } from '../../preview/flag';
 import { startVideoOrVoice, videoFallbackLine, type CallView, type CoachCallMode } from '../../media/avatarSession';
@@ -19,7 +19,7 @@ import { radius, spacing, useTheme, useThemedStyles, type Theme } from '../../th
 import { Body, Button, CallControl, Card, CardTitle, ErrorState, Fill, Label, Muted, Pill, Row, Small, Stack } from '../ui';
 import { CoachVideoView } from './CoachVideoView';
 import { CrisisLineButtons } from './CrisisLineButtons';
-import { CoachAvatar, CoachCharacterNotice } from './CoachAvatar';
+import { CoachAvatar } from './CoachAvatar';
 import { TryAgain, useTryAgain } from '../tryAgain';
 
 export interface LiveCallSessionProps {
@@ -178,8 +178,7 @@ export function LiveCallSession({ tier, persona, accessToken, liveSecondsRemaini
 
       {!depleted && ['idle', 'ended', 'checking'].includes(view.phase) ? (
         <Stack gap="xs">
-          <Muted>{view.disclosure ?? persona.aiDisclosureLine ?? COACH_AI_DISCLOSURE_LINE}</Muted>
-          <CoachCharacterNotice personaId={persona.id} />
+          <Muted>{coachAiShortLine(persona.displayName)}</Muted>
           <Button
             label={busy && view.mode === 'voice' ? 'Starting the call…' : `Voice call with ${persona.displayName}`}
             icon="phone"
@@ -267,9 +266,6 @@ function CallScreen({ persona, view, elapsedSeconds, visible, fallbackLine, onMu
 
           {view.mode === 'video' ? <Small tone="onCallMuted">{status}</Small> : null}
           {PREVIEW && !STORE_SHOTS ? <Small tone="onCallMuted">{PREVIEW_COPY.sampleCall}</Small> : null}
-          <Small tone="onCallMuted">{view.disclosure ?? persona.aiDisclosureLine ?? COACH_AI_DISCLOSURE_LINE}</Small>
-          <CoachCharacterNotice personaId={persona.id} onCall />
-
           <View style={s.controls}>
             {view.mode === 'voice' ? (
               <CallControl label={view.muted ? 'Unmute' : 'Mute'} icon={view.muted ? 'mic-off' : 'mic'} active={view.muted} onPress={onMute} />

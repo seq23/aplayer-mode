@@ -56,6 +56,7 @@ import { useLifeGraph } from '../../src/state/lifeGraph';
 import { useSession } from '../../src/state/session';
 import { useDraft } from '../../src/state/useDraft';
 import { coachEngineLine } from '../../src/content/coachEngine';
+import { AI_REMINDER_LINE, useAiReminders } from '../../src/state/aiReminder';
 
 const MODE_ORDER: OperatingModeKey[] = ['standard', 'high_pressure', 'executive_review', 'sprint', 'recovery', 'deep_work'];
 const MODE_LABEL: Record<OperatingModeKey, string> = {
@@ -106,6 +107,7 @@ export default function ApmScreen() {
   const [turns, setTurns] = useState<ChatTurn[]>([]);
   const [last, setLast] = useState<CoachReplyView>();
   const [coachingBusy, setCoachingBusy] = useState(false);
+  const reminders = useAiReminders(turns.length, last?.phase !== 'closed' && last?.phase !== 'safety_stop');
   const [pending, setPending] = useState<'sprint' | 'deep_work'>();
   const [focus, setFocus] = useState('');
   const [roster, setRoster] = useState<CoachPersonasResponse>();
@@ -405,6 +407,7 @@ export default function ApmScreen() {
                 />
               ) : null}
               {turn.role === 'apm' && turn.turnId && accessToken ? <ReportThis what="reply" send={(reason) => reportCoachReply({ turnId: turn.turnId!, reason }, accessToken)} /> : null}
+              {reminders.some((at) => Math.min(at, turns.length) === index + 1) ? <View accessibilityLiveRegion="polite"><Muted>{AI_REMINDER_LINE}</Muted></View> : null}
               {index < turns.length - 1 ? <Divider /> : null}
             </View>
           ))}
@@ -443,7 +446,7 @@ export default function ApmScreen() {
             </>
           ) : null}
           {sessionId ? <Button label={last?.phase === 'closed' || last?.phase === 'safety_stop' ? 'Start a new session' : 'Close coaching session'} variant="ghost" onPress={() => void close()} /> : null}
-          {last ? <Muted>{coachEngineLine(last)}</Muted> : null}
+          {last?.engine === 'scripted' ? <Muted>{coachEngineLine(last)}</Muted> : null}
         </Card>
       ) : null}
 

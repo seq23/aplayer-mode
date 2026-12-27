@@ -95,8 +95,8 @@
           "id": "live-card"
         },
         {
-          "see": "Cindy Mercer is a fictional, AI-generated character. Any resemblance to any real person, or to any character in film or television, is coincidental.",
-          "id": "cindy-small-print-card"
+          "see": "Cindy is a fictional AI coach, not a therapist or licensed advisor.",
+          "id": "cindy-short-line-card"
         },
         {
           "tap": {
@@ -115,8 +115,8 @@
           "id": "live-call-screen"
         },
         {
-          "see": "Cindy Mercer is a fictional, AI-generated character. Any resemblance to any real person, or to any character in film or television, is coincidental.",
-          "id": "cindy-small-print-call"
+          "see": "Live voice call · AI coach",
+          "id": "cindy-ai-coach-call"
         },
         {
           "tap": {
@@ -154,8 +154,8 @@
           "id": "video-fallback-no-minutes"
         },
         {
-          "see": "Cindy Mercer is a fictional, AI-generated character. Any resemblance to any real person, or to any character in film or television, is coincidental.",
-          "id": "cindy-small-print-fallback-call"
+          "see": "Live voice call · AI coach",
+          "id": "cindy-ai-coach-fallback-call"
         },
         {
           "tap": {

@@ -66,10 +66,10 @@ export function CoachFaceRow({ tier, personas, size = 36 }: { tier: CoachAccessT
   );
 }
 
-/** Cindy's fictional-character small print, wherever her card or call is shown (her order 4 Dec 2026). */
-export function CoachCharacterNotice({ personaId, onCall = false }: { personaId: string; onCall?: boolean }) {
+/** Cindy's full fictional-character small print, beside her card. The paywall and calls use the short line. */
+export function CoachCharacterNotice({ personaId }: { personaId: string }) {
   if (personaId !== CINDY_PERSONA_ID) return null;
-  return onCall ? <Small tone="onCallMuted">{CINDY_CHARACTER_NOTICE}</Small> : <Muted>{CINDY_CHARACTER_NOTICE}</Muted>;
+  return <Muted>{CINDY_CHARACTER_NOTICE}</Muted>;
 }
 
 const avatarStyles = ({ colors }: Theme) => ({

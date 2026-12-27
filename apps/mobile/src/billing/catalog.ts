@@ -194,8 +194,7 @@ export interface CoachOffer {
  *   - Virtual AI Coach Standalone / Add-On (Group 2, independent offering)
  * Store builds show ONLY store-native strings (never USD fallback while store is unknown).
  */
-/** `bundleSummary`: what the bundle includes today (content/sell virtualCoachCopy, which follows the live switches). */
-export function coachOffers(choice: BillingPeriod, prices: Prices, bundleSummary: string): CoachOffer[] {
+export function coachOffers(choice: BillingPeriod, prices: Prices): CoachOffer[] {
   const defs = [COACH_BUNDLE_PRICE, VIRTUAL_COACH_ADDON_PRICE] as const;
   return defs.map((def) => {
     const period = coachPeriodFor(def.plan, choice);
@@ -209,7 +208,7 @@ export function coachOffers(choice: BillingPeriod, prices: Prices, bundleSummary
       if (priceLabel) {
         const deal = perMonth ? `${coachLongDealLine(def)}, compared with ${perMonth}/month.` : `${coachLongDealLine(def)}.`;
         note = def.plan === 'autopilot_coach'
-          ? `${deal} Renews ${coachRenewalWords(period)}. Includes Autopilot and your AI coach, Cindy Mercer.`
+          ? `${deal} Renews ${coachRenewalWords(period)}. Includes Autopilot and your coach, Cindy Mercer.`
           : `${deal} Works on its own or alongside Executive Roundtable or Executive Suite.`;
       }
     } else if (def.plan === 'autopilot_coach') {
@@ -221,8 +220,6 @@ export function coachOffers(choice: BillingPeriod, prices: Prices, bundleSummary
         note = isUsd
           ? `Save $30/month versus ${autopilotPrice}/month + ${coachPrice}/month separately.`
           : `Bundle savings versus ${autopilotPrice}/month + ${coachPrice}/month separately.`;
-      } else if (bundlePrice) {
-        note = bundleSummary;
       }
     } else if (priceLabel) {
       note = 'Works on its own without an Executive OS plan, or stacked alongside Executive Roundtable or Executive Suite.';
