@@ -249,6 +249,7 @@ export function CallScreen({ persona, view, elapsedSeconds, visible, fallbackLin
   const [wordsHeight, setWordsHeight] = useState(0);
   const [timeHeight, setTimeHeight] = useState(0);
   const [previewHeight, setPreviewHeight] = useState(0);
+  const [timeAtTop, setTimeAtTop] = useState(false);
   const video = view.mode === 'video' && view.videoUrl ? view.videoUrl : null;
   const preview = PREVIEW && !STORE_SHOTS;
   const status = !live
@@ -267,12 +268,11 @@ export function CallScreen({ persona, view, elapsedSeconds, visible, fallbackLin
   const timeText = view.mode === 'video' ? status : live ? `${formatCallClock(left)} left in this call` : null;
   const timeLine = timeText ? (
     <View onLayout={(e) => setTimeHeight(e.nativeEvent.layout.height)}>
-      <Small tone="onCallMuted" align="center">{timeText}</Small>
+      <Small tone="onCallMuted" align={view.mode === 'video' && !timeAtTop ? 'left' : 'center'}>{timeText}</Small>
     </View>
   ) : null;
   const timeBlock = timeText ? timeHeight + spacing.sm : 0;
   const rest = (video ? VIDEO_MIN : wordsHeight) + (preview ? previewHeight + spacing.sm : 0);
-  const [timeAtTop, setTimeAtTop] = useState(false);
   // The measured room is smaller by the line while the line is at the top.
   const wholeRoom = room ? room + (timeAtTop && timeText ? timeHeight + spacing.xxs : 0) : 0;
   const atTop = wholeRoom > 0 && rest + timeBlock > wholeRoom;
