@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 import { realChain, rejects, U } from './helpers/real-chain.mjs';
+import './helpers/db-clock.mjs'; // two consent rows must never share a millisecond
 
 const A = U(71); const B = U(72); const ANON = U(73); const ACCOUNT = U(74); const KEEP = U(75);
 const V = '2026-10-08';
