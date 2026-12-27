@@ -13,6 +13,7 @@ carries every Play line: word for word, or as a longer wording of it that the te
 • A light tap confirms main buttons and saves.
 • A screen that stops working now says so and offers Try again.
 • With large phone text, headings and tabs now keep their words whole.
+• Cleaner coach and plan screens.
 
 ## App Store en-US
 • You stay signed in offline and see your last saved plan, with its date.
@@ -22,3 +23,4 @@ carries every Play line: word for word, or as a longer wording of it that the te
 • A light tap confirms main buttons and saves.
 • A screen that stops working now says so and offers Try again.
 • With large phone text, headings and tabs now keep their words whole.
+• Cleaner coach and plan screens.
