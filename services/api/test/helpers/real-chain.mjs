@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { PGlite } from '@electric-sql/pglite';
+import './db-clock.mjs'; // no two now() alike: "latest wins" reads need it
 
 export const migrationsDir = fileURLToPath(new URL('../../migrations/', import.meta.url));
 export const U = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
