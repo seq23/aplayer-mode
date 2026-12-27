@@ -164,3 +164,13 @@ test('the store-shot state has no card that prints a day, and the ordinary previ
   assert.ok((await dated(await load({}))) > 0, 'the ordinary preview keeps the cards CI walks');
   assert.equal(await dated(await load({ 'apm.preview.shots.v1': '1' })), 0);
 });
+
+test('only a successful picture job can upload the finished store sets', async () => {
+  const workflow = await readFile(new URL('../../../.github/workflows/store-shots.yml', import.meta.url), 'utf8');
+  const uploads = workflow.split(/^      - /m).filter((step) => step.startsWith('uses: actions/upload-artifact@'));
+  const finished = uploads.find((step) => /^          name: store-pictures$/m.test(step));
+  const failed = uploads.find((step) => /^          name: store-pictures-failed$/m.test(step));
+  assert.match(finished ?? '', /^        if: success\(\)$/m);
+  assert.match(failed ?? '', /^        if: failure\(\)$/m);
+  assert.match(failed, /^          path: \$\{\{ runner\.temp \}\}\/screens$/m);
+});

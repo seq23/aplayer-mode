@@ -244,6 +244,24 @@ test('the last link wins until money is paid; a member who has paid is never re-
   assert.equal(await deliver(linked(inStore, T0 + 40 * DAY)), 'untagged');
 });
 
+test('a recorded free period in any store does not block the first paid web referral', async () => {
+  for (const [store, product_id, period_type] of [
+    ['APP_STORE', 'apm_cos_monthly', 'TRIAL'],
+    ['PLAY_STORE', 'apm_cos_monthly', 'PROMOTIONAL'],
+    ['RC_BILLING', COS, 'TRIAL'],
+  ]) {
+    const user = await newUser();
+    const free = web(user, T0, { store, product_id, period_type });
+    // Historical billing event: billing saved the period, but partner trace did not see the event.
+    const billing = Object.fromEntries(Object.entries(free).filter(([key]) => BILLING_KEYS.includes(key)));
+    await service('select public.apm_service_billing_apply_event($1::jsonb, false) as r', [JSON.stringify(billing)]);
+    assert.equal((await admin('select period_type from private.billing_events where event_id = $1', [free.id])).rows[0]?.period_type, period_type);
+    const sale = linked(user, T0 + 40 * DAY);
+    assert.equal(await deliver(sale), 'queued', store);
+    assert.equal((await dueFor(ref(sale))).code, CODE);
+  }
+});
+
 test('a pay-first checkout waits for its account, and drops out if that account had paid before', async () => {
   const checkout = nextId();
   const sale = linked(checkout, T0);

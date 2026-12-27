@@ -204,13 +204,32 @@ test('a half typed edit comes back, but never over a record saved since', async 
   assert.equal(third.now().form.note, 'changed on the web');
 });
 
+test('building a worksheet keeps unsent fields and edits made while it was building', async () => {
+  phone();
+  const empty = { decision: '', alternative: '', outcome: '' };
+  const worksheet = (app) => mount(() => app.useDraft('review-tools', empty, 'Review worksheet', (value) => Object.values(value).join(' ')));
+  const view = worksheet(await load('drafts'));
+  const submitted = { decision: 'Launch the pilot', alternative: 'Wait a week', outcome: 'Keep this for another tool' };
+  view.now().type(submitted);
+  view.now().sent(submitted, ['decision', 'alternative']);
+  assert.deepEqual(worksheet(await load('drafts')).now().value, { ...empty, outcome: submitted.outcome });
+
+  view.now().type(submitted);
+  const inFlight = view.now();
+  view.now().type({ ...submitted, alternative: 'Wait two weeks' });
+  inFlight.sent(submitted, ['decision', 'alternative']);
+  const expected = { decision: '', alternative: 'Wait two weeks', outcome: submitted.outcome };
+  assert.deepEqual(view.now().value, expected);
+  assert.deepEqual(worksheet(await load('drafts')).now().value, expected);
+});
+
 // Which box is wired to which kept slot, screen by screen.
 const WIRED = {
   'app/diary.tsx': [/useDraft<[^\n]*>\('diary'/, /onChangeText=\{\(next\) => draft\.type\(/, /draft\.sent\(/],
   'app/(tabs)/apm.tsx': [/useDraft\('coach'/, /onChangeText=\{draft\.type\}/, /onTranscript=\{draft\.type\}/],
   'app/(tabs)/today.tsx': [/useDraft\(`close-note:\$\{/, /useDraft\(`close-carry:\$\{/, /onChangeText=\{closeNote\.type\}/, /onChangeText=\{carry\.type\}/],
   'app/settings/life.tsx': [/useFormDraft\('life-person'/, /useFormDraft\('life-item'/, /personForm\.type\(\{ personName \}\)/, /itemForm\.type\(\{ title \}\)/],
-  'src/components/coach/ExecutiveReviewTools.tsx': [/useDraft\('review-tools'/, /worksheet\.type\(/],
+  'src/components/coach/ExecutiveReviewTools.tsx': [/useDraft\('review-tools'/, /worksheet\.type\(/, /worksheet\.sent\(worksheet\.value, sentFields\)/],
   'app/review.tsx': [/readDraft<string>\(owner, `review:/, /onChangeText=\{\(v\) => \{ setAdjustment\(v\); keepDraft\(owner, `review:/, /dropSent\(owner, `review:/],
   'app/plan-year.tsx': [/keepDraft\(owner, 'plan-year', words \?/, /readDraft<[^\n]*>\(owner, 'plan-year'\)/],
   'app/next-sale.tsx': [/readDraft<OpportunityFormDraft>\(owner, oppSlot\(/, /keepDraft\(owner, oppSlot\(next\), next/, /dropSent\(owner, oppSlot\(draft\), draft\)/],
