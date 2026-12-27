@@ -119,7 +119,7 @@ function lifeAdminItemRadar(item: LifeAdminItem, now: Date, timezone?: string): 
   const days = daysUntilDate(relevantAt, now, timezone);
   if (days === undefined || days > lifeAdminLeadDays(item.kind)) return null;
 
-  const overdue = days < 0;
+  const overdue = days < 0 || (days === 0 && item.dueAt !== undefined && timeHasPassed(item.dueAt, now, timezone));
   const dueNow = days <= 0;
   const dueTomorrow = days === 1;
   const kindLabel = item.kind.replaceAll('_', ' ');

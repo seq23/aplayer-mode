@@ -175,8 +175,11 @@ export function ExecutiveReviewTools({
     setSaveError(undefined);
     setSavedAction(undefined);
     try {
-      const response = await runExecutiveReviewTool(buildPayload(openTool), accessToken);
-      worksheet.sent(worksheet.value);
+      const payload = buildPayload(openTool);
+      const sentFields = (Object.keys(NO_WORDS) as (keyof typeof NO_WORDS)[])
+        .filter((field) => Object.hasOwn(payload, field));
+      const response = await runExecutiveReviewTool(payload, accessToken);
+      worksheet.sent(worksheet.value, sentFields);
       setResult(response);
       requestIdRef.current = undefined;
       if (response.actionPreview) {

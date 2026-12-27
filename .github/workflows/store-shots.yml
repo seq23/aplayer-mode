@@ -53,15 +53,22 @@ jobs:
         working-directory: apps/mobile
         run: node scripts/store-shots/compose.mjs "$RUNNER_TEMP/screens/phone" "$RUNNER_TEMP/screens/tab7" "$RUNNER_TEMP/screens/tab10"
       - name: Gather the finished sets and the raw screens
-        if: always()
+        if: success()
         run: |
           mkdir -p "$RUNNER_TEMP/out/store"
-          cp -R apps/mobile/store/app-store apps/mobile/store/google-play apps/mobile/store/app-store.json apps/mobile/store/google-play.json "$RUNNER_TEMP/out/store/" || true
-          cp -R "$RUNNER_TEMP/screens" "$RUNNER_TEMP/out/screens" || true
+          cp -R apps/mobile/store/app-store apps/mobile/store/google-play apps/mobile/store/app-store.json apps/mobile/store/google-play.json "$RUNNER_TEMP/out/store/"
+          cp -R "$RUNNER_TEMP/screens" "$RUNNER_TEMP/out/screens"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always()
+        if: success()
         with:
           name: store-pictures
           path: ${{ runner.temp }}/out
           if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: failure()
+        with:
+          name: store-pictures-failed
+          path: ${{ runner.temp }}/screens
+          if-no-files-found: ignore
           retention-days: 30

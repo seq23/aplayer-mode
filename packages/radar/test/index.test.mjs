@@ -177,6 +177,18 @@ test('Life OS lead windows use local calendar days instead of elapsed hours', ()
   assert.ok(beforeItem);
   assert.match(beforeItem.headline, /tomorrow/i);
 
+  const deadline = state.lifeAdminItems[0];
+  for (const [dueAt, at, headline] of [
+    ['2026-10-07T17:00:00.000Z', '2026-10-07T16:00:00.000Z', 'Pay local bill needs attention today'],
+    ['2026-10-07T17:00:00.000Z', '2026-10-07T20:00:00.000Z', 'Pay local bill is overdue'],
+    ['2026-10-07T12:00:00.000Z', '2026-10-07T20:00:00.000Z', 'Pay local bill needs attention today'],
+  ]) {
+    state.lifeAdminItems = [{ ...deadline, dueAt }];
+    const item = buildRadarItems(state, { now: new Date(at) }).find((candidate) => candidate.id === 'radar:life_os:life-local-radar');
+    assert.equal(item?.headline, headline);
+  }
+
+  state.lifeAdminItems = [deadline];
   const dayAfter = buildRadarItems(state, { now: new Date('2026-10-08T15:00:00.000Z') });
   const afterItem = dayAfter.find((candidate) => candidate.id === 'radar:life_os:life-local-radar');
   assert.ok(afterItem);

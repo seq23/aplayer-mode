@@ -17,7 +17,23 @@ export function useDraft<T>(slot: string, empty: T, label: string, words: (value
   /** Words handed back to the box (a send that failed) are kept again, with anything typed since. */
   const update = (change: (now: T) => T) => setValue((now) => { const next = change(now); keep(next); return next; });
   /** The screen's own changes (emptying the box to send it) leave the kept copy alone. */
-  return { value, type, update, show: setValue, sent: (what: T) => dropSent(owner, slot, what) };
+  const sent = (what: T, fields?: (keyof T)[]) => {
+    if (fields === undefined) {
+      dropSent(owner, slot, what);
+      return;
+    }
+    const clearSent = (current: T): T => {
+      const remaining = { ...current };
+      for (const field of fields) {
+        if (current[field] === what[field]) remaining[field] = empty[field];
+      }
+      return remaining;
+    };
+    const kept = readDraft<T>(owner, slot);
+    if (kept !== undefined) keep(clearSent(kept));
+    setValue(clearSent);
+  };
+  return { value, type, update, show: setValue, sent };
 }
 
 /**
