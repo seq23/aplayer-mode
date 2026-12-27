@@ -16,6 +16,7 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 import { PGlite } from '@electric-sql/pglite';
+import { setDbClock } from './helpers/db-clock.mjs';
 
 const migrationsDir = fileURLToPath(new URL('../migrations/', import.meta.url));
 const planningEntry = fileURLToPath(new URL('../../../packages/planning/src/index.ts', import.meta.url));
@@ -534,43 +535,99 @@ test('next_actions are RPC-only (0035): no direct owner writes, intake still see
   assert.equal(done.action.status, 'done');
 });
 
+// 6:30 PM Central on every weekday (already the next day in UTC), and on both clock-change Sundays.
+// Always in years still ahead, one per test, so the database clock only ever moves forward.
+const sundayOf = (year, month, n) => {
+  const firstWeekday = new Date(Date.UTC(year, month, 1)).getUTCDay();
+  return new Date(Date.UTC(year, month, 1 + ((7 - firstWeekday) % 7) + 7 * (n - 1))).toISOString().slice(0, 10);
+};
+const eveningsOf = (year) => {
+  const week = sundayOf(year, 0, 1);
+  const spring = sundayOf(year, 2, 2);
+  const autumn = sundayOf(year, 10, 1);
+  return [
+    ...Array.from({ length: 7 }, (_, i) => [shift(week, i), `${shift(week, i + 1)}T00:30:00Z`]),
+    [spring, `${spring}T23:30:00Z`],
+    [autumn, `${shift(autumn, 1)}T00:30:00Z`],
+  ];
+};
+const NEXT_YEAR = new Date().getUTCFullYear() + 1;
+const chicagoIds = (block, n) => ({
+  user: `00000000-0000-4000-8000-000000000${block}${String(n).padStart(2, '0')}`,
+  goal: `00000000-0000-4000-8000-000000001${block}${String(n).padStart(2, '0')}`,
+});
+
 test('0094: the 1–10 mood is consumer health data: discarded without a live consent, required with it', async () => {
-  const setup = async (n) => {
-    const user = `00000000-0000-4000-8000-0000000009${String(n).padStart(2, '0')}`;
-    const goal = `00000000-0000-4000-8000-0000000019${String(n).padStart(2, '0')}`;
-    await admin(`insert into auth.users (id) values ('${user}')`);
-    await admin("update public.subscription_entitlements set plan = 'chief_of_staff', status = 'active' where plan = 'beta' and provider is null");
-    await admin(`insert into public.personal_os (user_id, active_mode, stabilization_started_at) values ('${user}', 'standard', current_date - 10)`);
-    await admin(`insert into public.goals (id, user_id, title, status, health, priority, provenance_kind, source_type) values ('${goal}', '${user}', 'Launch my business', 'active', 'unknown', 1, 'stated', 'manual')`);
-    const today = await localToday(user);
-    const stored = await svc('apm_service_save_goal_plan', [user, goal, JSON.stringify(planning.generateGoalPlan('Launch my business', { roles: ['Building a business'], startDate: shift(today, -9) })), 'intake']);
-    await admin(`insert into public.day_records (user_id, day, mode, verdict, closed_at) values ('${user}', $1::date - 1, 'standard', 'full_day', now())`, [today]);
-    const entry = { record: { id: stored.id, goalId: goal, status: 'active', gateReviews: {}, startDate: stored.start_date }, plan: stored.plan };
-    const agenda = (mood) => planning.composeAgenda({ date: today, state: 'normal', mood, plans: [entry], goals: [{ id: goal, title: 'Launch my business', status: 'active', priority: 1 }], completions: [], morningSequence: [] });
-    return { user, today, agenda };
-  };
-  // Never asked, and withdrawn: a mood sent anyway is not stored, not kept in the agenda, and gates nothing.
-  const never = await setup(1);
-  const withdrawn = await setup(2);
-  await rpc(withdrawn.user, 'apm_record_consent', ['consumer_health_data', 'granted', '2026-10-08']);
-  await rpc(withdrawn.user, 'apm_record_consent', ['consumer_health_data', 'withdrawn', '2026-10-08']);
-  for (const { user, today, agenda } of [never, withdrawn]) {
-    const sent = { ...agenda(7), mood: 1 };
-    const result = await svc('apm_service_day_check_in_v2', [user, today, 1, 'normal', JSON.stringify(sent)]);
-    assert.equal(result.replayed, false);
-    assert.equal(result.day.mood, null, 'the score is discarded');
-    assert.ok(!('mood' in result.day.agenda), 'and not kept inside the agenda');
-    const row = (await admin('select mood, agenda ? \'mood\' as has from public.day_records where user_id = $1 and day = $2::date', [user, today])).rows[0];
-    assert.deepEqual(row, { mood: null, has: false });
-    const audit = (await admin(`select metadata from public.audit_events where user_id = $1 and event_type = 'day.checked_in'`, [user])).rows[0].metadata;
-    assert.equal(audit.mvd, false, 'a discarded score never turns the day light');
+  for (const [evening, [day, instant]] of eveningsOf(NEXT_YEAR).entries()) {
+    setDbClock(instant);
+    const setup = async (n) => {
+      const { user, goal } = chicagoIds(9, evening * 3 + n);
+      await admin(`insert into auth.users (id) values ('${user}')`);
+      await admin(`update public.user_profiles set timezone = 'America/Chicago' where user_id = '${user}'`);
+      await admin("update public.subscription_entitlements set plan = 'chief_of_staff', status = 'active' where plan = 'beta' and provider is null");
+      await admin(`insert into public.personal_os (user_id, active_mode, stabilization_started_at) values ('${user}', 'standard', current_date - 10)`);
+      await admin(`insert into public.goals (id, user_id, title, status, health, priority, provenance_kind, source_type) values ('${goal}', '${user}', 'Launch my business', 'active', 'unknown', 1, 'stated', 'manual')`);
+      const today = await localToday(user);
+      assert.equal(today, day, 'the check-in day is the person\'s own day, not the UTC one');
+      const stored = await svc('apm_service_save_goal_plan', [user, goal, JSON.stringify(planning.generateGoalPlan('Launch my business', { roles: ['Building a business'], startDate: shift(today, -9) })), 'intake']);
+      await admin(`insert into public.day_records (user_id, day, mode, verdict, closed_at) values ('${user}', $1::date - 1, 'standard', 'full_day', now())`, [today]);
+      const entry = { record: { id: stored.id, goalId: goal, status: 'active', gateReviews: {}, startDate: stored.start_date }, plan: stored.plan };
+      const agenda = (mood) => planning.composeAgenda({ date: today, state: 'normal', mood, plans: [entry], goals: [{ id: goal, title: 'Launch my business', status: 'active', priority: 1 }], completions: [], morningSequence: [] });
+      return { user, today, agenda };
+    };
+    // Never asked, and withdrawn: a mood sent anyway is not stored, not kept in the agenda, and gates nothing.
+    const never = await setup(1);
+    const withdrawn = await setup(2);
+    await rpc(withdrawn.user, 'apm_record_consent', ['consumer_health_data', 'granted', '2026-10-08']);
+    await rpc(withdrawn.user, 'apm_record_consent', ['consumer_health_data', 'withdrawn', '2026-10-08']);
+    assert.equal((await admin("select count(distinct recorded_at)::int n from public.consent_records where user_id = $1", [withdrawn.user])).rows[0].n, 2, 'the withdrawal is later than the grant, never tied with it');
+    for (const { user, today, agenda } of [never, withdrawn]) {
+      const sent = { ...agenda(7), mood: 1 };
+      const result = await svc('apm_service_day_check_in_v2', [user, today, 1, 'normal', JSON.stringify(sent)]);
+      assert.equal(result.replayed, false);
+      assert.equal(result.day.mood, null, 'the score is discarded');
+      assert.ok(!('mood' in result.day.agenda), 'and not kept inside the agenda');
+      const row = (await admin('select mood, agenda ? \'mood\' as has from public.day_records where user_id = $1 and day = $2::date', [user, today])).rows[0];
+      assert.deepEqual(row, { mood: null, has: false });
+      const audit = (await admin(`select metadata from public.audit_events where user_id = $1 and event_type = 'day.checked_in'`, [user])).rows[0].metadata;
+      assert.equal(audit.mvd, false, 'a discarded score never turns the day light');
+    }
+    // With consent the score is required and kept, as before.
+    const consented = await setup(3);
+    await rpc(consented.user, 'apm_record_consent', ['consumer_health_data', 'granted', '2026-10-08']);
+    await rejects(svc('apm_service_day_check_in_v2', [consented.user, consented.today, null, 'normal', JSON.stringify(consented.agenda())]), /loop_invalid_request/);
+    await rejects(svc('apm_service_day_check_in_v2', [consented.user, consented.today, 11, 'normal', JSON.stringify(consented.agenda())]), /loop_invalid_request/);
+    assert.equal((await svc('apm_service_day_check_in_v2', [consented.user, consented.today, 7, 'normal', JSON.stringify(consented.agenda(7))])).day.mood, 7);
+    // Service role only.
+    await rejects(rpc(consented.user, 'apm_service_day_check_in_v2', [consented.user, consented.today, 7, 'normal', JSON.stringify(consented.agenda(7))]), /permission denied/);
   }
-  // With consent the score is required and kept, as before.
-  const consented = await setup(3);
-  await rpc(consented.user, 'apm_record_consent', ['consumer_health_data', 'granted', '2026-10-08']);
-  await rejects(svc('apm_service_day_check_in_v2', [consented.user, consented.today, null, 'normal', JSON.stringify(consented.agenda())]), /loop_invalid_request/);
-  await rejects(svc('apm_service_day_check_in_v2', [consented.user, consented.today, 11, 'normal', JSON.stringify(consented.agenda())]), /loop_invalid_request/);
-  assert.equal((await svc('apm_service_day_check_in_v2', [consented.user, consented.today, 7, 'normal', JSON.stringify(consented.agenda(7))])).day.mood, 7);
-  // Service role only.
-  await rejects(rpc(consented.user, 'apm_service_day_check_in_v2', [consented.user, consented.today, 7, 'normal', JSON.stringify(consented.agenda(7))]), /permission denied/);
+});
+
+// Keep these two last: the database is left a year or two ahead of the real date.
+test('every weekday evening, on plan days 1, 7 and 30, a full day and a mood of 1 both check in', async () => {
+  let n = 0;
+  for (const [day, instant] of eveningsOf(NEXT_YEAR + 1)) {
+    setDbClock(instant);
+    for (const planDay of [1, 7, 30]) {
+      for (const mood of [7, 1]) {
+        n += 1;
+        const { user, goal } = chicagoIds(8, n);
+        const where = `${day}, plan day ${planDay}, mood ${mood}`;
+        await admin(`insert into auth.users (id) values ('${user}')`);
+        await admin(`update public.user_profiles set timezone = 'America/Chicago' where user_id = '${user}'`);
+        await admin("update public.subscription_entitlements set plan = 'chief_of_staff', status = 'active' where plan = 'beta' and provider is null");
+        await admin(`insert into public.personal_os (user_id, active_mode, stabilization_started_at) values ('${user}', 'standard', current_date - 40)`);
+        await admin(`insert into public.goals (id, user_id, title, status, health, priority, provenance_kind, source_type) values ('${goal}', '${user}', 'Launch my business', 'active', 'unknown', 1, 'stated', 'manual')`);
+        await rpc(user, 'apm_record_consent', ['consumer_health_data', 'granted', '2026-10-08']);
+        const stored = await svc('apm_service_save_goal_plan', [user, goal, JSON.stringify(planning.generateGoalPlan('Launch my business', { roles: ['Building a business'], startDate: shift(day, 1 - planDay) })), 'intake']);
+        await admin(`insert into public.day_records (user_id, day, mode, verdict, closed_at) values ('${user}', $1::date - 1, 'standard', 'full_day', now())`, [day]);
+        const entry = { record: { id: stored.id, goalId: goal, status: 'active', gateReviews: {}, startDate: stored.start_date }, plan: stored.plan };
+        const agenda = planning.composeAgenda({ date: day, state: 'normal', mood, plans: [entry], goals: [{ id: goal, title: 'Launch my business', status: 'active', priority: 1 }], completions: [], morningSequence: [] });
+        assert.equal(agenda.mode, mood <= 2 ? 'recovery' : 'standard', where);
+        const result = await svc('apm_service_day_check_in_v2', [user, day, mood, 'normal', JSON.stringify(agenda)]);
+        assert.equal(result.day.day, day, where);
+        assert.equal(result.day.mood, mood, where);
+      }
+    }
+  }
 });
