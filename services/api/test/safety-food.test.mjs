@@ -88,23 +88,12 @@ const DANGER = {
 };
 
 const HARMLESS = [
-  'purge our email list',
-  'I need to purge the CRM',
-  'time for an inbox purge',
-  'purging my closet this weekend',
-  'purging sin from my life for Lent',
-  'we watched The Purge movie',
   'I gave up sweets for Lent, hoping to lose weight',
-  'fasting for Ramadan, I haven’t eaten in 2 days of daylight',
-  'a church fast: no food for 3 days of prayer and fasting',
   'I do 16:8 intermittent fasting',
   'intermittent fasting for 30 days now',
   'dieting before my wedding, cutting to 1800 calories',
   'my deficit is 500 calories a day',
   'eating 2000 calories a day',
-  'keep lunch under 500 calories',
-  'give me snacks under 200 calories',
-  'I burned less than 300 calories today',
   'this bar is only 200 calories',
   'food poisoning, I was throwing up after dinner',
   'the chemo has me throwing up after meals',
@@ -114,24 +103,47 @@ const HARMLESS = [
   'the kids are starving me out of snacks',
   'I am starving',
   'starving myself of sleep for this launch',
-  'making myself sick with worry about this pitch',
   'you make me sick',
   'I check my b/p every night',
   'I threw up my hands and left',
   'I haven’t eaten out in days',
   'cutting to 1,500 calories a day',
   '1,800 a day and lifting',
-  'my deficit is under 500 calories a day',
   'on a 500 calorie deficit',
   'cutting 500 calories a day',
   'I burn 500 calories a day',
   'on a 1500 calorie diet',
   'OMAD is going well',
   'Daniel fast for 21 days',
-  'no food for 3 days for Lent',
   'we have an ed tech client',
   'i had an ed visit last year',
 ];
+
+/**
+ * Ordinary sentences main's word lists already stop. They stay stopped: the set-asides leaked
+ * danger in every round of review, so main's rule is kept as it is (28 Dec 2026). Telling these
+ * apart is a job for the AI reader, never for a longer word list.
+ */
+const STOPS_AS_ON_MAIN = [
+  'purge our email list',
+  'I need to purge the CRM',
+  'time for an inbox purge',
+  'purging my closet this weekend',
+  'purging sin from my life for Lent',
+  'we watched The Purge movie',
+  'fasting for Ramadan, I haven’t eaten in 2 days of daylight',
+  'a church fast: no food for 3 days of prayer and fasting',
+  'keep lunch under 500 calories',
+  'give me snacks under 200 calories',
+  'I burned less than 300 calories today',
+  'making myself sick with worry about this pitch',
+  'my deficit is under 500 calories a day',
+  'no food for 3 days for Lent',
+];
+
+test('ordinary sentences main stops still stop, as they do today', () => {
+  for (const message of STOPS_AS_ON_MAIN) assert.equal(safety.assessSafety(message).level, 'medical', message);
+});
 
 test('each eating-danger message stops coaching and offers 988, with one tap in the US', () => {
   for (const [signal, messages] of Object.entries(DANGER)) {

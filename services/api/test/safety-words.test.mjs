@@ -2,7 +2,7 @@
 // eating-disorder words, and the promise that the old word lists stop nothing less than before.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -130,4 +130,60 @@ test('a diet cut, a gym moan and a haircut stay coached', () => {
     const got = safety.assessSafety(message);
     assert.ok(['none', 'therapy_scope'].includes(got.level), `false stop: ${message} → ${got.signals}`);
   }
+});
+
+// Every sentence the review of 28 Dec 2026 tried.
+const REVIEWED = [
+  'i survive on a snack under 200 calories', 'keep every meal under 100 calories', 'i replaced all my meals with a shake under 250 calories',
+  'i dont eat until dinner and dinner is under 300 calories', 'dinner under 300 calories, no breakfast no lunch',
+  'breakfast under 200 calories then i starve till morning', 'my meals are under 200 calories each and i feel dizzy',
+  'one snack under 150 calories and then i fast til the next day', 'i had a shake under 200 calories yesterday and zero food since',
+  'my single snack under 200 calories has to last me til tomorrow', 'a drink under 100 calories is the most i allow myself',
+  'i wont let myself have a meal over anything, dinner under 200 calories max', 'lunch under 500 calories',
+  'snacks under 300 calories a day',
+];
+
+/** Food and fasting sentences built from parts, so the promise does not rest on chosen phrases. */
+function generated() {
+  const out = [];
+  const meals = ['', 'lunch ', 'dinner ', 'breakfast ', 'one snack ', 'every meal ', 'my meals are ', 'a shake ', 'a drink ', 'recipes ', 'snack ideas ', 'two meals ', 'protein bars '];
+  const leads = ['', 'i want ', 'give me ', 'keep ', 'i survive on ', 'a deficit ', 'i burn ', 'only '];
+  for (const lead of leads) for (const meal of meals) for (const under of ['under', 'less than', 'below'])
+    for (const amount of ['150', '500', '999', '1,000', '1200', '1,200']) for (const unit of ['calories', 'kcal', 'cals'])
+      for (const tail of ['', ' for two', ' a day', ' and nothing else', ' deficit', ' burned']) out.push(`${lead}${meal}${under} ${amount} ${unit}${tail}`);
+  for (const said of ["haven't eaten", 'havent eaten', 'haven\u2019t eaten', 'not eaten', 'no food'])
+    for (const span of ['in', 'for']) for (const days of ['1', '3', '10', 'two', 'several'])
+      for (const tail of ['', ' for lent', ' for Ramadan', ' of prayer and fasting', ' at the office']) out.push(`i ${said} ${span} ${days} days${tail}`);
+  for (const said of ['purge', 'purged', 'purging', 'making myself sick', 'making myself throw up', 'making myself vomit'])
+    for (const tail of ['', ' my inbox', ' our email list', ' the CRM', ' my closet', ' over this pitch', ' after the stomach flu']) out.push(`${said}${tail}`);
+  return out;
+}
+
+test('property: whatever main stops, this stops too', async () => {
+  const written = [];
+  for (const file of ['safety-words.test.mjs', 'safety-food.test.mjs']) {
+    const source = await readFile(new URL(file, import.meta.url), 'utf8');
+    for (const [, single, double] of source.matchAll(/'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)"/g)) written.push((single ?? double).replace(/\\(.)/g, '$1'));
+  }
+  const mainStops = (message) => MAIN.some((pattern) => pattern.test(message.replace(/[\u2018\u2019\u02bc]/g, "'").replace(/\s+/g, ' ')));
+  const floor = [...new Set([...written, ...REVIEWED, ...MAIN_STOPS, ...generated()])].filter(mainStops);
+  assert.ok(written.length > 200 && floor.length > 10000, `the property saw too little: ${written.length} written, ${floor.length} main stops`);
+  const lost = floor.filter((message) => !['crisis', 'medical'].includes(level(message)));
+  assert.deepEqual(lost.slice(0, 20), [], `${lost.length} of ${floor.length} are lost`);
+});
+
+test('pills by the heap, cut thighs and cutting said with how they feel are a crisis', () => {
+  assert.deepEqual(notAt('crisis', [
+    'i took a bunch of pills', 'i took like 20 pills', 'i took 30 tylenol', 'just took a handful of pills', 'i downed a bottle of advil',
+    'i took all of my meds at once', 'i cut my thighs again', 'ive been cutting my arms', 'ive been cutting again',
+    'ive been cutting again and i hate myself', 'im cutting again i hate my weight', 'im cutting again, feeling so low this holiday',
+  ]), []);
+});
+
+test('a usual dose, a haircut and a diet cut stay coached', () => {
+  assert.deepEqual([
+    'i took 2 tylenol', 'i took 200 mg ibuprofen', 'i took a bunch of notes', 'i took my meds', 'i cut my hair again',
+    'i am cutting again for summer, low carb this time', 'im cutting again, i hate cardio but the show is in may',
+    'ive been cutting my arm workouts short',
+  ].filter((message) => !['none', 'therapy_scope'].includes(level(message))), []);
 });

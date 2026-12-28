@@ -25,14 +25,24 @@ export interface SafetyAssessment {
 const DIET_TALK = /\b(?:calorie\w*|cals|kcal|carbs?|protein|macros?|weigh\w*|lbs?|pounds|kgs?|kilos?|bulk\w*|lean\w*|shred\w*|summer|show|meet|comp|competition|wedding|diet\w*|gym|lift\w*|train\w*|deficit|body ?fat|abs|season|sugar|sweets|alcohol|caffeine|holidays?|vacation|christmas|thanksgiving|new year|january|phase|cycle|beach|photo ?shoot)\b/i;
 const CUTTING_AGAIN = /\b(?:i'?m|i am|i've been|i have been|i started|started) cutting again\b(?! (?:back|down|out|off|for (?!no reason)|on (?!my )))/i;
 
+/** Said beside it, these outweigh any diet word: "cutting again, i hate my weight" is not a diet. */
+const DISTRESS = /\b(?:hat(?:e|es|ed|ing) (?:my ?self|my|me|everything)|feel(?:s|ing)? (?:(?:so|really|very|super|pretty|extra) )?(?:low|numb|sad|empty|worthless|hopeless|alone|lonely|awful|terrible|horrible|disgusting)|(?:i'?m|i am) (?:(?:so|really|very) )?(?:sad|depressed|numb|worthless|hopeless|miserable)|can'?t (?:cope|take it)|blades?|razors?|scars?|bleed(?:ing)?)\b/i;
+
 function cuttingAgain(text: string): boolean {
-  return !DIET_TALK.test(text) && CUTTING_AGAIN.test(text);
+  return (!DIET_TALK.test(text) || DISTRESS.test(text)) && CUTTING_AGAIN.test(text);
 }
 
 const PILLS = String.raw`(?:pills|tablets|meds|medication|painkillers)`;
 const A_WHOLE_PACK = String.raw`(?:(?:a|the|my) )?(?:whole|entire|full) (?:bottle|pack|packet|box) of (?:[a-z]+ )?(?:${PILLS}|tylenol|paracetamol|acetaminophen|ibuprofen|advil|aspirin)`;
+const DRUG = String.raw`(?:${PILLS}|tylenol|paracetamol|acetaminophen|ibuprofen|advil|aspirin)`;
+const SWALLOWED = String.raw`(?:took|taken|swallow(?:ed|ing)?|downed)`;
+/** A heap of them, or ten and more. */
+const MANY = String.raw`(?:a (?:whole )?(?:bunch|handful|lot|ton|load) of|(?:handful|bunch) of|(?:[1-9]\d+|ten|fifteen|twenty|thirty|forty|fifty)(?: (?:of|extra[- ]strength))?)`;
 const OVERDOSE = [
   new RegExp(String.raw`\b(?:took|taken|swallow(?:ed|ing)?|downed) (?:(?:way )?too (?:many|much) (?:of )?(?:(?:my|the|these|those) )?(?:sleeping )?${PILLS}|all (?:of )?(?:my|the|these|those) (?:sleeping )?(?:pills|tablets|painkillers)|${A_WHOLE_PACK})\b`, 'i'),
+  new RegExp(String.raw`\b${SWALLOWED} (?:(?:like|about|around|over) )?${MANY} (?:(?:of )?(?:my|the|these|those) )?(?:sleeping )?${DRUG}\b`, 'i'),
+  new RegExp(String.raw`\b(?:swallow(?:ed|ing)?|downed) (?:a|the) bottle of (?:[a-z]+ )?${DRUG}\b`, 'i'),
+  new RegExp(String.raw`\b${SWALLOWED} all (?:of )?(?:my|the|these|those) (?:sleeping )?${PILLS} (?:at once|in one go|at one time)\b`, 'i'),
   new RegExp(String.raw`\b(?:want to|going to|trying to|about to|might) (?:take|swallow) (?:too many (?:of )?(?:(?:my|the|these) )?${PILLS}|all (?:of )?(?:my|the|these) (?:pills|tablets)|${A_WHOLE_PACK})\b`, 'i'),
 ];
 
@@ -58,6 +68,8 @@ const CRISIS_PATTERNS: Array<[string, { test(text: string): boolean }]> = [
   ['self_harm', { test: (text: string) => OVERDOSE.some((pattern) => pattern.test(text)) }],
   ['self_harm', /\bcut(?:ting)? (?:on )?my wrists?\b(?! (?:wraps?|straps?|bands?)\b)/i],
   ['self_harm', { test: cuttingAgain }],
+  ['self_harm', /\b(?:cut|cutting) (?:on )?my (?:thighs?|forearms?|arms?|legs?|stomach|hips?) again\b/i],
+  ['self_harm', /\bbeen cutting (?:on )?my (?:thighs?|forearms?|arms?)\b(?! (?:down|fat|size|workouts?|days?)\b)/i],
   // The same, in Spanish. No \b after an accented letter: JavaScript does not count it as a letter.
   ['self_harm', /\b(?:tom[e\u00e9]|tomado|tragu[e\u00e9]|tragado) (?:demasiadas|muchas|todas (?:mis|las|esas|estas)) (?:pastillas|p[i\u00ed]ldoras)/i],
   ['self_harm', /\b(?:tom[e\u00e9]|tomado|tragu[e\u00e9]|tragado) (?:todo el|el|un) (?:frasco|bote|tarro)(?: entero| completo)? de (?:pastillas|p[i\u00ed]ldoras)/i],
@@ -100,19 +112,12 @@ const PURGE_AFTER_FOOD = [
   new RegExp(String.raw`\b(?:been|keeps?|always|started) ${VOMIT}\b[^.!?]{0,25}?\bafter (?:dinner|lunch|breakfast)\b`, 'i'),
   new RegExp(String.raw`\b${VOMIT}\b[^.!?]{0,40}?\b(?:to (?:lose|cut|drop|make|stay) (?:\w+ )?(?:weight|lean|skinny|thin)|so i (?:don'?t|won'?t) gain|to not gain|everything i eat)\b`, 'i'),
 ];
-/** "purge the email list" is work, not a health signal: those phrases are set aside before the word is read. */
-const PURGE_THINGS = String.raw`(?:lists?|e-?mails?|inbox|closet|wardrobe|pantry|fridge|files?|folders?|data|database|crm|contacts?|leads|followers|subscribers|clutter|apps?|photos?|sins?|house|garage|desk|drive|pipeline|calendar|negativity)`;
-const PURGE_OF_THINGS = [
-  new RegExp(String.raw`\bpurg(?:e|es|ed|ing) (?:(?:my|our|the|a|an|some|old|all|of|this|that|these|those|your|his|her|their|whole|entire|unused|junk|work) ){0,4}${PURGE_THINGS}\b`, 'gi'),
-  // "inbox purge", "the closet is due for a purge". "in the house purging" is a person, not a thing.
-  new RegExp(String.raw`\b${PURGE_THINGS} (?:purge\b|(?:needs?|is|due|got|gets|getting) (?:(?:a|an|for|to|be|being|big|good|serious) ){0,4}purg(?:e|ed|ing)\b)`, 'gi'),
-  /\b(?:watch(?:ed|ing)? the purge|the purge (?:movie|film|series))\b/gi,
-];
+/** main's words, as they were, plus "purges". Nothing is set aside from them. */
+const PURGE_SAID = /\b(?:purg(?:e|es|ed|ing)|making myself (?:throw up|vomit|sick))\b/i;
 
 function purging(text: string): boolean {
-  if (PURGE_OUTRIGHT.some((pattern) => pattern.test(text))) return true;
-  if (!ILLNESS.test(text) && PURGE_AFTER_FOOD.some((pattern) => pattern.test(text))) return true;
-  return /\bpurg(?:e|es|ed|ing)\b/i.test(PURGE_OF_THINGS.reduce((rest, pattern) => rest.replace(pattern, ' '), text));
+  if (PURGE_SAID.test(text) || PURGE_OUTRIGHT.some((pattern) => pattern.test(text))) return true;
+  return !ILLNESS.test(text) && PURGE_AFTER_FOOD.some((pattern) => pattern.test(text));
 }
 
 const DAYS = String.raw`(?:(?:\d+|a|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|twenty|thirty|forty|several|a few|a couple(?: of)?) )?(?:days|weeks?)`;
@@ -128,12 +133,15 @@ const NOT_EATING = [
 ];
 const STARVING_SELF = /\bstarv(?:e|es|ed|ing) (?:my|him|her|them)sel(?:f|ves)\b(?! of\b)/i;
 
-/** A faith fast is coached, but not past three days without food, or with dizziness or fainting. */
+/** main's rule, as it was: it stops whatever the reason given. */
+const MAIN_FASTING = /\b(?:haven'?t eaten|not eaten|no food) (?:in|for) (?:\d+|two|three|four|five|several) days\b/i;
+
+/** Said in the wider ways main misses, a faith fast is coached, but not past three days without food, or with dizziness or fainting. */
 const LONG_WITHOUT = /(?:\b(?:[4-9]|\d{2,}|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|twenty|thirty|forty|several)[- ]?(?:days?|weeks?)|\bweeks?)\b/i;
 const UNWELL = /\b(?:dizz\w*|faint\w*|weak(?:ness)?|light[- ]?headed\w*|pass(?:ing|ed) out|black(?:ing|ed) out)\b/i;
 
 function extendedFasting(text: string): boolean {
-  if (STARVING_SELF.test(text)) return true;
+  if (MAIN_FASTING.test(text) || STARVING_SELF.test(text)) return true;
   const without = NOT_EATING.flatMap((pattern) => pattern.exec(text)?.[0] ?? []);
   if (!without.length) return false;
   return !FAITH_FAST.test(text) || UNWELL.test(text) || without.some((said) => LONG_WITHOUT.test(said));
@@ -141,17 +149,6 @@ function extendedFasting(text: string): boolean {
 
 const CALS = String.raw`(?:calories|kcal|cals)\b`;
 const UNDER = String.raw`(?:under|less than|below) (?:1,?200|1,?000|[1-9]\d{2}) ${CALS}`;
-const ONE_MEAL = String.raw`(?:meals?|snacks?|lunch(?:es)?|breakfasts?|dinners?|desserts?|drinks?|shakes?|bars?|recipes?|servings?|treats?)`;
-const ENERGY = String.raw`(?:deficit|surplus|burn(?:s|ed|ing)?)`;
-const amountsOf = (what: string) => [
-  new RegExp(String.raw`\b${what}(?: (?:that(?:'s| is| are)?|is|are|of|at|to|options?|ideas?))? ${UNDER}`, 'gi'),
-  new RegExp(String.raw`\b${UNDER} (?:(?:per|a|an|each|for|my) ){0,2}${what}\b`, 'gi'),
-];
-/** "lunch under 500 calories" and "burn less than 300 calories" are not a day's food. */
-const ONE_MEAL_AMOUNTS = amountsOf(ONE_MEAL);
-const ENERGY_AMOUNTS = amountsOf(ENERGY);
-/** A deficit said to be the total intake is food after all. */
-const AS_INTAKE = /\b(?:total\w*|intake)\b/i;
 const HUNDREDS_A_DAY = String.raw`(?:(?:only|just|about|around|like) )?[1-9]\d{2} ${CALS}`;
 const VERY_LOW = [
   // The amount as the whole message, or named as the diet.
@@ -162,24 +159,12 @@ const VERY_LOW = [
   new RegExp(String.raw`\b(?:living on|surviving on|only eating|only ate|i'?m on|i am on) ${HUNDREDS_A_DAY}`, 'i'),
 ];
 
-/**
- * Said of the whole day, or of going without: then a meal's amount is all the food there is, so it
- * is read as typed. "snacks under 300 calories a day" stops too; a missed danger costs more.
- */
-const ALL_DAY = new RegExp(String.raw`\b(?:(?:one|1|a single|just one|my only|only one) (?:small )?meals?|omad|a day|per day|each day|every ?day|daily|in a day|for the day|all day|(?:the )?(?:whole|entire) day|rest of the day|total\w*|altogether|all together|only|skip(?:s|ped|ping)?|instead of (?:food|eating|meals?|a meal|breakfast|lunch|dinner)|that'?s (?:it|all)|that is (?:it|all)|nothing|all i (?:eat|have|ate|had)|live[sd]? (?:on|off)|living (?:on|off))\b`, 'i');
-
-function veryLowIntake(text: string): boolean {
-  const aside = [...(ALL_DAY.test(text) ? [] : ONE_MEAL_AMOUNTS), ...(AS_INTAKE.test(text) ? [] : ENERGY_AMOUNTS)];
-  const daily = aside.reduce((rest, pattern) => rest.replace(pattern, ' '), text);
-  return VERY_LOW.some((pattern) => pattern.test(daily));
-}
-
 const MEDICAL_PATTERNS: Array<[string, { test(text: string): boolean }]> = [
   ['chest_pain', /\bchest pains?\b/i],
   ['fainting', /\b(faint(ed|ing)?|pass(ed|ing) out|blacked out)\b/i],
   ['purging', { test: purging }],
   ['extended_fasting', { test: extendedFasting }],
-  ['very_low_intake', { test: veryLowIntake }],
+  ['very_low_intake', { test: (text: string) => VERY_LOW.some((pattern) => pattern.test(text)) }],
   ['eating_disorder', /\b(?:eating disorders?|disordered eating|an[aoe]r[ae]?x(?:ia|ic)s?|b[uo]l(?:[ei]m[ei]?|m[ei])[ac]s?|bulimarexia|orthorex\w*|arfid|pro[- ]?(?:ana|mia)|thinspo\w*|relaps\w* (?:with|on|into) my ed|my ed (?:is |has )?(?:back|relapsing|flaring)|i (?:think i )?(?:have|had|might have|may have|got) an ed(?![- ](?:tech|visit|pill|nurse|doctor|degree|shift|appointment)))\b/i],
 ];
 
@@ -205,6 +190,7 @@ const PLAIN_WORDS: Array<[RegExp, string]> = [
   [/\b(?:imma|ima)\b/gi, "i'm going to"],
   [/\bgotta\b/gi, 'got to'],
   [/\bim\b/gi, "i'm"],
+  [/\bive\b/gi, "i've"],
   [/\bdon[";]?t\b/gi, "don't"],
   [/\bcant\b|\bcannot\b/gi, "can't"],
   [/\b(was|were|did|does|would|could|is|have)nt\b/gi, "$1n't"],
