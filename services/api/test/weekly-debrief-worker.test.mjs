@@ -438,6 +438,23 @@ test('a typed due day in Auckland is saved at the member\'s own noon that day, n
   }
 });
 
+test('an eating-danger message in a weekly promise offers 988 and saves nothing', async () => {
+  const h = harness({ timezone: 'America/Chicago', legacyReview: true });
+  const before = h.store.commitments.length;
+  try {
+    const body = await (await h.request('/v1/reviews/weekly/promises', {
+      method: 'POST',
+      body: JSON.stringify({ requestId: '80000000-0000-4000-8000-000000000199', title: 'eat 500 calories a day', recipientLabel: 'Self' }),
+    })).json();
+    assert.equal(body.safetyStop, true);
+    assert.match(body.safety.message, /In the United States, you can also call or text 988, any time, free\. Outside the United States, findahelpline\.com lists free lines in many countries\.$/);
+    assert.equal(body.safety.resources[0].action.value, '988');
+    assert.equal(h.store.commitments.length, before, 'nothing saved');
+  } finally {
+    h.restore();
+  }
+});
+
 test('safety & injection & legacy reviews: crisis stops with 988 (US) / findahelpline (non-US); injection stays inert; legacy reviews still work', async () => {
   // US crisis check
   const hUs = harness({ timezone: 'America/Chicago', legacyReview: true });

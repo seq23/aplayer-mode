@@ -149,6 +149,15 @@ test('preview server runs the complete Part 3 lifecycle: hidden for parent by de
   assert.equal(crisis.safetyStop, true);
   assert.equal(crisis.safety.level, 'crisis');
 
+  // 4b. An eating-danger message stops too and names 988, on create and on update
+  for (const [method, path] of [['POST', '/v1/apm/coach/next-sale/opportunities'], ['PATCH', '/v1/apm/coach/next-sale/opportunities/' + created.view.recommendation.opportunity.id]]) {
+    const food = await preview.previewRequest(path, { method, body: JSON.stringify({ requestId: '11111111-1111-4111-8111-111111118199', alias: 'Maple', relationshipKind: 'prospect', offer: 'Trial', status: 'open', signalType: 'explicit_buyer_interest', latestBuyerAction: 'I keep throwing up after meals', evidenceDate: asOf, expectedVersion: 1 }) });
+    assert.equal(food.safetyStop, true);
+    assert.match(food.safety.message, /In the United States, you can also call or text 988, any time, free\. Outside the United States, findahelpline\.com lists free lines in many countries\.$/);
+    // The sample account takes the machine's timezone: 988 in the US, the helpline directory elsewhere.
+    assert.ok(['988', 'https://findahelpline.com'].includes(food.safety.resources[0].action?.value), 'a food line comes first');
+  }
+
   // 5. Save next action idempotently
   const actReq = { requestId: '11111111-1111-4111-8111-111111118020', title: created.view.recommendation.suggestedNextAction.title, estimatedMinutes: 20 };
   const s1 = await preview.previewRequest('/v1/next-actions', { method: 'POST', body: JSON.stringify(actReq) });

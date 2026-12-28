@@ -32,7 +32,7 @@ as adding a goal).
 What the coach is and is not: every chat and call opens with the AI-coach line; in the mindset
 role (Recovery) it is the pinned line "I am your behavioral mindset coach, and I am an AI coach,
 not a therapist or clinician. This is not therapy: I do not diagnose or treat anything. If you are
-in crisis, call or text 988 (US)." with Call 988 and Text 988 buttons beside it.
+in crisis, call or text 988 (US). How we handle a crisis: https://aplayermode.com/crisis" with Call 988 and Text 988 buttons beside it.
 
 ## The hand-made sample (founder buyer)
 

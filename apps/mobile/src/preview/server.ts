@@ -34,7 +34,7 @@ import { PREVIEW_CALL_TOKEN, SAMPLE_CALENDAR, SAMPLE_MARK, STORE_SHOTS } from '.
 import { buildRadarItems } from '../../../../packages/radar/src/index';
 import { decideTurn, type CoachSessionState } from '../../../../services/api/src/coach/machine';
 import { runThinkingTool, validateNextActionSave, type ThinkingToolInput } from '../../../../services/api/src/coach/thinkingTools';
-import { assessSafety, CRISIS_MESSAGE, crisisResources, MEDICAL_MESSAGE, medicalResources } from '../../../../services/api/src/coach/safety';
+import { assessSafety, CRISIS_MESSAGE, crisisResources, medicalMessage, medicalResources } from '../../../../services/api/src/coach/safety';
 import type { ApiIntakeDraft, ConsentState, NotificationPreferences, TodayState } from '../api/apmApi';
 import { ApiError } from '../api/errors';
 import { readSync, removeSync, writeSync } from '../intake/storage';
@@ -1030,8 +1030,8 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
         safetyStop: true,
         safety: {
           level: safety.level,
-          message: safety.level === 'crisis' ? CRISIS_MESSAGE : MEDICAL_MESSAGE,
-          resources: safety.level === 'crisis' ? crisisResources(state.graph.identity.timezone) : medicalResources(state.graph.identity.timezone),
+          message: safety.level === 'crisis' ? CRISIS_MESSAGE : medicalMessage(safety.signals),
+          resources: safety.level === 'crisis' ? crisisResources(state.graph.identity.timezone) : medicalResources(state.graph.identity.timezone, safety.signals),
         },
         disclosure: coachSessionDisclosure('standard'),
       };
@@ -1085,8 +1085,8 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
         safetyStop: true,
         safety: {
           level: safety.level,
-          message: safety.level === 'crisis' ? CRISIS_MESSAGE : MEDICAL_MESSAGE,
-          resources: safety.level === 'crisis' ? crisisResources(state.graph.identity.timezone) : medicalResources(state.graph.identity.timezone),
+          message: safety.level === 'crisis' ? CRISIS_MESSAGE : medicalMessage(safety.signals),
+          resources: safety.level === 'crisis' ? crisisResources(state.graph.identity.timezone) : medicalResources(state.graph.identity.timezone, safety.signals),
         },
         disclosure: coachSessionDisclosure('standard'),
       };

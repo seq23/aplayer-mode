@@ -9,6 +9,7 @@ import {
 import type { InferenceTask, ModelCapability } from '@apm/ai';
 import type { ApiEnv } from './env';
 import { hasEligibleRoute, runUserInference } from './aiGateway';
+import { assessSafety } from './coach/safety';
 
 /**
  * `intake_profile_synthesis` (docs/34 §7.2): the catch-all text → extra items, and
@@ -54,7 +55,7 @@ export interface SynthesisProposal {
 
 export interface SynthesisResult {
   source: 'deterministic' | 'model';
-  fallbackReason?: 'route_not_promoted' | 'timeout' | 'invalid_output' | 'inference_failed' | 'nothing_to_synthesise';
+  fallbackReason?: 'route_not_promoted' | 'timeout' | 'invalid_output' | 'inference_failed' | 'nothing_to_synthesise' | 'safety_message';
   proposal: SynthesisProposal;
 }
 
@@ -173,6 +174,9 @@ export function buildSynthesisTask(input: SynthesisInput): InferenceTask {
 export async function synthesizeIntake(env: ApiEnv, accessToken: string, userId: string, input: SynthesisInput): Promise<SynthesisResult> {
   const fallback = (reason: SynthesisResult['fallbackReason']): SynthesisResult => ({ source: 'deterministic', fallbackReason: reason, proposal: deterministicProposal(input) });
   if (!input.catchAll?.trim() && !(input.suggestedAreas ?? []).length) return fallback('nothing_to_synthesise');
+  // The coach's safety check, here too: words about self-harm or an eating or health danger go to no model.
+  const { level } = assessSafety(input.catchAll ?? '');
+  if (level === 'crisis' || level === 'medical') return fallback('safety_message');
   const eligible = await hasEligibleRoute(env, accessToken, INTAKE_SYNTHESIS_ROUTE_REQUEST).catch(() => false);
   if (!eligible) return fallback('route_not_promoted');
   let timer: ReturnType<typeof setTimeout> | undefined;

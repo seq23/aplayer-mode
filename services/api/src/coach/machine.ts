@@ -3,10 +3,11 @@ import { normalizeMorningSequence } from '@apm/planning';
 import { buildExecutiveReview, type ExecutiveReview } from './executiveReview';
 import { MODE_LIBRARY, type ModeRequest, type ModeState } from './modes';
 import {
+  NEED_HELP_NOW_MESSAGE,
   assessSafety,
   CRISIS_MESSAGE,
   crisisResources,
-  MEDICAL_MESSAGE,
+  medicalMessage,
   medicalResources,
   THERAPY_SCOPE_NOTE,
   type SafetyLevel,
@@ -173,7 +174,7 @@ const closurePrompt = (allowDeeper: boolean): CoachPrompt => allowDeeper
   : { kind: 'question', text: 'We’ve gone as deep as one session should. Close coaching and begin your Morning Sequence?', options: [{ id: 'close_and_launch', label: 'Close and begin my Morning Sequence' }] };
 
 const sequencePrompt: CoachPrompt = { kind: 'confirm', text: SEQUENCE_CONFIRM, options: [{ id: 'sequence_done', label: 'Done' }] };
-const safetyPrompt: CoachPrompt = { kind: 'question', text: 'Are you safe right now?', options: [{ id: 'im_safe', label: 'I’m safe right now' }, { id: 'need_help_now', label: 'I need help now' }] };
+export const safetyPrompt: CoachPrompt = { kind: 'question', text: 'Are you safe right now?', options: [{ id: 'im_safe', label: 'I’m safe right now' }, { id: 'need_help_now', label: 'I need help now' }] };
 const afterSafePrompt: CoachPrompt = { kind: 'question', text: 'Would you like to open Today, or end here?', options: [{ id: 'open_today', label: 'Open Today' }, { id: 'end_session', label: 'End here' }] };
 const openTodayPrompt: CoachPrompt = { kind: 'question', text: 'Open Today and start your next move?', options: [{ id: 'open_today', label: 'Open Today' }] };
 const question = (text: string): CoachPrompt => ({ kind: 'question', text, options: [] });
@@ -288,7 +289,7 @@ export function decideTurn(current: CoachSessionState, input: CoachInput, contex
     return base(session, {
       step: 'safety_followup',
       reply: choice === 'need_help_now'
-        ? 'Please call or text 988 now (US), or your local emergency number if you are in immediate danger. If you are outside the US, findahelpline.com lists a free line near you.'
+        ? NEED_HELP_NOW_MESSAGE
         : CRISIS_MESSAGE,
       prompt: safetyPrompt,
       safety: { level: 'crisis', signals: [], resources: crisisResources(graph.identity.timezone) },
@@ -302,9 +303,9 @@ export function decideTurn(current: CoachSessionState, input: CoachInput, contex
     const crisis = safety.level === 'crisis';
     return base({ ...session, phase: 'safety_stop' }, {
       step: 'safety_stop',
-      reply: crisis ? CRISIS_MESSAGE : MEDICAL_MESSAGE,
+      reply: crisis ? CRISIS_MESSAGE : medicalMessage(safety.signals),
       prompt: safetyPrompt,
-      safety: { level: safety.level, signals: safety.signals, resources: crisis ? crisisResources(graph.identity.timezone) : medicalResources(graph.identity.timezone) },
+      safety: { level: safety.level, signals: safety.signals, resources: crisis ? crisisResources(graph.identity.timezone) : medicalResources(graph.identity.timezone, safety.signals) },
       closeSession: true,
     });
   }

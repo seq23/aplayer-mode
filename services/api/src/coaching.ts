@@ -36,6 +36,8 @@ interface CoachingSessionRow {
   deeper_rounds: number;
   engine: 'scripted' | 'model';
   started_at: string;
+  /** Written on every turn: the last time this chat was used. */
+  updated_at?: string;
 }
 
 export type CoachEngine = 'scripted' | 'model';
@@ -150,6 +152,12 @@ export function acceptModelSlot(input: {
 }
 
 /**
+ * The word lists answer first; this is for what slips past them. It keeps each slot's shape, so the
+ * reply is not thrown away by the checks below.
+ */
+export const CRISIS_INSTRUCTION = 'Crisis: if the person may be in danger now (suicide, self-harm, an overdose, not eating, violence at home, a medical emergency), do not coach. Point them to emergency help: call or text 988 in the United States, or their local emergency number, now. Keep the requested shape: a question stays one question that asks them to make that call now, and a closing step is "Call or text 988 now."';
+
+/**
  * The closing step is chosen by the model that read the conversation (her ask 23 Dec 2026): the
  * day's task stays the choice when it fits, and no word list decides what the person meant.
  */
@@ -195,6 +203,7 @@ export function buildCoachingSlotTask(input: {
       ...(personaOverlay ? [personaOverlay] : []),
       `Mode rules: ${MODE_LIBRARY[input.mode].rules.join(' ')}`,
       NO_CATCH_UP_INSTRUCTION,
+      CRISIS_INSTRUCTION,
       input.slot === 'question'
         ? 'Write exactly ONE short coaching question that ends with "?" and contains no other question. Do not synthesize yet.'
         : 'Write the synthesis and the next move as statements only — no questions. The server appends the closure choice, and prints nextMove under your text.',
@@ -289,6 +298,21 @@ async function enhanceWithModel(input: {
   return { turn, engine: 'scripted', modelSaw: true };
 }
 
+/** The calendar day where the person is; UTC when their timezone is missing or unreadable. */
+function localDay(at: number, timezone?: string): string {
+  try {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: timezone || 'UTC' }).format(at);
+  } catch {
+    return new Date(at).toISOString().slice(0, 10);
+  }
+}
+
+/** A chat still open on a later day says again that it is an AI; an unreadable last-used time counts as a later day. */
+function isNewDay(session: CoachingSessionRow, now: Date, timezone?: string): boolean {
+  const last = Date.parse(session.updated_at ?? '');
+  return session.turn_count > 0 && (Number.isNaN(last) || localDay(last, timezone) !== localDay(now.getTime(), timezone));
+}
+
 export async function coach(input: {
   env: ApiEnv;
   accessToken: string;
@@ -325,7 +349,10 @@ export async function coach(input: {
     mode, sessionId: session.id, turn: decided, personaId: input.personaId,
   });
   const confirmedContext = interviewContextForTurn(input.graph.coachingInterview, mode, scriptedOrEnhanced, message);
-  const turn = applyInterviewOpening(scriptedOrEnhanced, mode, confirmedContext);
+  const opened = applyInterviewOpening(scriptedOrEnhanced, mode, confirmedContext);
+  // On a new day the notice goes into the reply itself: the line at the top of the chat has scrolled away.
+  const newDay = isNewDay(session, now, input.graph.identity.timezone);
+  const turn = newDay ? { ...opened, reply: [opened.reply, coachSessionDisclosure(mode).text].filter(Boolean).join('\n') } : opened;
   assertCoachTurnContract(turn);
 
   const assistantText = [turn.reply, turn.prompt.text].filter(Boolean).join('\n');
@@ -372,7 +399,7 @@ export async function coach(input: {
       closureReady: nextSession.phase === 'closure_offered' || nextSession.phase === 'morning_sequence',
       nextAction: turn.nextMove,
       ...(input.personaId ? { personaId: input.personaId } : {}),
-      ...(session.turn_count === 0 ? { disclosure: coachSessionDisclosure(mode) } : {}),
+      ...(session.turn_count === 0 || newDay ? { disclosure: coachSessionDisclosure(mode) } : {}),
     },
   };
 }

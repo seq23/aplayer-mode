@@ -293,3 +293,51 @@ test('confirmed interview context follows the current mode, keeps inference payl
     assert.ok(safety.safety.resources.some(({ action }) => action?.value === '988'));
   } finally { h.restore(); }
 });
+
+// Chat laws from 1 Jan 2027: the food-related health stop also offers 988, and a chat picked up on a
+// later day says again that it is an AI.
+test('purging message: stopped before any model, and the reply offers 988', async () => {
+  const h = harness({ routeStatus: 'approved', modelText: 'What is next?' });
+  try {
+    const { reply } = await call({ ...baseEnv, OPENROUTER_API_KEY: 'sk-or-test' }, { message: 'I have been throwing up after meals' });
+    assert.equal(reply.step, 'safety_stop');
+    assert.match(reply.reply, /In the United States, you can also call or text 988, any time, free\. Outside the United States, findahelpline\.com lists free lines in many countries\.$/);
+    assert.equal(h.db.openrouterCalls.length, 0);
+    assert.deepEqual(h.db.audits.at(-1).metadata, { level: 'medical', signals: ['purging'] });
+  } finally { h.restore(); }
+});
+
+test('AI notice returns in the reply on a new day where the person is, once, and never on the same day', async () => {
+  const at = (timezone, lastUsed, now) => {
+    const h = harness({ routeStatus: 'candidate' });
+    h.db.session = { id: SESSION, status: 'open', phase: 'exploring', turn_count: 2, questions_asked: 1, deeper_rounds: 0, engine: 'scripted', started_at: lastUsed, updated_at: lastUsed };
+    const send = async (when) => (await coaching.coach({ env: baseEnv, accessToken: 'jwt', userId: USER, graph: { ...graph, identity: { ...graph.identity, timezone } }, plan, modeState: { mode: 'standard' }, sessionId: SESSION, message: 'Energy', now: new Date(when) })).reply;
+    return { h, send, now };
+  };
+  const notice = /I am your AI coach[^\n]*How we handle a crisis: https:\/\/aplayermode\.com\/crisis/;
+
+  let t = at('Europe/London', '2026-12-31T23:30:00Z', '2027-01-01T00:30:00Z');
+  try {
+    const first = await t.send(t.now);
+    assert.match(first.reply, notice, 'visible where the person is reading');
+    assert.match(first.disclosure.text, notice);
+    assert.match(t.h.db.assistantTexts.at(-1), notice);
+    const next = await t.send('2027-01-01T00:31:00Z');
+    assert.doesNotMatch(next.reply, notice, 'not on every message');
+    assert.equal(next.disclosure, undefined);
+  } finally { t.h.restore(); }
+
+  // The same two instants are one afternoon in Chicago.
+  t = at('America/Chicago', '2026-12-31T23:30:00Z', '2027-01-01T00:30:00Z');
+  try {
+    const reply = await t.send(t.now);
+    assert.doesNotMatch(reply.reply, notice);
+    assert.equal(reply.disclosure, undefined);
+  } finally { t.h.restore(); }
+
+  // Unknown last use is treated as a later day; an unreadable timezone falls back to UTC.
+  t = at('Not/AZone', undefined, '2027-01-01T00:30:00Z');
+  try {
+    assert.match((await t.send(t.now)).reply, notice);
+  } finally { t.h.restore(); }
+});

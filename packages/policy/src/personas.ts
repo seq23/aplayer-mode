@@ -8,6 +8,8 @@
  * financial advice.
  */
 
+import { CRISIS_PAGE_LINE } from './crisis.js';
+
 export const CINDY_PERSONA_ID = 'cindy_mercer' as const;
 
 /**
@@ -56,9 +58,9 @@ export const COACH_AI_SHORT_LINE = coachAiShortLine('Cindy');
 export const CRISIS_LINE_NUMBER = '988';
 export const MINDSET_COACH_MODES: ReadonlyArray<string> = ['recovery'];
 export const MINDSET_COACH_DISCLOSURE =
-  'I am your behavioral mindset coach, and I am an AI coach, not a therapist or clinician. This is not therapy: I do not diagnose or treat anything. If you are in crisis, call or text 988 (US).';
+  `I am your behavioral mindset coach, and I am an AI coach, not a therapist or clinician. This is not therapy: I do not diagnose or treat anything. If you are in crisis, call or text 988 (US). ${CRISIS_PAGE_LINE}`;
 export const COACH_CHAT_DISCLOSURE =
-  'I am your AI coach, not a therapist or clinician, and this is not therapy. If you are in crisis, call or text 988 (US).';
+  `I am your AI coach, not a therapist or clinician, and this is not therapy. If you are in crisis, call or text 988 (US). ${CRISIS_PAGE_LINE}`;
 
 export interface CoachSessionDisclosure {
   text: string;

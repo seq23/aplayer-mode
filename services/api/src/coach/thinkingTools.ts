@@ -13,7 +13,7 @@ import {
   assessSafety,
   CRISIS_MESSAGE,
   crisisResources,
-  MEDICAL_MESSAGE,
+  medicalMessage,
   medicalResources,
   THERAPY_SCOPE_NOTE,
   type SafetyLevel,
@@ -757,13 +757,13 @@ export function runThinkingTool(input: ThinkingToolInput, context: ThinkingToolC
       ok: true,
       safetyStop: true,
       tool: input.tool,
-      message: crisis ? CRISIS_MESSAGE : MEDICAL_MESSAGE,
+      message: crisis ? CRISIS_MESSAGE : medicalMessage(safety.signals),
       safety: {
         level: safety.level,
         signals: safety.signals,
         resources: crisis
           ? crisisResources(graph.identity.timezone)
-          : medicalResources(graph.identity.timezone),
+          : medicalResources(graph.identity.timezone, safety.signals),
       },
     };
   }
@@ -829,11 +829,11 @@ export function validateNextActionSave(input: {
       ok: false,
       status: 409,
       error: 'safety_stop',
-      message: crisis ? CRISIS_MESSAGE : MEDICAL_MESSAGE,
+      message: crisis ? CRISIS_MESSAGE : medicalMessage(safety.signals),
       safety: {
         level: safety.level,
         signals: safety.signals,
-        resources: crisis ? crisisResources(input.timezone) : medicalResources(input.timezone),
+        resources: crisis ? crisisResources(input.timezone) : medicalResources(input.timezone, safety.signals),
       },
     };
   }
