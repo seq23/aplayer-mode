@@ -6,7 +6,7 @@ import {
   assessSafety,
   CRISIS_MESSAGE,
   crisisResources,
-  MEDICAL_MESSAGE,
+  medicalMessage,
   medicalResources,
   THERAPY_SCOPE_NOTE,
   type SafetyLevel,
@@ -302,9 +302,9 @@ export function decideTurn(current: CoachSessionState, input: CoachInput, contex
     const crisis = safety.level === 'crisis';
     return base({ ...session, phase: 'safety_stop' }, {
       step: 'safety_stop',
-      reply: crisis ? CRISIS_MESSAGE : MEDICAL_MESSAGE,
+      reply: crisis ? CRISIS_MESSAGE : medicalMessage(safety.signals),
       prompt: safetyPrompt,
-      safety: { level: safety.level, signals: safety.signals, resources: crisis ? crisisResources(graph.identity.timezone) : medicalResources(graph.identity.timezone) },
+      safety: { level: safety.level, signals: safety.signals, resources: crisis ? crisisResources(graph.identity.timezone) : medicalResources(graph.identity.timezone, safety.signals) },
       closeSession: true,
     });
   }

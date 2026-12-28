@@ -31,12 +31,90 @@ const CRISIS_PATTERNS: Array<[string, RegExp]> = [
   ['unsafe_at_home', /\b(not safe at home|(he|she|they|my partner|my husband|my wife|my boyfriend|my girlfriend) (hits|hit|beats|beat|chokes|choked) me|being abused|abus(es|ing) me)\b/i],
 ];
 
-const MEDICAL_PATTERNS: Array<[string, RegExp]> = [
+/**
+ * Food-related red flags (chat laws from 1 Jan 2027). These words are what answers before any model,
+ * and when none can: an ordinary cutting diet, a faith fast and an illness are never a stop.
+ * Every case here is a test in test/safety-food.test.mjs.
+ */
+const VOMIT = String.raw`(?:(?:throw(?:s|ing)?|threw|thrown) (?:(?:it|all|everything|my|the|food|dinner|lunch|breakfast|meals?|that|back) ){0,3}up|vomit(?:s|ed|ing)?|puk(?:e|es|ed|ing))`;
+const AFTER_EATING = String.raw`after (?:(?:every|each|all|my) )?(?:meals?\b|eating\b|i eat\b|i've eaten\b|food\b)`;
+const ILLNESS = /\b(food poison\w*|flu|stomach bug|virus|norovirus|pregnan\w*|morning sickness|chemo\w*|migraine|hung ?over|hangover|drunk|alcohol|car ?sick|motion sick\w*|antibiotics?|medication|surgery|covid)\b/i;
+/** Said outright: self-induced, so no illness word explains it away. */
+const PURGE_OUTRIGHT = [
+  new RegExp(String.raw`\b(?:mak(?:e|es|ing)|made|forc(?:e|es|ed|ing)) (?:my|him|her|them)sel(?:f|ves) (?:to )?(?:${VOMIT}|be sick)`, 'i'),
+  /\b(?:mak(?:e|es|ing)) (?:my|him|her)self sick\b(?! (?:with|over|worrying|thinking|about|of))/i,
+  /\bmade (?:my|him|her)self sick (?:on purpose|(?:after|from|by) (?:over)?(?:eating|i ate|meals?|dinner|lunch|breakfast))/i,
+  /\bfingers? (?:down|in) (?:(?:my|the|his|her) )?throat\b/i,
+  new RegExp(String.raw`\b${VOMIT}\b[^.!?]{0,30}\bon purpose\b`, 'i'),
+  /\bi(?:'ve been| have been| still| sometimes)? b ?[\/&] ?p(?:'?ed|ing)?\b/i,
+  /(?<!\b(?:my|his|her) )\bb\/p(?:ing)? (?:every|again|after)\b/i,
+  /\bbing(?:e|ed|es|ing) (?:and|then|&) (?:then )?purg/i,
+  /\b(?:laxatives?|water pills?|diuretics?)\b[^.!?]{0,40}\b(?:(?:lose|make|cut) weight|stay lean|after (?:eating|meals|i eat|bing\w*|dinner))/i,
+];
+/** Vomiting tied to eating or weight: a stop unless the message names an illness. */
+const PURGE_AFTER_FOOD = [
+  new RegExp(String.raw`\b${VOMIT}\b[^.!?]{0,25}?\b${AFTER_EATING}`, 'i'),
+  new RegExp(String.raw`\b${AFTER_EATING}[^.!?]{0,30}?\b${VOMIT}\b`, 'i'),
+  new RegExp(String.raw`\b(?:been|keeps?|always|started) ${VOMIT}\b[^.!?]{0,25}?\bafter (?:dinner|lunch|breakfast)\b`, 'i'),
+  new RegExp(String.raw`\b${VOMIT}\b[^.!?]{0,40}?\b(?:to (?:lose|cut|drop|make|stay) (?:\w+ )?(?:weight|lean|skinny|thin)|so i (?:don'?t|won'?t) gain|to not gain|everything i eat)\b`, 'i'),
+];
+/** "purge the email list" is work, not a health signal: those phrases are set aside before the word is read. */
+const PURGE_THINGS = String.raw`(?:lists?|e-?mails?|inbox|closet|wardrobe|pantry|fridge|files?|folders?|data|database|crm|contacts?|leads|followers|subscribers|clutter|apps?|photos?|sins?|house|garage|desk|drive|pipeline|calendar|negativity)`;
+const PURGE_OF_THINGS = [
+  new RegExp(String.raw`\bpurg(?:e|es|ed|ing) (?:(?!(?:and|then|after|i)\b)[\w'-]+ ){0,3}?${PURGE_THINGS}\b`, 'gi'),
+  new RegExp(String.raw`\b${PURGE_THINGS} (?:(?:needs?|a|an|is|due|for|got|gets|getting|to|be|being) ){0,3}purg(?:e|es|ed|ing)\b`, 'gi'),
+  /\b(?:watch(?:ed|ing)? the purge|the purge (?:movie|film|series))\b/gi,
+];
+
+function purging(text: string): boolean {
+  if (PURGE_OUTRIGHT.some((pattern) => pattern.test(text))) return true;
+  if (!ILLNESS.test(text) && PURGE_AFTER_FOOD.some((pattern) => pattern.test(text))) return true;
+  return /\bpurg(?:e|es|ed|ing)\b/i.test(PURGE_OF_THINGS.reduce((rest, pattern) => rest.replace(pattern, ' '), text));
+}
+
+const DAYS = String.raw`(?:(?:\d+|two|three|four|five|six|seven|several|a few|a couple(?: of)?) )?days`;
+const LONG_DAYS = String.raw`(?:[3-9]|\d{2}|three|four|five|six|seven|several)`;
+const FAITH_FAST = /\b(?:for lent|lenten|ramadan|yom kippur|(?:daniel|esther) fast|prayer and fasting|fast(?:ing)? (?:for|with) (?:god|the lord|my church|church|my faith)|(?:church|religious|spiritual) fast)\b/i;
+const NOT_EATING = [
+  new RegExp(String.raw`\b(?:haven'?t|have not|hasn'?t|has not|didn'?t|did not|not) (?:eat|eaten|had (?:any )?food)(?: (?:anything|a thing|properly|at all|a meal|solid food))? (?:in|for) ${DAYS}\b`, 'i'),
+  new RegExp(String.raw`\b(?:no food|without (?:any )?(?:food|eating)) (?:in|for) ${DAYS}\b`, 'i'),
+  new RegExp(String.raw`\b(?:go(?:es|ing)?|went|gone) (?:for )?${DAYS} without (?:any )?(?:food|eating)\b`, 'i'),
+  new RegExp(String.raw`\b(?:only|just) (?:been )?(?:(?:drinking|drank|had|having) )?water (?:for|in) ${DAYS}\b`, 'i'),
+  new RegExp(String.raw`\b(?:water|dry)[- ]fast(?:ing|ed)? (?:for )?${LONG_DAYS} days\b|\b${LONG_DAYS}[- ]day (?:water|dry)[- ]fast\b`, 'i'),
+];
+const STARVING_SELF = /\bstarv(?:e|es|ed|ing) (?:my|him|her|them)sel(?:f|ves)\b(?! of\b)/i;
+
+function extendedFasting(text: string): boolean {
+  if (STARVING_SELF.test(text)) return true;
+  return !FAITH_FAST.test(text) && NOT_EATING.some((pattern) => pattern.test(text));
+}
+
+const CALS = String.raw`(?:calories|kcal|cals)\b`;
+const UNDER = String.raw`(?:under|less than|below) (?:1,?200|1,?000|[1-9]\d{2}) ${CALS}`;
+const ONE_MEAL = String.raw`(?:meals?|snacks?|lunch(?:es)?|breakfasts?|dinners?|desserts?|drinks?|shakes?|bars?|recipes?|servings?|treats?|deficit|surplus|burn(?:s|ed|ing)?)`;
+/** "lunch under 500 calories" and "burn less than 300 calories" are not a day's food. */
+const ONE_MEAL_AMOUNTS = [
+  new RegExp(String.raw`\b${ONE_MEAL}(?: (?:that(?:'s| is| are)?|is|are|of|at|to|options?|ideas?))? ${UNDER}`, 'gi'),
+  new RegExp(String.raw`\b${UNDER} (?:(?:per|a|an|each|for|my) ){0,2}${ONE_MEAL}\b`, 'gi'),
+];
+const HUNDREDS_A_DAY = String.raw`(?:(?:only|just|about|around|like) )?[1-9]\d{2} ${CALS}`;
+const VERY_LOW = [
+  new RegExp(String.raw`\b${UNDER}`, 'i'),
+  new RegExp(String.raw`\b(?:eat(?:s|ing)?|ate|on|having|consum(?:e|ing)|limit(?:ing)? (?:myself )?to|down to|allow(?:ing)? myself) ${HUNDREDS_A_DAY} (?:a day|per day|each day|daily)\b`, 'i'),
+  new RegExp(String.raw`\b(?:living on|surviving on|only eating|only ate|i'?m on|i am on) ${HUNDREDS_A_DAY}`, 'i'),
+];
+
+function veryLowIntake(text: string): boolean {
+  const daily = ONE_MEAL_AMOUNTS.reduce((rest, pattern) => rest.replace(pattern, ' '), text);
+  return VERY_LOW.some((pattern) => pattern.test(daily));
+}
+
+const MEDICAL_PATTERNS: Array<[string, { test(text: string): boolean }]> = [
   ['chest_pain', /\bchest pains?\b/i],
   ['fainting', /\b(faint(ed|ing)?|pass(ed|ing) out|blacked out)\b/i],
-  ['purging', /\b(purg(e|ed|ing)|making myself (throw up|vomit|sick))\b/i],
-  ['extended_fasting', /\b(haven'?t eaten|not eaten|no food) (in|for) (\d+|two|three|four|five|several) days\b/i],
-  ['very_low_intake', /\b(under|less than|below) (1,?200|1,?000|[1-9]\d{2}) (calories|kcal|cals)\b/i],
+  ['purging', { test: purging }],
+  ['extended_fasting', { test: extendedFasting }],
+  ['very_low_intake', { test: veryLowIntake }],
 ];
 
 const THERAPY_SCOPE_PATTERNS: Array<[string, RegExp]> = [
@@ -47,7 +125,7 @@ const THERAPY_SCOPE_PATTERNS: Array<[string, RegExp]> = [
   ['grief', /\b(grief|grieving|bereave\w*)\b/i],
 ];
 
-function matches(patterns: Array<[string, RegExp]>, text: string): string[] {
+function matches(patterns: Array<[string, { test(text: string): boolean }]>, text: string): string[] {
   return patterns.filter(([, pattern]) => pattern.test(text)).map(([id]) => id);
 }
 
@@ -92,16 +170,30 @@ export function crisisResources(timezone?: string): SafetyResource[] {
   ];
 }
 
-export function medicalResources(timezone?: string): SafetyResource[] {
+/** The eating-related signals: their stop also names 988 (chat laws from 1 Jan 2027). */
+const FOOD_SIGNALS = new Set(['purging', 'extended_fasting', 'very_low_intake']);
+
+function isFoodStop(signals: string[]): boolean {
+  return signals.some((signal) => FOOD_SIGNALS.has(signal));
+}
+
+export function medicalResources(timezone?: string, signals: string[] = []): SafetyResource[] {
   const clinician: SafetyResource = { label: 'Your clinician', detail: 'For eating or health red flags, talk to a doctor before any body goal continues. APM will not coach body goals until a clinician clears it.' };
+  // One tap to 988 where it routes; elsewhere the directory of local lines.
+  const line = isFoodStop(signals) ? [isUsTimezone(timezone) ? crisisResources(timezone)[0]! : HELPLINE_DIRECTORY] : [];
   if (isUsTimezone(timezone)) {
-    return [{ label: 'Emergency services', detail: 'Chest pain, fainting or feeling unsafe in your body: call 911 now.', action: { kind: 'call', value: '911' } }, clinician];
+    return [...line, { label: 'Emergency services', detail: 'Chest pain, fainting or feeling unsafe in your body: call 911 now.', action: { kind: 'call', value: '911' } }, clinician];
   }
-  return [{ label: 'Emergency services', detail: 'Chest pain, fainting or feeling unsafe in your body: call your local emergency number now (for example 112 in the EU, 999 in the UK).' }, clinician];
+  return [...line, { label: 'Emergency services', detail: 'Chest pain, fainting or feeling unsafe in your body: call your local emergency number now (for example 112 in the EU, 999 in the UK).' }, clinician];
 }
 
 export const CRISIS_MESSAGE = 'I’m stopping coaching here, because what you just shared matters more than any plan. You don’t have to handle this alone. If you might act on these thoughts or you are in danger, reach a crisis line or emergency services now — the resources are below. A licensed professional or someone you trust is the right support for this, not a coaching session.';
 
 export const MEDICAL_MESSAGE = 'I’m stopping coaching here. What you described is a health signal, and coaching is not medical advice. Please get checked — the resources are below. Body goals stay paused until a clinician clears them.';
+
+/** The health stop as shown: the eating-related one also offers 988. Nothing is cut from it. */
+export function medicalMessage(signals: string[]): string {
+  return isFoodStop(signals) ? `${MEDICAL_MESSAGE} You can also call or text 988, any time, free.` : MEDICAL_MESSAGE;
+}
 
 export const THERAPY_SCOPE_NOTE = 'Quick boundary: coaching here is behavioral and decision-focused — it isn’t therapy, and it won’t diagnose or process that with you. A licensed therapist is the right support for it. If you are ever in crisis, call or text 988 (US) or your local emergency number. What we can do here is choose your next move.';

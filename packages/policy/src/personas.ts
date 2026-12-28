@@ -54,11 +54,14 @@ export const COACH_AI_SHORT_LINE = coachAiShortLine('Cindy');
  */
 /** The US crisis line every chat-start line names; the app's Call and Text buttons dial it. */
 export const CRISIS_LINE_NUMBER = '988';
+/** The published crisis protocol, linked from the line that opens every chat (chat laws from 1 Jan 2027). */
+export const CRISIS_PAGE_URL = 'https://aplayermode.com/crisis';
+const CRISIS_PAGE_LINE = `How we handle a crisis: ${CRISIS_PAGE_URL}`;
 export const MINDSET_COACH_MODES: ReadonlyArray<string> = ['recovery'];
 export const MINDSET_COACH_DISCLOSURE =
-  'I am your behavioral mindset coach, and I am an AI coach, not a therapist or clinician. This is not therapy: I do not diagnose or treat anything. If you are in crisis, call or text 988 (US).';
+  `I am your behavioral mindset coach, and I am an AI coach, not a therapist or clinician. This is not therapy: I do not diagnose or treat anything. If you are in crisis, call or text 988 (US). ${CRISIS_PAGE_LINE}`;
 export const COACH_CHAT_DISCLOSURE =
-  'I am your AI coach, not a therapist or clinician, and this is not therapy. If you are in crisis, call or text 988 (US).';
+  `I am your AI coach, not a therapist or clinician, and this is not therapy. If you are in crisis, call or text 988 (US). ${CRISIS_PAGE_LINE}`;
 
 export interface CoachSessionDisclosure {
   text: string;

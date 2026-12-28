@@ -62,7 +62,7 @@ import { CoachMediaRefused, coachMediaRefusalResponse, limiterAllows, PaidCallRe
 import { LAUNCH_UPDATES_ORIGINS, launchUpdatesSignup } from './launchUpdates';
 import { COACH_CHOICES } from './coach/machine';
 import { runThinkingTool, THINKING_TOOL_KEYS, validateNextActionSave } from './coach/thinkingTools';
-import { assessSafety, CRISIS_MESSAGE, crisisResources, MEDICAL_MESSAGE, medicalResources } from './coach/safety';
+import { assessSafety, CRISIS_MESSAGE, crisisResources, medicalMessage, medicalResources } from './coach/safety';
 import {
   confirmDebriefMilestoneProgress,
   confirmDebriefPromise,
@@ -1395,8 +1395,8 @@ async function checkDebriefSafety(
     safety: {
       level: assessment.level,
       signals: assessment.signals,
-      message: assessment.level === 'crisis' ? CRISIS_MESSAGE : MEDICAL_MESSAGE,
-      resources: assessment.level === 'crisis' ? crisisResources(timezone) : medicalResources(timezone),
+      message: assessment.level === 'crisis' ? CRISIS_MESSAGE : medicalMessage(assessment.signals),
+      resources: assessment.level === 'crisis' ? crisisResources(timezone) : medicalResources(timezone, assessment.signals),
     },
     disclosure: coachSessionDisclosure('standard'),
   };
@@ -2292,8 +2292,8 @@ app.post('/v1/apm/coach/next-sale/opportunities', nextSaleBodyLimit, async (c) =
       safetyStop: true,
       safety: {
         level: safety.level,
-        message: safety.level === 'crisis' ? CRISIS_MESSAGE : MEDICAL_MESSAGE,
-        resources: safety.level === 'crisis' ? crisisResources(timezone) : medicalResources(timezone),
+        message: safety.level === 'crisis' ? CRISIS_MESSAGE : medicalMessage(safety.signals),
+        resources: safety.level === 'crisis' ? crisisResources(timezone) : medicalResources(timezone, safety.signals),
       },
       disclosure: coachSessionDisclosure('standard'),
     });
@@ -2347,8 +2347,8 @@ app.patch('/v1/apm/coach/next-sale/opportunities/:id', nextSaleBodyLimit, async 
       safetyStop: true,
       safety: {
         level: safety.level,
-        message: safety.level === 'crisis' ? CRISIS_MESSAGE : MEDICAL_MESSAGE,
-        resources: safety.level === 'crisis' ? crisisResources(timezone) : medicalResources(timezone),
+        message: safety.level === 'crisis' ? CRISIS_MESSAGE : medicalMessage(safety.signals),
+        resources: safety.level === 'crisis' ? crisisResources(timezone) : medicalResources(timezone, safety.signals),
       },
       disclosure: coachSessionDisclosure('standard'),
     });

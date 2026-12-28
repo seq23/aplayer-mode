@@ -97,7 +97,8 @@ test('chat start: every coaching role says AI, not a therapist or clinician, and
   }
   assert.equal(coachSessionDisclosure('recovery').text, MINDSET_COACH_DISCLOSURE, 'Recovery is the mindset role');
   assert.equal(coachSessionDisclosure('standard').text, COACH_CHAT_DISCLOSURE);
-  assert.equal(COACH_CHAT_DISCLOSURE, 'I am your AI coach, not a therapist or clinician, and this is not therapy. If you are in crisis, call or text 988 (US).');
+  assert.equal(COACH_CHAT_DISCLOSURE, 'I am your AI coach, not a therapist or clinician, and this is not therapy. If you are in crisis, call or text 988 (US). How we handle a crisis: https://aplayermode.com/crisis');
+  assert.match(MINDSET_COACH_DISCLOSURE, /988 \(US\)\. How we handle a crisis: https:\/\/aplayermode\.com\/crisis$/);
   assert.equal(CRISIS_LINE_NUMBER, '988');
 });
 
