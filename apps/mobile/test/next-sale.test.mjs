@@ -154,7 +154,8 @@ test('preview server runs the complete Part 3 lifecycle: hidden for parent by de
     const food = await preview.previewRequest(path, { method, body: JSON.stringify({ requestId: '11111111-1111-4111-8111-111111118199', alias: 'Maple', relationshipKind: 'prospect', offer: 'Trial', status: 'open', signalType: 'explicit_buyer_interest', latestBuyerAction: 'I keep throwing up after meals', evidenceDate: asOf, expectedVersion: 1 }) });
     assert.equal(food.safetyStop, true);
     assert.match(food.safety.message, /988, any time, free\.$/);
-    assert.equal(food.safety.resources[0].action.value, '988');
+    // The sample account takes the machine's timezone: 988 in the US, the helpline directory elsewhere.
+    assert.ok(['988', 'https://findahelpline.com'].includes(food.safety.resources[0].action?.value), 'a food line comes first');
   }
 
   // 5. Save next action idempotently

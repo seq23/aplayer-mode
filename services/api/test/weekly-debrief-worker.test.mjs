@@ -440,6 +440,7 @@ test('a typed due day in Auckland is saved at the member\'s own noon that day, n
 
 test('an eating-danger message in a weekly promise offers 988 and saves nothing', async () => {
   const h = harness({ timezone: 'America/Chicago', legacyReview: true });
+  const before = h.store.commitments.length;
   try {
     const body = await (await h.request('/v1/reviews/weekly/promises', {
       method: 'POST',
@@ -448,7 +449,7 @@ test('an eating-danger message in a weekly promise offers 988 and saves nothing'
     assert.equal(body.safetyStop, true);
     assert.match(body.safety.message, /988, any time, free\.$/);
     assert.equal(body.safety.resources[0].action.value, '988');
-    assert.equal(h.store.commitments.length, 0);
+    assert.equal(h.store.commitments.length, before, 'nothing saved');
   } finally {
     h.restore();
   }
