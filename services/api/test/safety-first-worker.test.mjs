@@ -34,7 +34,7 @@ function harness({ auth = 'ok', database = 'down', ageConfirmed = true } = {}) {
     const json = (v, status = 200) => new Response(JSON.stringify(v), { status, headers: { 'content-type': 'application/json' } });
     if (href.endsWith('/auth/v1/user')) return auth === 'ok' ? json({ id: USER }) : json({ message: 'down' }, 500);
     if (href.includes('/rest/v1/rpc/apm_my_consents')) return json({ ageConfirmedAt: ageConfirmed ? '2026-10-08T00:00:00Z' : null, healthData: null });
-    if (href.startsWith('https://openrouter.ai/') || href.includes('anthropic.com')) { calls.model += 1; return json({}, 500); }
+    if (['openrouter.ai', 'api.anthropic.com'].includes(new URL(href).hostname)) { calls.model += 1; return json({}, 500); }
     if (database === 'hang') return new Promise(() => {});
     if ((init.method ?? 'GET') !== 'GET') calls.writes += 1;
     return json({ message: 'down' }, 500);
