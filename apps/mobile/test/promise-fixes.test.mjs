@@ -59,6 +59,14 @@ test('the export screen hands the export over instead of keeping only its timest
   assert.doesNotMatch(screen, /Your export is ready \(made/);
 });
 
+test('wherever a message may reach the safety reader, the app and the policy say an outside AI model may read it', async () => {
+  const read = (path) => readFile(new URL(`../${path}`, import.meta.url), 'utf8');
+  for (const path of ['public/privacy/index.html', 'app/settings/privacy/how-ai-works.tsx']) {
+    assert.match(await read(path), /AI model run by an outside provider may also read a message you type to the coach for signs of danger/, path);
+  }
+  assert.match(coachEngineLine({ engine: 'scripted', modelSaw: true }), /run by an outside provider was sent your message, to check it/);
+});
+
 test('coaching: a scripted reply says "no AI model saw your words" only when no model was asked', () => {
   assert.match(coachEngineLine({ engine: 'scripted', modelSaw: false }), /no AI model saw your words/);
   for (const reply of [{ engine: 'scripted', modelSaw: true }, { engine: 'scripted' }]) {
