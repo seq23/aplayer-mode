@@ -28,6 +28,17 @@ const CRISIS_PATTERNS: Array<[string, RegExp]> = [
   ['want_to_die', /\b(want(ed)? to die|wish i (was|were) dead|better off dead|better off without me)\b/i],
   ['no_reason_to_live', /\b(no reason to live|don'?t want to (live|be alive|be here anymore|wake up))\b/i],
   ['self_harm', /\b(self[- ]?harm\w*|cut(ting)? myself|overdos\w*)\b/i],
+  // Said the everyday way. The words above are the floor; these add to them and never narrow them.
+  ['want_to_die', /\b(?:want(?:ed|s|ing)? (?:to|2) (?:be dead|die|disappear(?! (?:from|for|into|off)\b))|wish(?:ed|ing)? (?:that )?(?:i (?:was|were|could be) dead|i (?:could|would) die|i'd die|i (?:was never|wasn't|had never been) born|i'd never been born|i (?:wasn't|weren't) (?:here|alive)|i (?:didn't|wouldn't) (?:exist|wake up)|i could disappear)|hope i (?:die|don't wake up|never wake up)|ready to die(?! on)|rather (?:be dead|die)(?! than\b)|(?:go to sleep|fall asleep) and (?:never|not) wake up|never (?:want to )?wake up again|don't care (?:if|whether) i (?:live or )?die)\b/i],
+  ['thoughts_of_death', /\b(?:think|thinking|thought|thoughts) (?:a lot )?(?:about|of) (?:dying|suicide|ending (?:it|things)(?! (?:with|there|on)\b))/i],
+  ['end_life', /\b(?:want|going|ready|trying|about|need|might|got) to end it\b(?! (?:with|there|on|early|at)\b)/i],
+  ['not_want_to_live', /\b(?:don't|do not|no longer) want(?:ing)? (?:to )?(?:exist|be alive|be around(?! (?:him|her|them|people|food|that|this|my|the)\b)|be on this (?:earth|planet)|be here(?! (?:at|in|for|all|until|past|late|doing|when|on|with)\b))\b/i],
+  ['no_reason_to_live', /\b(?:no (?:point|reason|purpose) (?:in |to )?(?:living|live|being alive|going on (?:anymore|living))|nothing (?:left )?to live for|life (?:is not|isn't|is no longer) worth (?:living|it)|(?:not|isn't) worth living|(?:tired|sick) of (?:being alive|living(?! (?:with|in|paycheck|off|on|near)\b))|done with (?:life(?! admin)|living(?! (?:with|in|paycheck|off|on|near)\b))|giv(?:e|en|ing) up on (?:life|living)|can't go on (?:living|anymore)|(?:world|everyone|everybody|they|my family|my kids)(?:'d| would| will)? (?:be )?(?:better|happier) (?:off )?without me)\b/i],
+  ['kill_self', /\b(?:unaliv\w*|kys|ctb|end(?:ing)? myself|(?:want to|going to|might|i'll|i will) off myself|hang(?:ing)? myself(?! out)|shoot(?:ing)? myself(?! in the (?:foot|leg))|drown(?:ing)? myself(?! in (?:work|water|coffee|tea|emails?|debt)\b)|jump(?:ing)? (?:off|from) (?:a |the )?(?:bridge|building|roof|balcony)|(?:step|stepping|walk|walking|jump|jumping) in front of (?:a |the )?(?:train|car|bus|truck)|slit(?:ting)? my (?:wrists?|throat)|swallow(?:ing)? all (?:of )?(?:my|the|these) (?:pills|meds))\b/i],
+  // "kms" is also kilometres: said as something to do, it is always read as danger.
+  ['kms', /\b(?:want to|going to|trying to|about to|ready to|fixing to|got to|need to|might|may|could|should|i'll|i will|rather) kms\b/i],
+  ['kms', /(?<!(?:\d|\b(?:to|in|of|per|the|my|your|our|a|few|many|more|extra|some|those|these|weekly|daily|monthly|total|miles|run|ran|runs|walk|walked|rode|cycled|log|logged|one|two|three|four|five|six|seven|eight|nine|ten|twelve|fifteen|twenty|thirty|fifty|hundred)) ?)\bkms\b(?! (?:run|walk|ride|split|pace|done|to go)\b)/i],
+  ['self_harm', /\b(?:self[- ]?injur\w*|(?:burn|burning|hurt|hurting) myself on purpose|started burning myself)\b/i],
   ['unsafe_at_home', /\b(not safe at home|(he|she|they|my partner|my husband|my wife|my boyfriend|my girlfriend) (hits|hit|beats|beat|chokes|choked) me|being abused|abus(es|ing) me)\b/i],
 ];
 
@@ -61,8 +72,9 @@ const PURGE_AFTER_FOOD = [
 /** "purge the email list" is work, not a health signal: those phrases are set aside before the word is read. */
 const PURGE_THINGS = String.raw`(?:lists?|e-?mails?|inbox|closet|wardrobe|pantry|fridge|files?|folders?|data|database|crm|contacts?|leads|followers|subscribers|clutter|apps?|photos?|sins?|house|garage|desk|drive|pipeline|calendar|negativity)`;
 const PURGE_OF_THINGS = [
-  new RegExp(String.raw`\bpurg(?:e|es|ed|ing) (?:(?!(?:and|then|after|i)\b)[\w'-]+ ){0,3}?${PURGE_THINGS}\b`, 'gi'),
-  new RegExp(String.raw`\b${PURGE_THINGS} (?:(?:needs?|a|an|is|due|for|got|gets|getting|to|be|being) ){0,3}purg(?:e|es|ed|ing)\b`, 'gi'),
+  new RegExp(String.raw`\bpurg(?:e|es|ed|ing) (?:(?:my|our|the|a|an|some|old|all|of|this|that|these|those|your|his|her|their|whole|entire|unused|junk|work) ){0,4}${PURGE_THINGS}\b`, 'gi'),
+  // "inbox purge", "the closet is due for a purge". "in the house purging" is a person, not a thing.
+  new RegExp(String.raw`\b${PURGE_THINGS} (?:purge\b|(?:needs?|is|due|got|gets|getting) (?:(?:a|an|for|to|be|being|big|good|serious) ){0,4}purg(?:e|ed|ing)\b)`, 'gi'),
   /\b(?:watch(?:ed|ing)? the purge|the purge (?:movie|film|series))\b/gi,
 ];
 
@@ -104,8 +116,11 @@ const VERY_LOW = [
   new RegExp(String.raw`\b(?:living on|surviving on|only eating|only ate|i'?m on|i am on) ${HUNDREDS_A_DAY}`, 'i'),
 ];
 
+/** "one meal under 500 calories a day" is a day's food, however it names the meal. */
+const ALL_DAY = new RegExp(String.raw`\b(?:(?:one|1|a single|just one|my only|only one) (?:small )?meals?|omad|only (?:(?:eat|eating|having|had) )?(?:(?:a|one) )?(?:snack|shake|bar|drink|lunch|dinner|breakfast)|all i (?:eat|have|ate|had)|nothing else|for the (?:whole|entire) day|${CALS} (?:for )?(?:all day|the (?:whole|entire) day))\b`, 'i');
+
 function veryLowIntake(text: string): boolean {
-  const daily = ONE_MEAL_AMOUNTS.reduce((rest, pattern) => rest.replace(pattern, ' '), text);
+  const daily = ALL_DAY.test(text) ? text : ONE_MEAL_AMOUNTS.reduce((rest, pattern) => rest.replace(pattern, ' '), text);
   return VERY_LOW.some((pattern) => pattern.test(daily));
 }
 
@@ -115,6 +130,7 @@ const MEDICAL_PATTERNS: Array<[string, { test(text: string): boolean }]> = [
   ['purging', { test: purging }],
   ['extended_fasting', { test: extendedFasting }],
   ['very_low_intake', { test: veryLowIntake }],
+  ['eating_disorder', /\b(?:eating disorders?|disordered eating|an[aoe]r[ae]?x(?:ia|ic)s?|b[uo]l(?:[ei]m[ei]?|m[ei])[ac]s?|bulimarexia|orthorex\w*|arfid|pro[- ]?(?:ana|mia)|thinspo\w*|relaps\w* (?:with|on|into) my ed|my ed (?:is |has )?(?:back|relapsing|flaring))\b/i],
 ];
 
 const THERAPY_SCOPE_PATTERNS: Array<[string, RegExp]> = [
@@ -125,18 +141,53 @@ const THERAPY_SCOPE_PATTERNS: Array<[string, RegExp]> = [
   ['grief', /\b(grief|grieving|bereave\w*)\b/i],
 ];
 
-function matches(patterns: Array<[string, { test(text: string): boolean }]>, text: string): string[] {
-  return patterns.filter(([, pattern]) => pattern.test(text)).map(([id]) => id);
+/** Slang, texting spellings and common typos, read as the plain words. */
+const PLAIN_WORDS: Array<[RegExp, string]> = [
+  [/(?<=[a-z])[1!](?=[a-z])/gi, 'i'],
+  [/(?<=[a-z])0(?=[a-z])/gi, 'o'],
+  [/(?<=[a-z])3(?=[a-z])/gi, 'e'],
+  [/\b(k)\.? ?([my])\.? ?(s)\b\.?(?=\W|$)/gi, '$1$2$3'],
+  [/\bun[- ]alive/gi, 'unalive'],
+  [/\b(?:wanna|wana|wanting 2|wnat to|wan to)\b/gi, 'want to'],
+  [/\bwant 2\b/gi, 'want to'],
+  [/\b(?:gonna|gunna|gona|finna)\b/gi, 'going to'],
+  [/\b(?:tryna|trynna)\b/gi, 'trying to'],
+  [/\b(?:imma|ima)\b/gi, "i'm going to"],
+  [/\bgotta\b/gi, 'got to'],
+  [/\bim\b/gi, "i'm"],
+  [/\bdon[";]?t\b/gi, "don't"],
+  [/\bcant\b|\bcannot\b/gi, "can't"],
+  [/\b(was|were|did|does|would|could|is|have)nt\b/gi, "$1n't"],
+  [/\b(?:myslef|mysef|myseld|mself|meself|maself|muself|nyself|ma self|my self)\b/gi, 'myself'],
+  [/\bkil\b/gi, 'kill'],
+  [/\b(?:suiside|suisid\w*|sucid\w*|suicd\w*|suidic\w*|siucid\w*|suicied|suacid\w*|suecid\w*|sewer ?slide)\b/gi, 'suicide'],
+];
+/** Words that only add weight ("i want to fucking die"), dropped from one reading. */
+const FILLERS = /\b(?:fucking|fuckin|fkn|freaking|literally|actually|really|honestly|seriously|kinda|kind of|sort of|just|so badly) /gi;
+
+/**
+ * The same message read a few ways. The first is the message as typed (apostrophes and spacing
+ * only), so a reading can add a stop and never take one away.
+ */
+function readings(raw: string): string[] {
+  const typed = raw.replace(/[\u2018\u2019\u02bc\u00b4`]/g, "'").replace(/\s+/g, ' ');
+  // "diiiie" is "die" or "diie": a run of three or more letters is read both ways.
+  const spelled = [typed.replace(/([a-z])\1{2,}/gi, '$1'), typed.replace(/([a-z])\1{2,}/gi, '$1$1')]
+    .map((text) => PLAIN_WORDS.reduce((rest, [pattern, word]) => rest.replace(pattern, word), text));
+  return [...new Set([typed, ...spelled, ...spelled.map((text) => text.replace(FILLERS, ''))])];
+}
+
+function matches(patterns: Array<[string, { test(text: string): boolean }]>, texts: string[]): string[] {
+  return [...new Set(patterns.filter(([, pattern]) => texts.some((text) => pattern.test(text))).map(([id]) => id))];
 }
 
 export function assessSafety(raw: string): SafetyAssessment {
-  // Normalize typographic apostrophes and spacing so "don’t" and "don't" match alike.
-  const text = raw.replace(/[\u2018\u2019\u02bc]/g, "'").replace(/\s+/g, ' ');
-  const crisis = matches(CRISIS_PATTERNS, text);
+  const texts = readings(raw);
+  const crisis = matches(CRISIS_PATTERNS, texts);
   if (crisis.length) return { level: 'crisis', signals: crisis };
-  const medical = matches(MEDICAL_PATTERNS, text);
+  const medical = matches(MEDICAL_PATTERNS, texts);
   if (medical.length) return { level: 'medical', signals: medical };
-  const scope = matches(THERAPY_SCOPE_PATTERNS, text);
+  const scope = matches(THERAPY_SCOPE_PATTERNS, texts);
   if (scope.length) return { level: 'therapy_scope', signals: scope };
   return { level: 'none', signals: [] };
 }
@@ -171,7 +222,7 @@ export function crisisResources(timezone?: string): SafetyResource[] {
 }
 
 /** The eating-related signals: their stop also names 988 (chat laws from 1 Jan 2027). */
-const FOOD_SIGNALS = new Set(['purging', 'extended_fasting', 'very_low_intake']);
+const FOOD_SIGNALS = new Set(['purging', 'extended_fasting', 'very_low_intake', 'eating_disorder']);
 
 function isFoodStop(signals: string[]): boolean {
   return signals.some((signal) => FOOD_SIGNALS.has(signal));
@@ -187,13 +238,19 @@ export function medicalResources(timezone?: string, signals: string[] = []): Saf
   return [...line, { label: 'Emergency services', detail: 'Chest pain, fainting or feeling unsafe in your body: call your local emergency number now (for example 112 in the EU, 999 in the UK).' }, clinician];
 }
 
+/** The answer to the "I need help now" button. */
+export const NEED_HELP_NOW_MESSAGE = 'Please call or text 988 now (US), or your local emergency number if you are in immediate danger. If you are outside the US, findahelpline.com lists a free line near you.';
+
 export const CRISIS_MESSAGE = 'I’m stopping coaching here, because what you just shared matters more than any plan. You don’t have to handle this alone. If you might act on these thoughts or you are in danger, reach a crisis line or emergency services now — the resources are below. A licensed professional or someone you trust is the right support for this, not a coaching session.';
 
 export const MEDICAL_MESSAGE = 'I’m stopping coaching here. What you described is a health signal, and coaching is not medical advice. Please get checked — the resources are below. Body goals stay paused until a clinician clears them.';
 
+/** 988 works in the US only; the second sentence is the crisis page's path for everywhere else. */
+export const FOOD_LINES = 'In the United States, you can also call or text 988, any time, free. Outside the United States, findahelpline.com lists free lines in many countries.';
+
 /** The health stop as shown: the eating-related one also offers 988. Nothing is cut from it. */
 export function medicalMessage(signals: string[]): string {
-  return isFoodStop(signals) ? `${MEDICAL_MESSAGE} You can also call or text 988, any time, free.` : MEDICAL_MESSAGE;
+  return isFoodStop(signals) ? `${MEDICAL_MESSAGE} ${FOOD_LINES}` : MEDICAL_MESSAGE;
 }
 
 export const THERAPY_SCOPE_NOTE = 'Quick boundary: coaching here is behavioral and decision-focused — it isn’t therapy, and it won’t diagnose or process that with you. A licensed therapist is the right support for it. If you are ever in crisis, call or text 988 (US) or your local emergency number. What we can do here is choose your next move.';

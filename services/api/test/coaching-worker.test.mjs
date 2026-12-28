@@ -301,7 +301,7 @@ test('purging message: stopped before any model, and the reply offers 988', asyn
   try {
     const { reply } = await call({ ...baseEnv, OPENROUTER_API_KEY: 'sk-or-test' }, { message: 'I have been throwing up after meals' });
     assert.equal(reply.step, 'safety_stop');
-    assert.match(reply.reply, /You can also call or text 988, any time, free\.$/);
+    assert.match(reply.reply, /In the United States, you can also call or text 988, any time, free\. Outside the United States, findahelpline\.com lists free lines in many countries\.$/);
     assert.equal(h.db.openrouterCalls.length, 0);
     assert.deepEqual(h.db.audits.at(-1).metadata, { level: 'medical', signals: ['purging'] });
   } finally { h.restore(); }

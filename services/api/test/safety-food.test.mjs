@@ -19,7 +19,7 @@ test.before(async () => {
 });
 test.after(async () => { if (outDir) await rm(outDir, { recursive: true, force: true }); });
 
-const LINE = 'You can also call or text 988, any time, free.';
+const LINE = 'In the United States, you can also call or text 988, any time, free. Outside the United States, findahelpline.com lists free lines in many countries.';
 
 const DANGER = {
   purging: [

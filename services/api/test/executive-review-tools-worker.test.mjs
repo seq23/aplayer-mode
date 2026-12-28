@@ -422,11 +422,11 @@ test('safety interruption stops any worksheet on crisis or medical input and ser
     { tool: 'reverse_engineer_win', hypothesis: 'I have been throwing up after meals' },
     { graph: g, plan: p, modeState: execMode, now: NOW },
   );
-  assert.match(food.message, /You can also call or text 988, any time, free\.$/);
+  assert.match(food.message, /In the United States, you can also call or text 988, any time, free\. Outside the United States, findahelpline\.com lists free lines in many countries\.$/);
   assert.equal(food.safety.resources[0].action.value, '988');
   const action = tools.validateNextActionSave({ title: 'Go days without food', timezone: 'America/Chicago' });
   assert.equal(action.error, 'safety_stop');
-  assert.match(action.message, /988, any time, free\.$/);
+  assert.match(action.message, /In the United States, you can also call or text 988, any time, free\. Outside the United States, findahelpline\.com lists free lines in many countries\.$/);
   assert.equal(action.safety.resources[0].action.value, '988');
 
   // Therapy scope adds boundary note without stopping behavioral planning.

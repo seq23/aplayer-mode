@@ -61,6 +61,7 @@ import { reviewLogin } from './reviewLogin';
 import { CoachMediaRefused, coachMediaRefusalResponse, limiterAllows, PaidCallRefused, paidRefusal, paidRouteAllowed } from './paidCalls';
 import { LAUNCH_UPDATES_ORIGINS, launchUpdatesSignup } from './launchUpdates';
 import { COACH_CHOICES } from './coach/machine';
+import { safetyFirst } from './coach/safetyFirst';
 import { runThinkingTool, THINKING_TOOL_KEYS, validateNextActionSave } from './coach/thinkingTools';
 import { assessSafety, CRISIS_MESSAGE, crisisResources, medicalMessage, medicalResources } from './coach/safety';
 import {
@@ -2042,7 +2043,10 @@ app.put('/v1/apm/coach/persona', async (c) => {
   }
 });
 
-app.post('/v1/apm/coach', async (c) => {
+// The safety check runs ahead of the burst limit and every read (coach/safetyFirst.ts).
+app.post('/v1/apm/coach', (c) => safetyFirst(c, () => coachTurnRoute(c)));
+
+async function coachTurnRoute(c: any): Promise<Response> {
   const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
   if (!(await paidRouteAllowed(c.env, user.id))) return c.json(PAID_RATE_LIMITED, 429);
   const parsed = z.object({
@@ -2100,7 +2104,7 @@ app.post('/v1/apm/coach', async (c) => {
     modeState: today?.mode ?? state.mode,
     ...(today ? { today } : {}),
   });
-});
+}
 
 app.post('/v1/apm/coach/executive-review/tool', async (c) => {
   const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
