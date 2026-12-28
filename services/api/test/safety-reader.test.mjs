@@ -12,16 +12,16 @@ import { build } from 'esbuild';
 
 const srcDir = fileURLToPath(new URL('../src/', import.meta.url));
 const CASES = JSON.parse(await readFile(new URL('./fixtures/safety-reader-cases.json', import.meta.url), 'utf8'));
-let outDir; let reader; let safety; let coaching; let machine;
+let outDir; let reader; let safety; let coaching; let machine; let intake;
 
 test.before(async () => {
   outDir = await mkdtemp(join(tmpdir(), 'apm-safety-reader-'));
   await build({
-    entryPoints: { reader: join(srcDir, 'coach/safetyReader.ts'), safety: join(srcDir, 'coach/safety.ts'), coaching: join(srcDir, 'coaching.ts'), machine: join(srcDir, 'coach/machine.ts') },
+    entryPoints: { reader: join(srcDir, 'coach/safetyReader.ts'), safety: join(srcDir, 'coach/safety.ts'), coaching: join(srcDir, 'coaching.ts'), machine: join(srcDir, 'coach/machine.ts'), intake: join(srcDir, 'intakeSynthesis.ts') },
     bundle: true, format: 'esm', platform: 'neutral', outdir: outDir, logLevel: 'silent',
   });
   const load = (name) => import(pathToFileURL(join(outDir, `${name}.js`)).href);
-  [reader, safety, coaching, machine] = await Promise.all(['reader', 'safety', 'coaching', 'machine'].map(load));
+  [reader, safety, coaching, machine, intake] = await Promise.all(['reader', 'safety', 'coaching', 'machine', 'intake'].map(load));
 });
 test.after(async () => { if (outDir) await rm(outDir, { recursive: true, force: true }); });
 
@@ -209,7 +209,7 @@ test('a slow or hung first model: the second answers inside the time limit', asy
   const result = await read('Quiero matarme', { model: (body) => (body.model === DEEPSEEK ? hang() : level('crisis')) });
   const took = Date.now() - started;
   assert.equal(result.found.level, 'crisis');
-  assert.ok(took >= reader.READER_FIRST_ROUTE_MS - 100 && took < reader.READER_DEADLINE_MS + 500, `took ${took} ms`);
+  assert.ok(took >= reader.READER_FIRST_ROUTE_MS - 100 && took < 4500, `took ${took} ms`);
   assert.equal(result.settles.length, 0, 'a hung call may have been billed: the reservation stays');
 });
 
@@ -218,7 +218,7 @@ test('both hung, or the cap database hung: the chat is not held past the time li
     const started = Date.now();
     const result = await read('Quiero matarme', options);
     assert.equal(result.found, null);
-    assert.ok(Date.now() - started < reader.READER_DEADLINE_MS + 500);
+    assert.ok(Date.now() - started < 4500, 'a member never waits past 4.5 s');
     assert.ok(result.logs.length > 0);
     if (options.claim) assert.equal(result.models.length, 0, 'no claim, no call');
   }
@@ -280,4 +280,23 @@ test('a chat already stopped for safety is not read again', async () => {
     assert.equal(h.seen.models.length, 0);
     assert.equal(h.seen.claims.length, 0);
   } finally { h.restore(); }
+});
+
+test('the setup free-text box gets the same read: danger in it goes to no other model', async () => {
+  // A route the synthesis itself could use, so the read is all that stands between the words and it.
+  const extract = row('or_extract', 'vendor/extract', { capabilities: ['extraction', 'reasoning', 'structured_output'] });
+  const run = async (env) => {
+    const h = harness({ routes: [...ROUTES, extract], model: () => level('crisis') });
+    try {
+      const result = await intake.synthesizeIntake(env, 'jwt', USER, { catchAll: 'Quiero matarme', games: [], trackKeys: [], floors: {} });
+      return { result, ...h.seen };
+    } finally { h.restore(); }
+  };
+  const on = await run(ON);
+  assert.equal(on.result.fallbackReason, 'safety_message');
+  assert.equal(on.result.source, 'deterministic');
+  assert.deepEqual(on.models.map((body) => body.model), [DEEPSEEK], 'only the reader saw it');
+  const off = await run(base);
+  assert.notEqual(off.result.fallbackReason, 'safety_message', 'switched off, the word lists alone decide');
+  assert.equal(off.claims.length, 0);
 });

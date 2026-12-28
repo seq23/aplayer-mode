@@ -113,7 +113,6 @@ export async function readSafety(env: ApiEnv, input: { accessToken: string; user
   try {
     const all = await within(() => modelRoutesForRuntime(env, input.accessToken), left());
     routes = READER_ROUTES.flatMap((id) => all.filter((route) => route.routeId === id
-      && route.trainingAllowed === false && route.retention === 'zero'
       && isRouteEligible(route, { dataClass: 'private_life', requiredCapabilities: ['structured_output'] })));
     if (!routes.length) {
       miss('no_route');
