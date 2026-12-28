@@ -450,7 +450,7 @@ test('an eating-danger message in a weekly promise offers 988 and saves nothing'
     assert.equal(body.safety.resources[0].action.value, '988');
     assert.equal(h.store.commitments.length, 0);
   } finally {
-    h.cleanup();
+    h.restore();
   }
 });
 
