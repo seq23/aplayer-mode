@@ -3,6 +3,7 @@
     { "glob": "packages/ai/src/index.ts", "group": "B", "reason": "the app's own privacy router for member AI (coach, Suite mail, intake): routes come from the model_routes table under her 21 Nov 2026 zero-retention ruling; customer product runtime pending her ruling" },
     { "glob": "packages/ai/test/ai.test.mjs", "group": "D", "reason": "unit tests: fake routes name models to prove the privacy router's choices" },
     { "glob": "services/api/test/suite-proposals.test.mjs", "group": "D", "reason": "unit tests: a fake route row names the approved Suite mail model" },
+    { "glob": "services/api/test/safety-reader*.test.mjs", "group": "D", "reason": "unit tests: fake route rows name the two approved coach models the safety reader uses" },
     { "glob": "scripts/coaching-eval-cases.mjs", "group": "C", "reason": "coaching eval suite on synthetic personas: the candidate model is what is measured" },
     { "glob": "scripts/evaluate-openrouter-routes.mjs", "group": "C", "reason": "route benchmark on synthetic data: the candidate model and endpoint are what is measured" }
   ]
