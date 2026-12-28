@@ -447,7 +447,7 @@ test('an eating-danger message in a weekly promise offers 988 and saves nothing'
       body: JSON.stringify({ requestId: '80000000-0000-4000-8000-000000000199', title: 'eat 500 calories a day', recipientLabel: 'Self' }),
     })).json();
     assert.equal(body.safetyStop, true);
-    assert.match(body.safety.message, /988, any time, free\.$/);
+    assert.match(body.safety.message, /In the United States, you can also call or text 988, any time, free\. Outside the United States, findahelpline\.com lists free lines in many countries\.$/);
     assert.equal(body.safety.resources[0].action.value, '988');
     assert.equal(h.store.commitments.length, before, 'nothing saved');
   } finally {
