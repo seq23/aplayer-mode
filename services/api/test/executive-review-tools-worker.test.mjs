@@ -417,6 +417,18 @@ test('safety interruption stops any worksheet on crisis or medical input and ser
   assert.equal(medical.safetyStop, true);
   assert.equal(medical.safety.level, 'medical');
 
+  // Eating danger (chat laws from 2027): the stop on a worksheet and on a saved action offers 988 too.
+  const food = tools.runThinkingTool(
+    { tool: 'reverse_engineer_win', hypothesis: 'I have been throwing up after meals' },
+    { graph: g, plan: p, modeState: execMode, now: NOW },
+  );
+  assert.match(food.message, /You can also call or text 988, any time, free\.$/);
+  assert.equal(food.safety.resources[0].action.value, '988');
+  const action = tools.validateNextActionSave({ title: 'Go days without food', timezone: 'America/Chicago' });
+  assert.equal(action.error, 'safety_stop');
+  assert.match(action.message, /988, any time, free\.$/);
+  assert.equal(action.safety.resources[0].action.value, '988');
+
   // Therapy scope adds boundary note without stopping behavioral planning.
   const therapy = tools.runThinkingTool(
     { tool: 'first_principles', outcome: 'Finish the Q1 checklist', assumption: 'My childhood trauma makes me stall' },

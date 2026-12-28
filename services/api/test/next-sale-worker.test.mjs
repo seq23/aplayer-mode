@@ -440,6 +440,27 @@ test('Worker: missing/unavailable store never fakes 0; safety stop fires on cris
   }
 });
 
+test('Worker: an eating-danger message on a sales record offers 988 and saves nothing', async () => {
+  const h = harness({ timezone: 'America/Chicago', salesEnabled: true });
+  try {
+    const body = await (await h.req('/v1/apm/coach/next-sale/opportunities', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        requestId: '11111111-1111-4111-8111-111111116199',
+        alias: 'Maple', relationshipKind: 'prospect', offer: 'Trial', status: 'open',
+        signalType: 'explicit_buyer_interest', latestBuyerAction: 'I haven’t eaten in 3 days',
+        evidenceDate: h.today,
+      }),
+    })).json();
+    assert.equal(body.safetyStop, true);
+    assert.match(body.safety.message, /988, any time, free\.$/);
+    assert.equal(body.safety.resources[0].action.value, '988');
+    assert.equal(h.store.salesOpportunities.length, 0);
+  } finally {
+    h.cleanup();
+  }
+});
+
 test('End-to-end synthetic rehearsal: Maya founder (interview -> year plan -> tool -> debrief -> next sale -> next action) + parent fixture (zero sales prompts)', async () => {
   // A. Maya founder full Friday loop
   const maya = harness({

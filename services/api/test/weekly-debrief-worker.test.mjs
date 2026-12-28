@@ -438,6 +438,22 @@ test('a typed due day in Auckland is saved at the member\'s own noon that day, n
   }
 });
 
+test('an eating-danger message in a weekly promise offers 988 and saves nothing', async () => {
+  const h = harness({ timezone: 'America/Chicago', legacyReview: true });
+  try {
+    const body = await (await h.request('/v1/reviews/weekly/promises', {
+      method: 'POST',
+      body: JSON.stringify({ requestId: '80000000-0000-4000-8000-000000000199', title: 'eat 500 calories a day', recipientLabel: 'Self' }),
+    })).json();
+    assert.equal(body.safetyStop, true);
+    assert.match(body.safety.message, /988, any time, free\.$/);
+    assert.equal(body.safety.resources[0].action.value, '988');
+    assert.equal(h.store.commitments.length, 0);
+  } finally {
+    h.cleanup();
+  }
+});
+
 test('safety & injection & legacy reviews: crisis stops with 988 (US) / findahelpline (non-US); injection stays inert; legacy reviews still work', async () => {
   // US crisis check
   const hUs = harness({ timezone: 'America/Chicago', legacyReview: true });
