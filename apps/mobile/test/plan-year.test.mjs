@@ -151,9 +151,11 @@ test('APM tab: every role opens on its not-a-therapist line with Call 988 and Te
 
   const personas = await readFile(join(repoDir, 'packages/policy/src/personas.ts'), 'utf8');
   assert.match(personas, /export const CRISIS_LINE_NUMBER = '988';/);
-  // Safety text, pinned word for word (her ruling 11 Dec 2026).
-  assert.ok(personas.includes("'I am your behavioral mindset coach, and I am an AI coach, not a therapist or clinician. This is not therapy: I do not diagnose or treat anything. If you are in crisis, call or text 988 (US).'"));
-  assert.ok(personas.includes("'I am your AI coach, not a therapist or clinician, and this is not therapy. If you are in crisis, call or text 988 (US).'"));
+  // Safety text, pinned word for word (her ruling 11 Dec 2026), then the crisis page line (1 Jan 2027 chat laws).
+  assert.ok(personas.includes('`I am your behavioral mindset coach, and I am an AI coach, not a therapist or clinician. This is not therapy: I do not diagnose or treat anything. If you are in crisis, call or text 988 (US). ${CRISIS_PAGE_LINE}`;'));
+  assert.ok(personas.includes('`I am your AI coach, not a therapist or clinician, and this is not therapy. If you are in crisis, call or text 988 (US). ${CRISIS_PAGE_LINE}`;'));
+  assert.match(personas, /const CRISIS_PAGE_LINE = `How we handle a crisis: \$\{CRISIS_PAGE_URL\}`;/);
+  assert.match(personas, /export const CRISIS_PAGE_URL = 'https:\/\/aplayermode\.com\/crisis';/);
 });
 
 test('entry points: Plan your year opens from the APM and Goals tabs, and the call opens as plan_year', async () => {
