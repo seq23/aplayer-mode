@@ -50,7 +50,11 @@ export interface CoachReply extends Omit<CoachTurn, 'session' | 'modelSlot' | 'c
   turnId?: string;
   mode: OperatingModeKey;
   phase: CoachPhase;
-  engine: CoachEngine;
+  /**
+   * 'safety_check': the safety reader stopped the chat and no model was asked to word anything. The app
+   * prints its "asked to word it" line only for 'scripted', so from 1.0.4 and on the web it shows none.
+   */
+  engine: CoachEngine | 'safety_check';
   /** A model was asked, even when its answer was not used (the app's no-AI line depends on it). */
   modelSaw: boolean;
   /** Back-compat for older clients: true once the synthesis + next move exist. */
@@ -391,6 +395,8 @@ export async function coach(input: {
       .catch((error: unknown) => console.error('APM coaching safety-stop audit failed', { message: error instanceof Error ? error.message : String(error) }));
   }
 
+  // The reader is only asked when the words made no crisis or medical stop, so this stop is its own.
+  const readerStop = turn.step === 'safety_stop' && (reader.found?.level === 'crisis' || reader.found?.level === 'medical');
   const { session: nextSession, modelSlot: _slot, closeSession: _close, ...visible } = turn;
   return {
     turn,
@@ -401,7 +407,7 @@ export async function coach(input: {
       ...(turnId ? { turnId } : {}),
       mode,
       phase: nextSession.phase,
-      engine,
+      engine: readerStop ? 'safety_check' : engine,
       modelSaw: modelSaw || reader.sent,
       closureReady: nextSession.phase === 'closure_offered' || nextSession.phase === 'morning_sequence',
       nextAction: turn.nextMove,
