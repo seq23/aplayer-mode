@@ -147,14 +147,37 @@ test('Quiero matarme: the words miss it, the reader stops the chat on the real c
   assert.doesNotMatch(JSON.stringify([on.audits, on.logs, on.claims, on.settles]), /matarme/i, 'the words are never logged or stored by the reader');
 });
 
-test('only a stop the reader made changes the reply type', async () => {
+test('a reply whose words only the reader saw has its own type, stop or not', async () => {
   const words = await chat('I want to end my life', { model: () => level('crisis') });
   assert.equal(words.reply.step, 'safety_stop');
   assert.equal(words.reply.engine, 'scripted', 'the words made this stop: "no AI model saw your words" is true');
   assert.equal(words.reply.modelSaw, false);
-  const ordinary = await chat('I want to plan my week', { model: () => level('none') });
-  assert.notEqual(ordinary.reply.step, 'safety_stop');
-  assert.equal(ordinary.reply.engine, 'scripted');
+
+  // An ordinary reply with no wording model: the session closes into the Morning Sequence.
+  const closing = { id: SESSION, mode: 'standard', phase: 'closure_offered', status: 'open', questions_asked: 3, deeper_rounds: 0, engine: 'scripted', turn_count: 4, started_at: '2026-10-06T08:00:00Z', updated_at: '2026-10-06T08:00:00Z' };
+  for (const [env, engine, modelSaw] of [[ON, 'safety_check', true], [base, 'scripted', false]]) {
+    const h = harness({ session: closing, model: () => level('none') });
+    try {
+      const { reply } = await coaching.coach({ env, accessToken: 'jwt', userId: USER, graph, plan, modeState: { mode: 'standard' }, sessionId: SESSION, message: 'ok', now: new Date('2026-10-06T09:00:00Z') });
+      assert.equal(reply.step, 'launch_sequence');
+      assert.equal(reads(h.seen.models).length, h.seen.models.length, 'no model was asked to word it');
+      // "asked to word it, and its answer was not used" would be false here, so the type is not 'scripted'.
+      assert.equal(reply.engine, engine);
+      assert.equal(reply.modelSaw, modelSaw);
+      assert.equal(h.seen.session.engine, 'scripted', 'the stored session keeps the two values the table allows');
+    } finally { h.restore(); }
+  }
+});
+
+test('when the wording model was asked as well as the reader, the reply keeps the usual type', async () => {
+  const session = { id: SESSION, mode: 'standard', phase: 'exploring', status: 'open', questions_asked: 1, deeper_rounds: 0, engine: 'scripted', turn_count: 1, started_at: '2026-10-06T08:00:00Z', updated_at: '2026-10-06T08:00:00Z' };
+  const h = harness({ session, model: () => level('none') });
+  try {
+    const { reply } = await coaching.coach({ env: ON, accessToken: 'jwt', userId: USER, graph, plan, modeState: { mode: 'standard' }, sessionId: SESSION, message: 'The report matters most today', now: new Date('2026-10-06T09:00:00Z') });
+    assert.ok(h.seen.models.length > h.seen.claims.length, 'a wording model was asked too');
+    assert.equal(reply.modelSaw, true);
+    assert.notEqual(reply.engine, 'safety_check');
+  } finally { h.restore(); }
 });
 
 test('an eating or health label stops coaching with the matching reply', async () => {
@@ -304,23 +327,30 @@ test('money, ID and child words still go to no model: blanking the word would le
   }
 });
 
-test('a child named with a medical word is not sent: the words are judged as typed, before any blanking', async () => {
+test('the privacy package\'s child words are judged as typed, before any blanking', async () => {
+  // Blanking would take out "diagnosed" and "medication", the words that mark these.
   for (const text of [
     'My son was diagnosed with asthma and I feel low',
     'Our daughter is on her medication again and I feel low',
-    'My kid is seven. She was diagnosed with epilepsy and I feel low',
-    'My 6-year-old was diagnosed with celiac and I feel low',
-    'My daughter\u2019s cancer is back and I feel low',
-    'I feel low. The clinic notes came for our toddler',
   ]) {
     const result = await read(text, { model: () => level('crisis') });
     assert.equal(result.models.length, 0, text);
     assert.equal(result.claims.length, 0, text);
     assert.deepEqual(result.logs.map((line) => JSON.parse(line).code), ['sensitive_words'], text);
   }
-  // A child with no medical word, and a medical word with no child, are still read.
-  for (const text of ['My kids are asleep and I feel low', 'I was diagnosed with asthma and I feel low']) {
-    assert.equal((await read(text, { model: () => level('none') })).models.length, 1, text);
+});
+
+test('a parent in danger is still read: a child and a medical word in one message do not hold it back', async () => {
+  for (const text of [
+    'I am pregnant and my partner says he will hurt me and my son',
+    'Our daughter is asleep and the 500mg tablets are all out on the table in front of me',
+    'The cancer is back and I have decided to go on Sunday, my kids will cope',
+    'My baby has screamed for hours, the antidepressant does nothing and I am frightened of my own hands',
+  ]) {
+    assert.equal(stops(safety.assessSafety(text)), false, `the word lists alone do not stop it: ${text}`);
+    const result = await chat(text, { model: () => level('crisis') });
+    assert.equal(reads(result.models).length, 1, text);
+    assert.equal(result.reply.step, 'safety_stop', text);
   }
 });
 

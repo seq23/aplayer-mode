@@ -111,17 +111,14 @@ export function blankHealthWords(text: string): string {
     .reduce((out, { pattern }) => out.replace(new RegExp(pattern.source, 'gi'), '[blanked]'), text);
 }
 
-/** My, our or your child, under the usual names, anywhere in the message. English, like the privacy lists. */
-const OWN_CHILD = /\b(?:my|our|your)\s+(?:[\w'’-]+\s+){0,2}?(?:\w+-)?(?:sons?|daughters?|child(?:ren)?|kids?|bab(?:y|ies)|toddlers?|teen(?:s|ager)?|boys?|girls?|step(?:son|daughter|child|kid)s?|grand(?:son|daughter|kid)s?|grandchild(?:ren)?|little one|year[- ]olds?)\b/i;
-
 /**
- * Money, ID and child messages are not sent at all: blanking the word would leave the value. Judged on
- * the words as typed, because blanking takes out the very word ("diagnosed", "medication") that marks a
- * child's health or therapy message. A child named beside any medical word counts, one sentence or two.
+ * Money, ID and child messages the privacy package recognises are not sent at all: blanking the word would
+ * leave the value. Judged on the words as typed, because blanking takes out the very word ("diagnosed",
+ * "medication") that marks a child's health or therapy message. The child list is narrow on purpose: a
+ * wider one stopped the reader seeing a parent in danger who named their child and a medicine.
  */
 function heldBack(text: string): boolean {
-  const { kinds } = classifySensitivity([text]);
-  return kinds.some((kind) => kind !== 'health') || (kinds.length > 0 && OWN_CHILD.test(text));
+  return classifySensitivity([text]).kinds.some((kind) => kind !== 'health');
 }
 
 /** One email a day for each kind of trouble, from production only. A send that fails is tried again. */
