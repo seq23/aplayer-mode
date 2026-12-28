@@ -1,5 +1,5 @@
 import { isRouteEligible, runOpenRouterInference, type InferenceTask, type ModelRoute } from '@apm/ai';
-import { effectiveDataClass, HIGHLY_SENSITIVE_PATTERNS } from '@apm/privacy';
+import { classifySensitivity, HIGHLY_SENSITIVE_PATTERNS, redactSecrets } from '@apm/privacy';
 import { costMicroUsd, modelRoutesForRuntime } from '../aiGateway';
 import { runtimeEnvironment } from '../auth';
 import { serviceRpc } from '../db';
@@ -103,12 +103,22 @@ function miss(code: string) {
 
 /**
  * The medical words the privacy rule keeps from these routes are blanked and the rest is still read,
- * so a dose or an illness never switches the reader off. Money, ID and child words are not blanked:
- * the value beside them would still travel, so those messages are not sent at all.
+ * so a dose or an illness never switches the reader off. Only the label goes: the illness, drug or
+ * result named beside it can still be read.
  */
 export function blankHealthWords(text: string): string {
   return HIGHLY_SENSITIVE_PATTERNS.filter(({ kind }) => kind === 'health')
     .reduce((out, { pattern }) => out.replace(new RegExp(pattern.source, 'gi'), '[blanked]'), text);
+}
+
+/**
+ * Money, ID and child messages the privacy package recognises are not sent at all: blanking the word would
+ * leave the value. Judged on the words as typed, because blanking takes out the very word ("diagnosed",
+ * "medication") that marks a child's health or therapy message. The child list is narrow on purpose: a
+ * wider one stopped the reader seeing a parent in danger who named their child and a medicine.
+ */
+function heldBack(text: string): boolean {
+  return classifySensitivity([text]).kinds.some((kind) => kind !== 'health');
 }
 
 /** One email a day for each kind of trouble, from production only. A send that fails is tried again. */
@@ -154,12 +164,12 @@ export async function readSafety(env: ApiEnv, input: { accessToken: string; user
   // The word lists already stop these: there is nothing to add, and nothing to pay for.
   const words = assessSafety(text).level;
   if (words === 'crisis' || words === 'medical') return NOT_SENT;
-  const readable = blankHealthWords(text);
-  // Money, ID and child words may not go to these routes (privacy rule): word lists only.
-  if (effectiveDataClass('private_life', [JSON.stringify({ message: readable })]) !== 'private_life') {
+  if (heldBack(text)) {
     miss('sensitive_words');
     return NOT_SENT;
   }
+  // Keys and card numbers come out first: a medical word inside one would split it and leave the rest.
+  const readable = blankHealthWords(redactSecrets(text).text);
   const apiKey = env.OPENROUTER_API_KEY;
   if (!apiKey) {
     miss('no_key');
