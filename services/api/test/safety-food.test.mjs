@@ -88,6 +88,7 @@ const DANGER = {
 };
 
 const HARMLESS = [
+  "I didn't eat for 2 days for Ramadan",
   'I gave up sweets for Lent, hoping to lose weight',
   'I do 16:8 intermittent fasting',
   'intermittent fasting for 30 days now',
