@@ -153,6 +153,16 @@ Any future program that uses user content for product/model improvement must dis
 
 OpenRouter is a routing layer, not a single privacy policy for every downstream inference provider. Production code must enforce APM policy at request time and may only route private data to endpoints currently approved in the Model Registry. Provider/model privacy status must be revalidated periodically; it is not assumed permanent.
 
+## The safety reader
+
+`services/api/src/coach/safetyReader.ts`, off unless `COACH_SAFETY_READER` is `"true"`. A model on the two approved coaching routes (no training, zero retention) reads one typed message, alone, and labels it `none`, `crisis`, `eating` or `health`, in any language. The word lists run first and stand alone: the reader can add a stop, never remove one, and is not called for a message the words already stop. When it is on, a free member's message reaches the provider too.
+
+- A message carrying health, money, ID or child words is `highly_sensitive` and goes to no model: the word lists alone read it.
+- Down, slow (4 seconds in all), unreadable or over its cap: the word lists alone, and one `safety_reader_miss` log line with a code, never the message.
+- Cap: $10 a calendar month (UTC), 2,000 reads a day, 300 a day for one person (migration 0134). It is separate from the coaching AI cost limit.
+- Stored for each read: the account, the time and the cost. Never the message or the label. Deleting the account blanks the account and keeps the cost in the cap.
+- Recorded replies of both routes to the labelled set: `services/api/test/fixtures/safety-reader-cases.json`.
+
 ## Anti-drift rule
 
 A new model may not enter production because it is cheap, popular, or benchmark-leading. It enters only after privacy classification and evaluation. Any weakening of this constitution requires an ADR and explicit approval.

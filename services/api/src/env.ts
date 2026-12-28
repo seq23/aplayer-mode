@@ -116,6 +116,8 @@ export interface ApiEnv {
   AVATAR_WEBHOOK_SECRET?: string;
   /** Global daily coach media spend circuit breaker in micro-USD (default $250 = 250000000). */
   COACH_MEDIA_GLOBAL_DAILY_MICROUSD?: string;
+  /** The AI safety reader on typed coach messages and intake free text (coach/safetyReader.ts). Off unless 'true'; the word lists stand alone when off. */
+  COACH_SAFETY_READER?: string;
   /** Independent kill switch for Layer 2 ElevenLabs voice notes. Off unless 'true'. */
   COACH_VOICE_ENABLED?: string;
   /** Independent kill switch for Layer 3 async dynamic talking-photo clips. Off unless 'true'. */
