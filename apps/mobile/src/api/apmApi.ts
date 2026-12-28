@@ -155,7 +155,8 @@ export interface CoachReplyView {
   mode: OperatingModeKey;
   phase: 'exploring' | 'closure_offered' | 'morning_sequence' | 'closed' | 'safety_stop';
   step: string;
-  engine: 'scripted' | 'model';
+  /** 'safety_check': only the safety reader may have seen the words (its own stop, or a reply no model was asked to word). */
+  engine: 'scripted' | 'model' | 'safety_check';
   /** A model was asked, even if its answer was not used: the scripted label then never says no model saw the words. */
   modelSaw?: boolean;
   reply: string;

@@ -67,6 +67,35 @@ test('wherever a message may reach the safety reader, the app and the policy say
   assert.match(coachEngineLine({ engine: 'scripted', modelSaw: true }), /run by an outside provider was sent your message, to check it/);
 });
 
+test('coaching: a reply only the safety reader saw says it may have been read, and a reader stop says its words are fixed', () => {
+  assert.equal(
+    coachEngineLine({ engine: 'safety_check', step: 'done', modelSaw: false }),
+    'Answered by APM’s built-in coaching steps. An AI model run by an outside provider may have read your message to check for signs of danger; it did not write this reply.',
+  );
+  assert.equal(
+    coachEngineLine({ engine: 'safety_check', step: 'safety_stop', modelSaw: false }),
+    'An AI model run by an outside provider read your message to check for signs of danger. The words of this reply are fixed and were not written by AI.',
+  );
+  assert.equal(coachEngineLine({ engine: 'model', modelSaw: true }), null);
+});
+
+test('coaching: the Coach screen shows that line for every reply that has one, not only the scripted type', async () => {
+  const screen = await readFile(new URL('../app/(tabs)/apm.tsx', import.meta.url), 'utf8');
+  assert.match(screen, /\{last && coachEngineLine\(last\) \? <Muted>\{coachEngineLine\(last\)\}<\/Muted> : null\}/);
+  assert.doesNotMatch(screen, /last\?\.engine === 'scripted'/);
+});
+
+test('the safety check is described by what it really holds back, never as an absolute', async () => {
+  const policyPage = await readFile(new URL('../public/privacy/index.html', import.meta.url), 'utf8');
+  const howAiWorks = await readFile(new URL('../app/settings/privacy/how-ai-works.tsx', import.meta.url), 'utf8');
+  assert.ok(policyPage.includes('Before a message is sent, we remove some medical words, and card numbers and passwords we recognise. We do not send a message when our check recognises certain money, ID or child health words in it. That check looks for set words, mostly in English, so it does not catch everything: details about your health, your money, your ID, your child or other people can still be sent if you type them, including the name of an illness.'));
+  assert.ok(howAiWorks.includes('Some medical words are removed first, and messages with certain money, ID or child health words are not sent. Other personal details you type can be sent.'));
+  for (const text of [policyPage, howAiWorks]) {
+    assert.ok(text.includes('If it finds them, coaching stops and you see where to get help.'));
+    assert.doesNotMatch(text, /money, ID or child details/);
+  }
+});
+
 test('coaching: a scripted reply says "no AI model saw your words" only when no model was asked', () => {
   assert.match(coachEngineLine({ engine: 'scripted', modelSaw: false }), /no AI model saw your words/);
   for (const reply of [{ engine: 'scripted', modelSaw: true }, { engine: 'scripted' }]) {
