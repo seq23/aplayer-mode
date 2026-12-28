@@ -17,9 +17,9 @@ insert into private.data_rights_tables (table_schema, table_name, user_column, r
 values ('private', 'safety_reader_reads', 'user_id', '{}')
 on conflict do nothing;
 
--- Holds the reservation and returns its id, or null when a ceiling is reached: $10 of spend in the
--- calendar month (UTC), 2,000 reads a day across the app, 300 a day for one person. Null means the
--- word lists stand alone.
+-- Holds the reservation and returns its id. A ceiling returns a negative number and holds nothing:
+-- -1 is 300 reads today (UTC) for this one person, -2 is $10 of spend in the calendar month across
+-- the app. There is no app-wide daily count, so one busy day never turns the reader off for all.
 create or replace function public.apm_service_claim_safety_read(p_user_id uuid, p_reserve_microusd integer)
 returns bigint
 language plpgsql
@@ -39,13 +39,10 @@ begin
   perform pg_catalog.pg_advisory_xact_lock(hashtext('safety_reader_cap'));
   if (select coalesce(sum(r.cost_microusd), 0) from private.safety_reader_reads r where r.created_at >= v_month)
        + p_reserve_microusd > 10000000 then
-    return null;
-  end if;
-  if (select count(*) from private.safety_reader_reads r where r.created_at >= v_day) >= 2000 then
-    return null;
+    return -2;
   end if;
   if (select count(*) from private.safety_reader_reads r where r.user_id = p_user_id and r.created_at >= v_day) >= 300 then
-    return null;
+    return -1;
   end if;
   insert into private.safety_reader_reads (user_id, cost_microusd)
   values (p_user_id, p_reserve_microusd)

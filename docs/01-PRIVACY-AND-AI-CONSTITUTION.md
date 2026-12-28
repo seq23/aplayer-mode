@@ -157,10 +157,11 @@ OpenRouter is a routing layer, not a single privacy policy for every downstream 
 
 `services/api/src/coach/safetyReader.ts`, off unless `COACH_SAFETY_READER` is `"true"`. A model on the two approved coaching routes (no training, zero retention) reads one typed message, alone, and labels it `none`, `crisis`, `eating` or `health`, in any language. The word lists run first and stand alone: the reader can add a stop, never remove one, and is not called for a message the words already stop. When it is on, a free member's message reaches the provider too.
 
-- A message carrying health, money, ID or child words is `highly_sensitive` and goes to no model: the word lists alone read it.
+- Medical words the privacy package recognises (diagnosis, medication, dose, illness, pregnancy) are blanked before the message is sent, and the rest is read. A blanked message still shows that it is about health. A message carrying money, ID or child words is `highly_sensitive` and goes to no model: the word lists alone read it.
 - Down, slow (4 seconds in all), unreadable or over its cap: the word lists alone, and one `safety_reader_miss` log line with a code, never the message.
-- Cap: $10 a calendar month (UTC), 2,000 reads a day, 300 a day for one person (migration 0134). It is separate from the coaching AI cost limit.
-- Stored for each read: the account, the time and the cost. Never the message or the label. Deleting the account blanks the account and keeps the cost in the cap.
+- Cap: $10 a calendar month (UTC) and 300 reads a day for one person (migration 0134). There is no app-wide daily count. It is separate from the coaching AI cost limit.
+- When the reader stops working, reaches the month's $10, or one account reaches its 300, the owner gets one email a day of each kind (production, needs `RESEND_API_KEY`). No message text is in it.
+- Stored for each read: the account, the time and the cost, never the message. Deleting the account blanks the account and keeps the cost in the cap. When a label stops coaching, the safety stop is recorded in the account's audit log like any other, with its signal name (`reader_crisis`, `eating_disorder` or `reader_health`).
 - Recorded replies of both routes to the labelled set: `services/api/test/fixtures/safety-reader-cases.json`.
 
 ## Anti-drift rule

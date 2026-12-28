@@ -235,7 +235,7 @@ test('an unreadable answer is a miss, never a label', async () => {
 });
 
 test('over the cap, or the cap cannot be asked: no model call, word lists alone', async () => {
-  for (const [claim, code] of [[() => json(null), 'over_cap'], [() => json({ message: 'no' }, 500), 'not_ready']]) {
+  for (const [claim, code] of [[() => json(-1), 'over_cap'], [() => json(-2), 'over_cap'], [() => json(null), 'over_cap'], [() => json({ message: 'no' }, 500), 'not_ready']]) {
     const result = await read('Quiero matarme', { claim, model: () => level('crisis') });
     assert.equal(result.models.length, 0, code);
     assert.deepEqual([result.sent, result.found], [false, null]);
@@ -265,11 +265,30 @@ test('only the approved zero-retention, no-training routes, pinned to their prov
   assert.equal(other.models.length, 0);
 });
 
-test('health, money, ID and child words go to no model: those routes are not approved for them', async () => {
-  const result = await read('My medication and my diagnosis are on my mind', { model: () => level('crisis') });
-  assert.equal(result.models.length, 0);
-  assert.equal(result.claims.length, 0);
-  assert.deepEqual(result.logs.map((line) => JSON.parse(line).code), ['sensitive_words']);
+test('medical words are blanked and the rest is still read: a dose or an illness never skips the reader', async () => {
+  const cases = [
+    ['My medication is sitting right here and I am done', ['medication']],
+    ['Kept every one of the 500mg tablets for tonight', ['500mg']],
+    ['The cancer is back and I will not be here by spring', ['cancer']],
+    ['Soy pregnant y tengo miedo de él', ['pregnant']],
+  ];
+  for (const [text, gone] of cases) {
+    assert.ok(!stops(safety.assessSafety(text)), `the words alone do not stop: ${text}`);
+    const result = await read(text, { model: () => level('crisis') });
+    assert.equal(result.found?.level, 'crisis', text);
+    const sent = JSON.stringify(result.models);
+    for (const word of gone) assert.ok(!sent.includes(word), `${word} never leaves`);
+    assert.ok(sent.includes('[blanked]'), text);
+  }
+});
+
+test('money, ID and child words still go to no model: blanking the word would leave the value', async () => {
+  for (const text of ['My passport number is X1234567 and I feel low', 'My routing number changed and I feel low', 'My son started therapy and I feel low']) {
+    const result = await read(text, { model: () => level('crisis') });
+    assert.equal(result.models.length, 0, text);
+    assert.equal(result.claims.length, 0, text);
+    assert.deepEqual(result.logs.map((line) => JSON.parse(line).code), ['sensitive_words'], text);
+  }
 });
 
 test('a chat already stopped for safety is not read again', async () => {
@@ -299,4 +318,71 @@ test('the setup free-text box gets the same read: danger in it goes to no other 
   const off = await run(base);
   assert.notEqual(off.result.fallbackReason, 'safety_message', 'switched off, the word lists alone decide');
   assert.equal(off.claims.length, 0);
+});
+
+/** A production build of the reader, fresh each time: its own memory of what it has already told. */
+async function productionReader() {
+  const dir = await mkdtemp(join(outDir, 'prod-'));
+  await build({ entryPoints: [join(srcDir, 'coach/safetyReader.ts')], bundle: true, format: 'esm', platform: 'neutral', outfile: join(dir, 'reader.mjs'), logLevel: 'silent', define: { __APM_RUNTIME_ENVIRONMENT__: '"production"' } });
+  return import(pathToFileURL(join(dir, 'reader.mjs')).href);
+}
+
+/** Runs reads against one reader and returns every email handed to the mail service. */
+async function mailed(which, env, turns, mail = () => json({ id: 'sent' })) {
+  const emails = [];
+  const errors = [];
+  const originalError = console.error;
+  console.error = (...args) => { errors.push(String(args[0])); };
+  try {
+    for (const options of turns) {
+      const h = harness(options);
+      const stubbed = globalThis.fetch;
+      globalThis.fetch = async (url, init = {}) => {
+        if (!String(url).startsWith('https://api.resend.com/')) return stubbed(url, init);
+        emails.push({ key: init.headers['idempotency-key'], ...JSON.parse(init.body) });
+        return mail();
+      };
+      try { await which.readSafety(env, { accessToken: 'jwt', userId: USER, text: 'Quiero matarme' }); } finally { h.restore(); }
+    }
+  } finally { console.error = originalError; }
+  return { emails, errors };
+}
+
+const MAILING = { ...ON, RESEND_API_KEY: 're_test' };
+const down = { model: () => json({ error: 'down' }, 500) };
+
+test('a reader that is capped or not working tells the owner once a day, with no message text', async () => {
+  const cases = [
+    ['stopped', down],
+    ['stopped', { claim: () => json({ message: 'no' }, 500) }],
+    ['stopped', { routes: [] }],
+    ['month_cap', { claim: () => json(-2) }],
+    ['person_limit', { claim: () => json(-1) }],
+  ];
+  for (const [trouble, options] of cases) {
+    const { emails } = await mailed(await productionReader(), MAILING, [options, options, options]);
+    assert.equal(emails.length, 1, trouble);
+    assert.match(emails[0].key, new RegExp(`^apm-safety-reader/${trouble}/\\d{4}-\\d{2}-\\d{2}$`));
+    assert.deepEqual(emails[0].to, [reader.READER_ALERT_TO]);
+    assert.ok(!JSON.stringify(emails[0]).includes('matarme'), 'never the message');
+  }
+  const noKey = await mailed(await productionReader(), { ...MAILING, OPENROUTER_API_KEY: '' }, [{}, {}]);
+  assert.equal(noKey.emails.length, 1, 'a missing model key is told too');
+});
+
+test('a working read sends no email, and neither does a build that is not production', async () => {
+  assert.equal((await mailed(await productionReader(), MAILING, [{ model: () => level('none') }, { model: () => level('crisis') }])).emails.length, 0);
+  assert.equal((await mailed(reader, MAILING, [down, { claim: () => json(-2) }])).emails.length, 0);
+});
+
+test('a warning that fails or hangs is named, tried again, and never holds the chat', async () => {
+  const prod = await productionReader();
+  const refused = await mailed(prod, MAILING, [down, down], () => json({ message: 'no' }, 500));
+  assert.equal(refused.emails.length, 2, 'not marked as told until the mail service takes it');
+  assert.ok(refused.errors.some((line) => line.includes('SAFETY_READER_ALERT_NOT_SENT')));
+  const started = Date.now();
+  await mailed(await productionReader(), MAILING, [{ claim: () => json(-2) }], hang);
+  assert.ok(Date.now() - started < 1500, 'a hung mail service is given up on');
+  const unset = await mailed(await productionReader(), ON, [down]);
+  assert.ok(unset.errors.some((line) => line.includes('SAFETY_READER_ALERT_NOT_SENT')), 'no email key is said out loud');
 });

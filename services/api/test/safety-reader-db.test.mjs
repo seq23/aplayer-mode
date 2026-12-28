@@ -1,5 +1,5 @@
 // Migration 0134 in PGlite, on the real migration chain: the safety reader's spend cap. $10 a
-// calendar month, 2,000 reads a day, 300 a day for one person; service role only.
+// calendar month, 300 reads a day for one person; service role only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
@@ -80,8 +80,9 @@ test('$10 a calendar month: the last reservation that fits is held, the next is 
   await seed(U(9), 1, 5_000_000, `${MONTH_START} - interval '1 second'`);
   await seed(U(9), 1, 9_998_000);
   assert.ok(await claim(U(1)), 'exactly $10 fits');
-  assert.equal(await claim(U(2)), null, 'one micro-dollar over does not');
-  assert.equal(await claim(U(2), 1), null);
+  assert.equal(await claim(U(2)), -2, 'one micro-dollar over does not');
+  assert.equal(await claim(U(2), 1), -2);
+  assert.equal(await spent(), 15_000_000, 'a refused claim holds nothing');
 });
 
 test('300 reads a day for one person, then only that person waits for tomorrow', async () => {
@@ -89,16 +90,14 @@ test('300 reads a day for one person, then only that person waits for tomorrow',
   await seed(U(1), 299, 1);
   await seed(U(1), 50, 1, "now() - interval '2 days'");
   assert.ok(await claim(U(1)));
-  assert.equal(await claim(U(1)), null);
-  assert.ok(await claim(U(2)));
+  assert.equal(await claim(U(1)), -1);
+  assert.ok((await claim(U(2))) > 0);
 });
 
-test('2,000 reads a day across the app', async () => {
+test('heavy accounts never turn the reader off for everyone else: no app-wide daily count', async () => {
   await clear();
-  for (let n = 3; n <= 8; n += 1) await seed(U(n), 300, 1);
-  await seed(U(9), 199, 1);
-  assert.ok(await claim(U(1)));
-  assert.equal(await claim(U(2)), null);
+  for (let n = 3; n <= 9; n += 1) await seed(U(n), 300, 1);
+  assert.ok((await claim(U(1))) > 0, '2,100 reads today across the app, and a new person is still read');
 });
 
 test('deleting an account keeps the charge in the cap and forgets whose it was', async () => {
