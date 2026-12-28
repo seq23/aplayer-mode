@@ -81,7 +81,7 @@ interface ModelRouteRow {
   reasoning_disabled: boolean | null;
 }
 
-async function modelRoutesForRuntime(env: ApiEnv, accessToken: string): Promise<ModelRoute[]> {
+export async function modelRoutesForRuntime(env: ApiEnv, accessToken: string): Promise<ModelRoute[]> {
   const rows = await supabaseRest<ModelRouteRow[]>(
     env,
     accessToken,

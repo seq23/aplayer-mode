@@ -10,6 +10,7 @@ import {
   medicalMessage,
   medicalResources,
   THERAPY_SCOPE_NOTE,
+  type SafetyAssessment,
   type SafetyLevel,
   type SafetyResource,
 } from './safety';
@@ -102,6 +103,8 @@ export interface CoachContext {
   now: Date;
   /** Earlier user messages in this session, oldest first (the current one is NOT included). */
   priorUserMessages: string[];
+  /** What the AI safety reader found in this message (safetyReader.ts). It can add a stop, never lift one. */
+  readerSafety?: SafetyAssessment | null;
   /** The step this session already closed on, so later turns name it instead of the day's task. */
   closingStep?: string;
 }
@@ -298,7 +301,10 @@ export function decideTurn(current: CoachSessionState, input: CoachInput, contex
   }
 
   // 2. Not-therapy boundary, checked on every message before anything else.
-  const safety = assessSafety(text);
+  // The word lists first; the reader only adds a stop they did not make.
+  const words = assessSafety(text);
+  const found = text ? context.readerSafety : undefined;
+  const safety = words.level !== 'crisis' && words.level !== 'medical' && found && found.level !== 'none' ? found : words;
   if (safety.level === 'crisis' || safety.level === 'medical') {
     const crisis = safety.level === 'crisis';
     return base({ ...session, phase: 'safety_stop' }, {

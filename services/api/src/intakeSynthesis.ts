@@ -10,6 +10,7 @@ import type { InferenceTask, ModelCapability } from '@apm/ai';
 import type { ApiEnv } from './env';
 import { hasEligibleRoute, runUserInference } from './aiGateway';
 import { assessSafety } from './coach/safety';
+import { readSafety } from './coach/safetyReader';
 
 /**
  * `intake_profile_synthesis` (docs/34 §7.2): the catch-all text → extra items, and
@@ -179,6 +180,9 @@ export async function synthesizeIntake(env: ApiEnv, accessToken: string, userId:
   if (level === 'crisis' || level === 'medical') return fallback('safety_message');
   const eligible = await hasEligibleRoute(env, accessToken, INTAKE_SYNTHESIS_ROUTE_REQUEST).catch(() => false);
   if (!eligible) return fallback('route_not_promoted');
+  // What the words missed, in any language: the AI safety reader (off unless switched on).
+  const { found } = await readSafety(env, { accessToken, userId, text: input.catchAll ?? '' });
+  if (found && found.level !== 'none') return fallback('safety_message');
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const raw = await Promise.race([

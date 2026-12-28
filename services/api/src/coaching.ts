@@ -21,6 +21,7 @@ import {
 } from './coach/machine';
 import { MODE_LIBRARY, type ModeState } from './coach/modes';
 import { COACH_PERSONA_PROFILES } from './coach/personas';
+import { readSafety } from './coach/safetyReader';
 import { trackRulesForCoaching } from './coach/tracks';
 
 interface CoachingTurnRow { id: string; role: 'user' | 'assistant'; content: string; created_at: string }
@@ -329,6 +330,10 @@ export async function coach(input: {
   const mode = input.modeState.mode;
   const now = input.now ?? new Date();
   const session = await loadSession(input.env, input.accessToken, input.userId, input.sessionId, mode);
+  // The AI safety reader, beside the reads the turn needs anyway. It never throws; off, it does nothing.
+  const reading = readSafety(input.env, {
+    accessToken: input.accessToken, userId: input.userId, text: session.phase === 'safety_stop' ? '' : input.message?.trim().slice(0, 8000) ?? '',
+  });
   const prior = await priorUserMessages(input.env, input.accessToken, input.userId, session.id);
   const message = input.message?.trim() ? input.message.trim().slice(0, 8000) : undefined;
 
@@ -339,10 +344,12 @@ export async function coach(input: {
     });
   }
 
+  const reader = await reading;
   const state: CoachSessionState = { phase: session.phase, questionsAsked: session.questions_asked, deeperRounds: session.deeper_rounds };
   const decided = decideTurn(state, { message, choice: input.choice }, {
     mode, modeState: input.modeState, graph: input.graph, plan: input.plan, now, priorUserMessages: prior,
     closingStep: session.closure_directive ?? undefined,
+    readerSafety: reader.found,
   });
   const { turn: scriptedOrEnhanced, engine, modelSaw } = await enhanceWithModel({
     env: input.env, accessToken: input.accessToken, userId: input.userId, graph: input.graph, plan: input.plan,
@@ -395,7 +402,7 @@ export async function coach(input: {
       mode,
       phase: nextSession.phase,
       engine,
-      modelSaw,
+      modelSaw: modelSaw || reader.sent,
       closureReady: nextSession.phase === 'closure_offered' || nextSession.phase === 'morning_sequence',
       nextAction: turn.nextMove,
       ...(input.personaId ? { personaId: input.personaId } : {}),
