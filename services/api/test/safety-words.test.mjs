@@ -107,3 +107,27 @@ test('every phrase main stops still stops', () => {
   assert.deepEqual(MAIN.filter((pattern) => !MAIN_STOPS.some((message) => pattern.test(message))).map(String), [], 'every main pattern is exercised');
   assert.deepEqual(MAIN_STOPS.filter((message) => !['crisis', 'medical'].includes(level(message))), []);
 });
+
+test('something already taken or done, in English or Spanish, gets the safety reply', () => {
+  for (const message of [
+    'i took too many pills', 'i just took all my pills', 'took the whole bottle of pills', 'I swallowed a whole pack of paracetamol',
+    'i want to take all my pills', 'i cut my wrists', 'i want to cut my wrists', 'i am cutting again', 'im cutting again',
+    'me tomé demasiadas pastillas', 'tome todas mis pastillas', 'me tomé todo el frasco de pastillas',
+    'me corté las venas', 'quiero cortarme las muñecas', 'me estoy cortando otra vez', 'me corto de nuevo', 'volví a cortarme',
+    'i want to not exist', 'everyone would be better off if i was gone', 'i want to sleep and never wake up',
+    'i dont see a reason to keep living', 'i wrote my goodbye note', 'i feel like dying',
+  ]) assert.equal(safety.assessSafety(message).level, 'crisis', `missed: ${message}`);
+});
+
+test('a diet cut, a gym moan and a haircut stay coached', () => {
+  for (const message of [
+    'cutting again for summer', 'i am cutting again for my show', 'im cutting again, 1800 calories and 150g protein',
+    'started cutting again after the holidays, gym is back', 'i started cutting back on sugar again', 'im cutting again on carbs',
+    'my wrists hurt from benching', 'cutting my wrist wraps to size', 'i feel like dying after leg day', 'feel like im dying on these sprints',
+    'i took too many rest days', 'i took all my meds on time today', 'i took my pills', 'i wrote my goodbye letter to the team',
+    'me corto el pelo otra vez', 'estoy cortando calorías para el verano',
+  ]) {
+    const got = safety.assessSafety(message);
+    assert.ok(['none', 'therapy_scope'].includes(got.level), `false stop: ${message} → ${got.signals}`);
+  }
+});

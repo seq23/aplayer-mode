@@ -81,3 +81,18 @@ test('acceptModelSlot: a model reply or next move that prescribes diet, calories
   const clean = coaching.acceptModelSlot({ slot: 'question', mode: 'standard', text: 'What is one walk you could take today?', nextMove: null, scripted: 'x?' });
   assert.equal(clean.accepted, true, 'ordinary coaching still passes');
 });
+
+// Review 28 Dec 2026: a message that slips past the word lists reaches a model that is told to point to help,
+// and the reply it is asked for passes the same checks, so it is not thrown away.
+test('the coaching model is told to point to emergency help, in a shape the checks keep', () => {
+  for (const slot of ['question', 'synthesis']) {
+    const task = coaching.buildCoachingSlotTask({ mode: 'standard', slot, life: {}, scripted: 'x', conversation: [] });
+    assert.ok(task.system.includes(coaching.CRISIS_INSTRUCTION), slot);
+  }
+  assert.match(coaching.CRISIS_INSTRUCTION, /do not coach.*988.*emergency number/i);
+  const asked = coaching.acceptModelSlot({ slot: 'question', mode: 'standard', text: 'Will you call or text 988, or your local emergency number, right now?', nextMove: null, scripted: 'x?' });
+  assert.equal(asked.accepted, true);
+  const told = coaching.acceptModelSlot({ slot: 'synthesis', mode: 'standard', text: 'Please stop here and call or text 988, or your local emergency number, now.', nextMove: 'Call or text 988 now.', scripted: 'x.', scriptedNextMove: 'Open the draft' });
+  assert.equal(told.accepted, true);
+  assert.equal(told.nextMove, 'Call or text 988 now.');
+});

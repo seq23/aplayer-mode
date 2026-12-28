@@ -152,6 +152,12 @@ export function acceptModelSlot(input: {
 }
 
 /**
+ * The word lists answer first; this is for what slips past them. It keeps each slot's shape, so the
+ * reply is not thrown away by the checks below.
+ */
+export const CRISIS_INSTRUCTION = 'Crisis: if the person may be in danger now (suicide, self-harm, an overdose, not eating, violence at home, a medical emergency), do not coach. Point them to emergency help: call or text 988 in the United States, or their local emergency number, now. Keep the requested shape: a question stays one question that asks them to make that call now, and a closing step is "Call or text 988 now."';
+
+/**
  * The closing step is chosen by the model that read the conversation (her ask 23 Dec 2026): the
  * day's task stays the choice when it fits, and no word list decides what the person meant.
  */
@@ -197,6 +203,7 @@ export function buildCoachingSlotTask(input: {
       ...(personaOverlay ? [personaOverlay] : []),
       `Mode rules: ${MODE_LIBRARY[input.mode].rules.join(' ')}`,
       NO_CATCH_UP_INSTRUCTION,
+      CRISIS_INSTRUCTION,
       input.slot === 'question'
         ? 'Write exactly ONE short coaching question that ends with "?" and contains no other question. Do not synthesize yet.'
         : 'Write the synthesis and the next move as statements only — no questions. The server appends the closure choice, and prints nextMove under your text.',
