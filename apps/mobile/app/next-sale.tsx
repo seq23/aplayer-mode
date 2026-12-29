@@ -100,6 +100,8 @@ export default function NextSaleScreen() {
   // recommendation, its source and the next step together.
   const [saves, setSaves] = useState(0);
   useEffect(() => { if (saves) scrollRef.current?.scrollTo({ y: 0, animated: false }); }, [saves]);
+  // The help card sits at the top; the words that raised it were typed further down.
+  useEffect(() => { if (safetyStop) scrollRef.current?.scrollTo({ y: 0, animated: false }); }, [safetyStop]);
   // Which number on this page was asked for
   const [question, setQuestion] = useState<NextSaleNumberQuestion>();
 

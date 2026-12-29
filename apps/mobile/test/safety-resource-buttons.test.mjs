@@ -38,6 +38,14 @@ test('every screen that lists safety resources draws the same help buttons', asy
   }
 });
 
+test('a screen whose help card sits at the top moves there when the card appears', async () => {
+  for (const path of ['app/review.tsx', 'app/next-sale.tsx']) {
+    const screen = await readFile(join(appDir, path), 'utf8');
+    assert.match(screen, /if \(safetyStop\) scrollRef\.current\?\.scrollTo\(\{ y: 0, animated: false \}\); \}, \[safetyStop\]\)/, path);
+    assert.match(screen, /scrollRef=\{scrollRef\}/, path);
+  }
+});
+
 test('the shared help block puts 988 first and gives each resource its own button', async () => {
   const block = await readFile(join(appDir, 'src/components/coach/SafetyResources.tsx'), 'utf8');
   assert.ok(block.indexOf("<CrisisLineButtons urgent={level === 'crisis'} />") > 0);

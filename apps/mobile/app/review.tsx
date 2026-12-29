@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { View } from 'react-native';
+import { View, type ScrollViewInstance } from 'react-native';
 import { router } from 'expo-router';
 import * as Crypto from 'expo-crypto';
 import {
@@ -74,6 +74,9 @@ export default function WeeklyReviewScreen() {
   const saveRequestIdRef = useRef<string>(Crypto.randomUUID());
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mountedRef = useRef(true);
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  // The help card sits at the top; the words that raised it were typed further down.
+  useEffect(() => { if (safetyStop) scrollRef.current?.scrollTo({ y: 0, animated: false }); }, [safetyStop]);
 
   const tier = coachAccessTier({ entitlement: graph.entitlement, coachAccess });
   // Video recaps are offered only while the server's switch is on (missing = off).
@@ -196,7 +199,7 @@ export default function WeeklyReviewScreen() {
   };
 
   return (
-    <Screen title="Your week, in five minutes." subtitle={debrief?.executiveReview.open ?? "Here's what you already know that still makes you better:"}>
+    <Screen scrollRef={scrollRef} title="Your week, in five minutes." subtitle={debrief?.executiveReview.open ?? "Here's what you already know that still makes you better:"}>
       {error ? (
         <ErrorState
           message={error}
