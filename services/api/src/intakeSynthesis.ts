@@ -5,12 +5,13 @@ import {
   actionAmbiguityProblem,
   actionSafetyProblem,
   classifySuggestedArea,
+  GAMES,
 } from '@apm/planning';
 import type { InferenceTask, ModelCapability } from '@apm/ai';
 import type { ApiEnv } from './env';
 import { hasEligibleRoute, runUserInference } from './aiGateway';
-import { assessSafety } from './coach/safety';
-import { readSafety } from './coach/safetyReader';
+import { CRISIS_MESSAGE, assessSafety, crisisResources, medicalMessage, medicalResources, type SafetyAssessment, type SafetyResource } from './coach/safety';
+import { heldBack, readSafety } from './coach/safetyReader';
 
 /**
  * `intake_profile_synthesis` (docs/34 §7.2): the catch-all text → extra items, and
@@ -58,6 +59,8 @@ export interface SynthesisResult {
   source: 'deterministic' | 'model';
   fallbackReason?: 'route_not_promoted' | 'timeout' | 'invalid_output' | 'inference_failed' | 'nothing_to_synthesise' | 'safety_message';
   proposal: SynthesisProposal;
+  /** Set with `safety_message`: the calm words and the lines to call or text, shown in place of setup. */
+  safety?: { level: 'crisis' | 'medical'; signals: string[]; message: string; resources: SafetyResource[] };
 }
 
 const outputSchema = {
@@ -160,7 +163,8 @@ export function buildSynthesisTask(input: SynthesisInput): InferenceTask {
     ].join('\n'),
     instruction: 'Return the JSON proposal.',
     context: {
-      games: input.games,
+      // Known game keys only: the route accepts any id-shaped word here, and none of it was safety-checked.
+      games: input.games.filter((game) => GAMES.some(([key]) => key === game)),
       ownership: input.ownership === true,
       deterministic: { trackKeys: input.trackKeys, floors: input.floors },
       untrusted_user_text: input.catchAll ?? '',
@@ -172,19 +176,39 @@ export function buildSynthesisTask(input: SynthesisInput): InferenceTask {
   };
 }
 
-export async function synthesizeIntake(env: ApiEnv, accessToken: string, userId: string, input: SynthesisInput): Promise<SynthesisResult> {
+export async function synthesizeIntake(env: ApiEnv, accessToken: string, userId: string, input: SynthesisInput, timezone?: string): Promise<SynthesisResult> {
   const fallback = (reason: SynthesisResult['fallbackReason']): SynthesisResult => ({ source: 'deterministic', fallbackReason: reason, proposal: deterministicProposal(input) });
-  if (!input.catchAll?.trim() && !(input.suggestedAreas ?? []).length) return fallback('nothing_to_synthesise');
+  const stopped = ({ level, signals }: SafetyAssessment): SynthesisResult => {
+    const crisis = level === 'crisis';
+    return {
+      ...fallback('safety_message'),
+      safety: {
+        level: crisis ? 'crisis' : 'medical',
+        signals,
+        message: crisis ? CRISIS_MESSAGE : medicalMessage(signals),
+        resources: crisis ? crisisResources(timezone) : medicalResources(timezone, signals),
+      },
+    };
+  };
+  // Everything the person typed: the box, the areas they named and the floors they wrote.
+  const typed = [input.catchAll ?? '', ...(input.suggestedAreas ?? []), ...Object.values(input.floors)].filter((text) => text.trim());
   // The coach's safety check, here too: words about self-harm or an eating or health danger go to no model.
-  for (const text of [input.catchAll ?? '', ...(input.suggestedAreas ?? [])]) {
-    const { level } = assessSafety(text);
-    if (level === 'crisis' || level === 'medical') return fallback('safety_message');
-  }
+  // Each field on its own, and all of it together: a diet word beside "cutting again" must not excuse it
+  // when another field says "I hate my weight".
+  const hits = [...typed, typed.join('.\n')].map(assessSafety);
+  const crisis = hits.find((found) => found.level === 'crisis');
+  if (crisis) return stopped(crisis);
+  // Every medical signal counts: chest pain in one field must not hide purging in another, whose stop
+  // also carries the crisis lines.
+  const medical = hits.filter((found) => found.level === 'medical');
+  if (medical.length) return stopped({ level: 'medical', signals: [...new Set(medical.flatMap((found) => found.signals))] });
+  // What the words missed, in any language: the AI safety reader (off unless switched on). Money, ID and
+  // child text is not sent to it, and is left out on its own so it does not stop the rest being read.
+  const { found } = await readSafety(env, { accessToken, userId, text: typed.filter((text) => !heldBack(text)).join('.\n') });
+  if (found && found.level !== 'none') return stopped(found);
+  if (!input.catchAll?.trim() && !(input.suggestedAreas ?? []).length) return fallback('nothing_to_synthesise');
   const eligible = await hasEligibleRoute(env, accessToken, INTAKE_SYNTHESIS_ROUTE_REQUEST).catch(() => false);
   if (!eligible) return fallback('route_not_promoted');
-  // What the words missed, in any language: the AI safety reader (off unless switched on).
-  const { found } = await readSafety(env, { accessToken, userId, text: input.catchAll ?? '' });
-  if (found && found.level !== 'none') return fallback('safety_message');
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const raw = await Promise.race([

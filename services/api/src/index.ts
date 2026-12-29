@@ -1138,7 +1138,9 @@ app.post('/v1/intake/synthesis', async (c) => {
   }).safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: 'invalid_request' }, 400);
   const started = Date.now();
-  const result = await synthesizeIntake(c.env, user.accessToken, user.id, parsed.data);
+  // The timezone picks which crisis lines a safety stop names; it comes from the edge, not the caller.
+  const timezone = (c.req.raw as { cf?: { timezone?: string } }).cf?.timezone;
+  const result = await synthesizeIntake(c.env, user.accessToken, user.id, parsed.data, timezone);
   await recordAnalyticsEvent(c.env, user.accessToken, user.id, result.source === 'model' ? 'os_build_ms' : 'os_ai_fallback', {
     ms: Date.now() - started, ...(result.fallbackReason ? { reason: result.fallbackReason } : {}),
   }).catch(() => undefined);

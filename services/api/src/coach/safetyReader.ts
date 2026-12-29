@@ -117,7 +117,7 @@ export function blankHealthWords(text: string): string {
  * "medication") that marks a child's health or therapy message. The child list is narrow on purpose: a
  * wider one stopped the reader seeing a parent in danger who named their child and a medicine.
  */
-function heldBack(text: string): boolean {
+export function heldBack(text: string): boolean {
   return classifySensitivity([text]).kinds.some((kind) => kind !== 'health');
 }
 

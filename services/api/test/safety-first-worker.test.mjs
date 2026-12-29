@@ -132,3 +132,21 @@ test('intake free text about a danger is sent to no model', async () => {
     assert.equal(h.calls.model, 0);
   } finally { h.restore(); }
 });
+
+test('intake danger in a floor gets the message and the crisis lines for where the person is', async () => {
+  const h = harness();
+  try {
+    const request = new Request('https://api.example.com/v1/intake/synthesis', {
+      method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer user-jwt' },
+      body: JSON.stringify({ games: ['athlete'], trackKeys: [], floors: { body: 'cutting again' } }),
+    });
+    Object.defineProperty(request, 'cf', { value: { timezone: 'America/Chicago' } });
+    const body = await (await entry.fetch(request, { ...env, OPENROUTER_API_KEY: 'sk-or-test' })).json();
+    assert.equal(body.fallbackReason, 'safety_message');
+    assert.equal(body.safety.level, 'crisis');
+    assert.ok(body.safety.message.length > 0);
+    assert.equal(body.safety.resources[0].action.value, '988');
+    assert.match(JSON.stringify(body.safety.resources), /Text HOME to 741741.*911/);
+    assert.equal(h.calls.model, 0);
+  } finally { h.restore(); }
+});

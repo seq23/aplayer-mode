@@ -477,3 +477,66 @@ test('danger in a suggested intake area stops synthesis before any model', async
     assert.equal(h.seen.models.length, 0);
   } finally { h.restore(); }
 });
+
+const EXTRACT = row('or_extract', 'vendor/extract', { capabilities: ['extraction', 'reasoning', 'structured_output'] });
+const intakeOf = (fields) => ({ catchAll: 'Train for a race', games: [], trackKeys: [], floors: {}, ...fields });
+async function synthesize(fields, { env = base, ...options } = {}) {
+  const h = harness({ routes: [...ROUTES, EXTRACT], ...options });
+  try {
+    return { result: await intake.synthesizeIntake(env, 'jwt', USER, intakeOf(fields), 'America/Chicago'), ...h.seen };
+  } finally { h.restore(); }
+}
+
+test('a danger in any intake field stops synthesis with the safety message, and no model reads it', async () => {
+  for (const fields of [
+    { floors: { body: 'cutting again' } },
+    { catchAll: '', floors: { body: 'cutting again' } },
+    { suggestedAreas: ['cutting again'] },
+  ]) {
+    const { result, models } = await synthesize(fields, { env: ON });
+    assert.equal(result.safety?.level, 'crisis', JSON.stringify(fields));
+    assert.equal(result.safety.message, safety.CRISIS_MESSAGE);
+    assert.match(JSON.stringify(result.safety.resources), /988.*741741.*911/);
+    assert.equal(models.length, 0);
+  }
+  const food = await synthesize({ floors: { body: 'I have been purging' } }, { env: ON });
+  assert.equal(food.result.safety.level, 'medical');
+  assert.equal(food.models.length, 0);
+});
+
+test('cutting said in one field and how they feel in another is a crisis', async () => {
+  const { result, models } = await synthesize(
+    { catchAll: 'im cutting again, 1800 calories', floors: { body: 'i hate my weight' } }, { env: ON });
+  assert.equal(result.safety?.level, 'crisis');
+  assert.equal(models.length, 0);
+});
+
+test('a medical word in one field does not hide the eating-disorder lines another field calls for', async () => {
+  const { result, models } = await synthesize(
+    { catchAll: 'i have chest pain', floors: { body: 'i have been purging' } }, { env: ON });
+  assert.equal(result.safety?.level, 'medical');
+  assert.match(JSON.stringify(result.safety.resources), /988.*741741/);
+  assert.equal(models.length, 0);
+});
+
+test('the safety reader reads every intake field, leaving out only what is held back', async () => {
+  const { models } = await synthesize(
+    { catchAll: 'alpha box', suggestedAreas: ['bravo area'], floors: { body: 'charlie floor', home: 'my bank statement says hunter2' } },
+    { env: ON, model: () => level('crisis') });
+  const sent = JSON.stringify(reads(models));
+  assert.equal(reads(models).length, 1);
+  for (const word of ['alpha box', 'bravo area', 'charlie floor']) assert.ok(sent.includes(word), `not read: ${word}`);
+  assert.ok(!sent.includes('hunter2'));
+
+  const floorOnly = await synthesize({ catchAll: '', floors: { body: 'Quiero matarme' } }, { env: ON, model: () => level('crisis') });
+  assert.equal(floorOnly.result.safety?.level, 'crisis');
+  assert.equal(floorOnly.models.length, 1);
+});
+
+test('a game id that is not one of ours never reaches the model', async () => {
+  const { models } = await synthesize({ games: ['founder', 'cutting_again'] });
+  assert.equal(models.length, 1);
+  const sent = JSON.stringify(models[0]);
+  assert.ok(sent.includes('founder'));
+  assert.ok(!sent.includes('cutting_again'));
+});
