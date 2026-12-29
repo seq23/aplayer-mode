@@ -513,7 +513,7 @@ test('cutting said in one field and how they feel in another is a crisis', async
 
 test('the safety reader reads every intake field, leaving out only what is held back', async () => {
   const { models } = await synthesize(
-    { catchAll: 'alpha box', suggestedAreas: ['bravo area'], floors: { body: 'charlie floor', home: 'my password is hunter2!' } },
+    { catchAll: 'alpha box', suggestedAreas: ['bravo area'], floors: { body: 'charlie floor', home: 'my bank statement says hunter2' } },
     { env: ON, model: () => level('crisis') });
   const sent = JSON.stringify(reads(models));
   assert.equal(reads(models).length, 1);
