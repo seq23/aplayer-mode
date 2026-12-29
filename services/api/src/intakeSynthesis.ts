@@ -176,8 +176,10 @@ export async function synthesizeIntake(env: ApiEnv, accessToken: string, userId:
   const fallback = (reason: SynthesisResult['fallbackReason']): SynthesisResult => ({ source: 'deterministic', fallbackReason: reason, proposal: deterministicProposal(input) });
   if (!input.catchAll?.trim() && !(input.suggestedAreas ?? []).length) return fallback('nothing_to_synthesise');
   // The coach's safety check, here too: words about self-harm or an eating or health danger go to no model.
-  const { level } = assessSafety(input.catchAll ?? '');
-  if (level === 'crisis' || level === 'medical') return fallback('safety_message');
+  for (const text of [input.catchAll ?? '', ...(input.suggestedAreas ?? [])]) {
+    const { level } = assessSafety(text);
+    if (level === 'crisis' || level === 'medical') return fallback('safety_message');
+  }
   const eligible = await hasEligibleRoute(env, accessToken, INTAKE_SYNTHESIS_ROUTE_REQUEST).catch(() => false);
   if (!eligible) return fallback('route_not_promoted');
   // What the words missed, in any language: the AI safety reader (off unless switched on).
