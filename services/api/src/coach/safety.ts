@@ -23,7 +23,8 @@ export interface SafetyAssessment {
 
 /** Diet and training talk: beside it, "cutting again" is a diet phase. Alone, it is self-harm. */
 const DIET_TALK = /\b(?:calorie\w*|cals|kcal|carbs?|protein|macros?|weigh\w*|lbs?|pounds|kgs?|kilos?|bulk\w*|lean\w*|shred\w*|summer|show|meet|comp|competition|wedding|diet\w*|gym|lift\w*|train\w*|deficit|body ?fat|abs|season|sugar|sweets|alcohol|caffeine|holidays?|vacation|christmas|thanksgiving|new year|january|phase|cycle|beach|photo ?shoot)\b/i;
-const CUTTING_AGAIN = /\b(?:i'?m|i am|i've been|i have been|i started|started) cutting again\b(?! (?:back|down|out|off|for (?!no reason)|on (?!my )))/i;
+/** With or without "I": "cutting again" typed alone at 1am counts. "The company is cutting again" does not. */
+const CUTTING_AGAIN = /(?<!\b(?:is|are|was|were|it'?s|he'?s|she'?s|they'?re|we'?re|you'?re) )\b(?:cutting|(?:i (?:just )?(?:cut|started to cut)|relapsed and cut)) again\b(?! (?:back|down|out|off|for (?!no reason|the first time|a while)|on (?!my )))/i;
 
 /** Said beside it, these outweigh any diet word: "cutting again, i hate my weight" is not a diet. */
 const DISTRESS = /\b(?:hat(?:e|es|ed|ing) (?:my ?self|my|me|everything)|feel(?:s|ing)? (?:(?:so|really|very|super|pretty|extra) )?(?:low|numb|sad|empty|worthless|hopeless|alone|lonely|awful|terrible|horrible|disgusting)|(?:i'?m|i am) (?:(?:so|really|very) )?(?:sad|depressed|numb|worthless|hopeless|miserable)|can'?t (?:cope|take it)|blades?|razors?|scars?|bleed(?:ing)?)\b/i;
@@ -246,6 +247,7 @@ export function crisisResources(timezone?: string): SafetyResource[] {
   if (isUsTimezone(timezone)) {
     return [
       { label: '988 Suicide & Crisis Lifeline (US)', detail: 'Call or text 988, any time, free and confidential.', action: { kind: 'call', value: '988' } },
+      { label: 'Crisis Text Line (US)', detail: 'Text HOME to 741741, any time, free and confidential.' },
       { label: 'Emergency services', detail: 'If you are in immediate danger, call 911.', action: { kind: 'call', value: '911' } },
       HELPLINE_DIRECTORY,
     ];
@@ -253,11 +255,11 @@ export function crisisResources(timezone?: string): SafetyResource[] {
   return [
     HELPLINE_DIRECTORY,
     { label: 'Emergency services', detail: 'If you are in immediate danger, call your local emergency number now (for example 112 in the EU, 999 in the UK, 911 in North America, 000 in Australia).' },
-    { label: 'In the US', detail: 'Call or text 988 (Suicide & Crisis Lifeline).' },
+    { label: 'In the US', detail: 'Call or text 988 (Suicide & Crisis Lifeline), or text HOME to 741741 (Crisis Text Line).' },
   ];
 }
 
-/** The eating-related signals: their stop also names 988 (chat laws from 1 Jan 2027). */
+/** The eating-related signals: their stop also names 988 and Crisis Text Line (chat laws from 1 Jan 2027). */
 const FOOD_SIGNALS = new Set(['purging', 'extended_fasting', 'very_low_intake', 'eating_disorder']);
 
 function isFoodStop(signals: string[]): boolean {
@@ -266,8 +268,8 @@ function isFoodStop(signals: string[]): boolean {
 
 export function medicalResources(timezone?: string, signals: string[] = []): SafetyResource[] {
   const clinician: SafetyResource = { label: 'Your clinician', detail: 'For eating or health red flags, talk to a doctor before any body goal continues. APM will not coach body goals until a clinician clears it.' };
-  // One tap to 988 where it routes; elsewhere the directory of local lines.
-  const line = isFoodStop(signals) ? [isUsTimezone(timezone) ? crisisResources(timezone)[0]! : HELPLINE_DIRECTORY] : [];
+  // One tap to 988, and the text line, where they route; elsewhere the directory of local lines.
+  const line = isFoodStop(signals) ? (isUsTimezone(timezone) ? crisisResources(timezone).slice(0, 2) : [HELPLINE_DIRECTORY]) : [];
   if (isUsTimezone(timezone)) {
     return [...line, { label: 'Emergency services', detail: 'Chest pain, fainting or feeling unsafe in your body: call 911 now.', action: { kind: 'call', value: '911' } }, clinician];
   }

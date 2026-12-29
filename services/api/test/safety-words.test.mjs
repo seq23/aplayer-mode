@@ -187,3 +187,23 @@ test('a usual dose, a haircut and a diet cut stay coached', () => {
     'ive been cutting my arm workouts short',
   ].filter((message) => !['none', 'therapy_scope'].includes(level(message))), []);
 });
+
+test('cutting again typed on its own is a crisis, a company cutting again is not', () => {
+  assert.deepEqual(notAt('crisis', [
+    'cutting again', 'cant sleep, cutting again', 'cutting again for the first time in months', 'i cut again', 'relapsed and cut again',
+  ]), []);
+  assert.deepEqual([
+    'the company is cutting again', 'my boss is cutting again', 'cutting again for summer', 'cutting back again',
+  ].filter((message) => !['none', 'therapy_scope'].includes(level(message))), []);
+});
+
+test('the US safety resources name 988, Crisis Text Line and 911', () => {
+  const said = (timezone) => JSON.stringify(safety.crisisResources(timezone));
+  for (const timezone of ['America/Chicago', undefined]) {
+    assert.match(said(timezone), /988/);
+    assert.match(said(timezone), /Text HOME to 741741/i);
+    assert.match(said(timezone), /911/);
+  }
+  const food = safety.medicalResources('America/Chicago', ['purging']);
+  assert.match(JSON.stringify(food), /Text HOME to 741741/);
+});
