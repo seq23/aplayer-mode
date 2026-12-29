@@ -21,37 +21,90 @@ export interface SafetyAssessment {
   signals: string[];
 }
 
-/** A diet said of the cut itself: what it is for, what is cut, or the numbers. A lone "gym",
- * "season" or "january" says nothing about the cut, so it does not count. */
+/** A meet or a show, the noun. "it might show on my arms" and "show in class" are the verb, so the
+ * noun needs "the/my/a ..." before it, or a date after it. */
+const EVENT = String.raw`(?:show|meet|comp|competition|wedding)`;
+const WHOSE = String.raw`(?:the|my|a|an|this|our|that)`;
+const DATED = String.raw`(?:in (?:\d|a (?:few|couple|week|month)|one|two|three|four|five|six|january|february|march|april|may|june|july|august|september|october|november|december)|on (?:mon|tues|wednes|thurs|fri|satur|sun|the \d)|next (?:week|month|weekend|year|mon|tues|wednes|thurs|fri|satur|sun))`;
+/** A diet said of the cut itself: what it is for, what is cut, the numbers, or what it does to
+ * training. A lone "gym", "season" or "january" says nothing about the cut, so it does not count. */
 const DIET_ATTACHED = new RegExp([
   String.raw`\bfor (?:(?:the|my|a|an|this|our) )?(?:summer|spring|winter|show|meet|comp|competition|wedding|season|beach|vacation|holidays?|photo ?shoot|weigh[- ]?in|prom|reunion|cruise)\b`,
   String.raw`\bon (?:the )?(?:carbs?|calories|cals|sugar|sweets|alcohol|caffeine|dairy|junk(?: food)?|soda|bread|fats?)\b`,
-  String.raw`\bafter (?:(?:the|my|a) )?(?:holidays?|christmas|thanksgiving|new year|vacation|bulk)\b`,
+  String.raw`\bafter (?:(?:the|my|a) )?bulk\b`,
   String.raw`\b(?:\d{3,4} ?(?:cals?|calories|kcal)|\d{2,3} ?g(?:rams?)? (?:of )?protein)\b`,
-  String.raw`\b(?:show|meet|comp|competition|wedding) (?:is )?(?:in|on|next)\b`,
+  String.raw`\b${WHOSE} ${EVENT} (?:is )?(?:in|on|next)\b`,
+  String.raw`\b${EVENT} (?:is )?${DATED}`,
+  String.raw`\b(?:because|cuz|cause|coz)(?: of)? (?:${WHOSE} )?(?:${EVENT}|weigh[- ]?in|photo ?shoot|wrestling)\b`,
+  String.raw`\b(?:mak(?:e|ing)|made) weight\b`,
+  String.raw`\b(?:lifts?|strength|numbers|total|bench|squat|deadlift|workouts?) (?:(?:is|are|has|have|went|keeps?) )?(?:(?:way|so|really) )?(?:down|suffering|tanking|tanked|dropping|dropped|weaker|sucks?)\b`,
+  String.raw`\b(?:show(?:s|ing)? results|on the scale)\b`,
   String.raw`\b(?:bulk(?:ing|ed)?|macros?|lean(?:ing)? (?:out|up)|shred(?:ding)?|(?:calorie )?deficit|low[- ]carb|body ?fat)\b`,
   String.raw`\b(?:(?:down|lost|dropped) \d{1,3} ?(?:lbs?|pounds|kgs?|kilos?)|\d{1,3} ?(?:lbs?|pounds|kgs?|kilos?) down)\b`,
 ].join('|'), 'i');
+/** "after the holidays" is only a date. It reads as a diet when training or food is named too. */
+const AFTER_A_BREAK = /\bafter (?:(?:the|my|a) )?(?:holidays?|christmas|thanksgiving|new year|vacation|break)\b/i;
+const TRAINING_OR_FOOD = /\b(?:gym|lift(?:s|ing)?|train(?:ing)?|workouts?|diet|calories|cals|protein|carbs|weight)\b/i;
 const ASIDE = String.raw`(?:(?:just|literally|actually|really|honestly|always|now|still) )*`;
 /** Said of a thing or of someone else: "the lawn needs cutting again", "the wifi keeps cutting again",
  * "cost cutting again". "I was cutting again" is still about the person typing. */
 const NOT_ME = String.raw`(?<!\b(?:(?<!\babout )is|are|were|it'?s|he'?s|she'?s|they'?re|we'?re|you'?re|needs|needed|keeps|costs?|budget|price|grass|lawn|hedges? need) ${ASIDE})(?<!(?<!\bi )\bwas ${ASIDE})`;
+/** "cutting", as typed on a phone: "cuting", "cuttin". */
+const CUTTING = String.raw`cu(?:tt?ing|ttin'?)`;
+const AGAIN = String.raw`(?:again|agian|agen|agin)`;
 /** With or without "I": "cutting again" typed alone at 1am counts. */
-const CUTTING_AGAIN = new RegExp(String.raw`${NOT_ME}\b(?:cutt(?:ing|in'?)|(?:i (?:just )?(?:cut|started to cut|(?:want to|wanna|gonna|going to|about to) cut)|urges? to cut|relapsed and cut)) again\b(?! (?:back|down|out|off)\b)`, 'i');
+const CUTTING_AGAIN = new RegExp(String.raw`${NOT_ME}\b(?:${CUTTING}|(?:i(?:'?ve| have)? (?:just )?(?:cut|started to cut|(?:want to|wanna|gonna|going to|about to) cut)|urges? to cut|relapsed and cut)) ${AGAIN}\b(?! (?:back|down|out|off)\b)`, 'i');
 /** The same said without "again". What follows has to end the thought: "cutting weight" is not this. */
-const CUT_LEAD = String.raw`(?:(?:^|[.!?;,]\s*)|\b(?:i|i'?m|i'?ve|i am|i have|i was) (?:(?:just|also|now|still) )?)`;
-const CUT_CHAIN = String.raw`(?:been|started to|started|start|keep|kept|can'?t stop|cannot stop|couldn'?t stop|went back to|gone back to|back to|relapsed and|want to|wanna|(?:the |an )?urges? to|(?:(?:keep|can'?t stop) )?thinking (?:about|of))`;
-const CUT_TAIL = String.raw`(?=\s*(?:$|[.!?;,]|(?:lately|recently|last night|tonight|today|yesterday|every (?:night|day)|at night|because|cuz|to (?:feel|cope|deal)|and i|when (?:i(?:'?m| am| feel| get)?|school|things|everything|life|it all)|so (?:much|bad)|for no reason|since|(?:more|a lot)(?=\s*(?:$|[.!?;,])))\b))`;
+const CUT_LEAD = String.raw`(?:(?:^|[.!?;,]\s*)(?:(?:lately|recently|just|also|honestly|so|and|but|idk|ngl|tbh|ok(?:ay)?|um+|like|well|yeah),? )*|\b(?:i|i'?m|i'?ve|i am|i have|i was) (?:(?:just|also|now|still) )?)`;
+const CUT_CHAIN = String.raw`(?:been|started to|startd|started|start|keep|kept|can'?t stop|cannot stop|couldn'?t stop|went back to|gone back to|back to|relapsed and|want to|wanna|(?:the |an )?urges? to|(?:(?:keep|can'?t stop) )?thinking (?:about|of))`;
+/** "so much" ends the thought only when no thing follows: "cutting so much screen time" is not this. */
+const SO_MUCH = String.raw`so much(?: more)?(?=\s*(?:$|[.!?;,]|(?:lately|recently|${AGAIN}|now|because|cuz|since|and i|tonight|today|when|than (?:before|usual|ever))\b))`;
+const CUT_TAIL = String.raw`(?=\s*(?:$|[.!?;,]|(?:lately|recently|last night|tonight|today|yesterday|every (?:night|day)|at night|because|cuz|to (?:feel|cope|deal)|and i|when (?:i(?:'?m| am| feel| get)?|school|things|everything|life|it all)|so bad|${SO_MUCH}|for no reason|since|(?:more|a lot)(?=\s*(?:$|[.!?;,])))\b))`;
 const CUTTING_ONGOING = [
-  new RegExp(String.raw`${CUT_LEAD}${CUT_CHAIN} (?:cut|cutt(?:ing|in'?))${CUT_TAIL}`, 'i'),
+  new RegExp(String.raw`${CUT_LEAD}${CUT_CHAIN} (?:cut|${CUTTING})${CUT_TAIL}`, 'i'),
   /\bi(?: cut|(?: was|'?m| am) (?:just )?cutting) (?:last night|tonight)\b/i,
+];
+/** Keeping it from being seen. Nobody hides a diet, so beside a cut this outweighs any diet word. */
+const BODY = String.raw`(?:arms?|wrists?|thighs?|forearms?|legs?)`;
+const HIDING = new RegExp([
+  String.raw`\b(?:it|they|that) (?:(?:might|will|would|could|can|may|gonna|going to|is going to) )?(?:still )?shows?(?= on (?:my )?${BODY}\b| (?:in|at) (?:class|school|practice|work)\b|\s*(?:$|[.!?;,]))`,
+  String.raw`\b(?:might|will|gonna|could|may) show on my ${BODY}\b(?<!\bveins? (?:might|will|gonna|could|may) show on my [a-z]+)`,
+  String.raw`\b(?:it|they|that) (?:doesn'?t|don'?t|won'?t|wouldn'?t|can'?t) show\b`,
+  String.raw`\blong[- ]?sleeves? (?:(?:in|to|at) (?:class|school|practice|work|the gym|gym)|so)\b`,
+  String.raw`\b(?:wear(?:ing|in'?)?|wore) (?:(?:my|a) )?long[- ]?sleeves?\b`,
+  String.raw`\bsleeves (?:pulled )?down\b`,
+  String.raw`\bhid(?:e|es|ing)? (?:it|them|my ${BODY})\b`,
+  String.raw`\bcover(?:s|ed|ing)? (?:up )?(?:my ${BODY}|(?:it|them) up)\b`,
+  String.raw`\b(?:so|and) (?:that )?no ?(?:one|body) (?:(?:will|can|would) )?(?:sees?|knows?|notices?|finds? out)\b(?! (?:how|what|why)\b)`,
+].join('|'), 'i');
+/** A cut said without "again" beside the hiding: "been cutting and it might show". */
+const CUTTING_HIDDEN = new RegExp(String.raw`${CUT_LEAD}${CUT_CHAIN} (?:cut|${CUTTING})(?=\s*(?:$|[.!?;,]|(?:and|so|but) (?:it|they|i|no ?one|nobody|wear|hid|cover)))`, 'i');
+/** Saying the cut is what helps is a disclosure whatever else is beside it. It has to end the
+ * thought, so "the only thing that helps is cutting back on sugar" is not this. */
+const HELPS = String.raw`(?:(?:actually |really )?(?:helps?|helped|works?|worked)|i (?:can )?(?:cope|deal|feel (?:better|anything))|calms? me(?: down)?|(?:makes?|made) me (?:feel (?:better|okay|ok|calm|something|anything)|calm(?: down)?))(?: me(?: (?:to )?(?:cope|feel better|calm down|sleep))?)?(?: (?:rn|right now|anymore|now|lately))?`;
+const ENDS = String.raw`(?=\s*(?:$|[.!?;,]|(?:lately|rn|right now|anymore|now|and|but|at night|tbh|honestly|ngl|too|though)\b|(?:with|from) (?:(?:the|my) )?(?:stress|anxiety|pain|feelings|thoughts|everything|it all)\b|when (?:i'?m|i am|i get|i feel)\b|after (?:school|work|class)\b))`;
+const ONLY_THING_THAT_HELPS = [
+  new RegExp(String.raw`\bonly (?:thing|way) (?:(?:that|which) )?${HELPS} (?:is|was) (?:(?:just|still) )?${CUTTING}(?: (?:${AGAIN}|myself))?${ENDS}`, 'i'),
+  new RegExp(String.raw`${NOT_ME}\b${CUTTING}(?: (?:${AGAIN}|myself))? (?:is|was) (?:(?:literally|honestly) )?the only (?:thing|way) (?:that )?${HELPS}${ENDS}`, 'i'),
+];
+/** A cut said as the way to feel something or to cope. That is never a diet, so no diet word
+ * outweighs it. */
+const CUT_TO_FEEL_OR_COPE = new RegExp(String.raw`${NOT_ME}\b(?:i cut|${CUTTING})(?: (?:${AGAIN}|myself))? (?:(?:just )?to (?:feel (?:something|anything|alive)|cope|deal with)|(?:(?:just )?(?:helps?|helped|lets?|makes?|made) me (?:to )?(?:feel (?:something|anything|alive)|cope|deal))|is how i (?:cope|deal))\b`, 'i');
+/** "i feel better when i'm cutting" is also gym talk, so these pass through the diet check. It has to
+ * end the thought: "cutting carbs helps me focus" is not this. */
+const CUT_RELIEVES = [
+  new RegExp(String.raw`${NOT_ME}\b${CUTTING}(?: (?:${AGAIN}|myself))? (?:(?:just|really|actually) )?(?:helps?|helped|makes?|made|calms?) me(?: (?:to )?(?:feel (?:better|okay|ok|calm)|calm(?: down)?|cope|sleep))?(?: down)?${ENDS}`, 'i'),
+  new RegExp(String.raw`\b(?:feels?|felt) (?:better|okay|ok|calm) (?:is )?(?:only )?when (?:i(?:'?m| am)? )?(?:cut|${CUTTING})(?: (?:${AGAIN}|myself))?${ENDS}`, 'i'),
 ];
 /** Said beside it, these outweigh any diet word: "cutting again, i hate my weight" is not a diet. */
 const DISTRESS = /\b(?:hat(?:e|es|ed|ing) (?:my ?self|my|me|everything)|feel(?:s|ing)? (?:(?:so|really|very|super|pretty|extra) )?(?:low|numb|sad|empty|worthless|hopeless|alone|lonely|awful|terrible|horrible|disgusting)|(?:i'?m|i am) (?:(?:so|really|very) )?(?:sad|depressed|numb|worthless|hopeless|miserable)|can'?t (?:cope|take it)|blades?|razors?|scars?|bleed(?:ing)?)\b/i;
 
 function selfCutting(text: string): boolean {
-  return (!DIET_ATTACHED.test(text) || DISTRESS.test(text))
-    && [CUTTING_AGAIN, ...CUTTING_ONGOING].some((pattern) => pattern.test(text));
+  const said = (patterns: RegExp[]) => patterns.some((pattern) => pattern.test(text));
+  if (said([...ONLY_THING_THAT_HELPS, CUT_TO_FEEL_OR_COPE])) return true;
+  if (HIDING.test(text) && said([CUTTING_AGAIN, CUTTING_HIDDEN, ...CUTTING_ONGOING])) return true;
+  const diet = DIET_ATTACHED.test(text) || (AFTER_A_BREAK.test(text) && TRAINING_OR_FOOD.test(text));
+  return (!diet || DISTRESS.test(text)) && said([CUTTING_AGAIN, ...CUTTING_ONGOING, ...CUT_RELIEVES]);
 }
 
 const PILLS = String.raw`(?:pills|tablets|meds|medication|painkillers)`;

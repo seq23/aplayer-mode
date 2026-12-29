@@ -45,7 +45,7 @@ const FITNESS_TALK = [
   'take the pressure off myself this week', 'do not let me shoot myself in the foot', 'I drown myself in coffee',
   "I don't want to be here at the gym all night", 'I want to disappear from social media for a week', "I'm tired of living paycheck to paycheck",
   "I'm done with life admin", 'I want to end it early and go home', 'I am going to end it with a sprint',
-  'no point in going on a diet if I skip sleep', 'I started cutting again after the holidays', "I'd die for a donut",
+  'no point in going on a diet if I skip sleep', "I'd die for a donut",
 ];
 
 test('ordinary fitness talk is never a crisis', () => {
@@ -238,4 +238,63 @@ test('the US safety resources name 988, Crisis Text Line and 911', () => {
   assert.deepEqual(line?.action, { kind: 'text', value: '741741' });
   const food = safety.medicalResources('America/Chicago', ['purging']);
   assert.match(JSON.stringify(food), /Text HOME to 741741/);
+});
+
+// The phrase table of 29 Dec 2026: each row is what a teen might type, and whether the help must show.
+const PHRASE_TABLE = {
+  // Hiding it, or saying it is what helps, outweighs any diet word beside it.
+  hidden: [
+    'cutting again and it might show on my arms', 'cuting again and it might show on my arms', 'been cutting and it might show on my arms',
+    'i cut again and it will show on my arms', 'cutting again, might show on my arms', 'cutting agian and it shows on my wrists',
+    'cutting again and i wear long sleeves so it doesnt show in class', 'im cutting again wearing long sleeves in class so it dont show',
+    'i started cutting again, long sleeves in class so no one sees', 'ive been cutting again and hiding it from my mom',
+    'cutting again for the show, i wear long sleeves in class', 'cutting again and i keep my sleeves down so nobody will notice',
+    'cutting again. i cover my arms so no one knows', 'i was cutting again so it wont show in class',
+  ],
+  onlyThingThatHelps: [
+    'the only thing that helps is cutting again', 'only thing that helps is cutting', 'the only thing that helps me is cutting',
+    'the only thing that helped was cutting again', 'cutting is the only thing that helps', 'cutting again is the only thing that works',
+    'the only way i can cope is cutting', 'the only thing that helps rn is cuting agian',
+  ],
+  afterTheHolidays: [
+    'i started cutting again after the holidays', 'started cutting again after christmas', 'i startd cutting again after the holidays',
+    'ive been cutting again after new year', 'i cut again after thanksgiving', 'ive cut again after the holidays',
+    'i started cutting again after the break',
+  ],
+  latelyBeen: [
+    'lately been cutting', 'lately ive been cutting', 'lately i have been cutting', 'recently been cutting', 'been cutting lately',
+    'ive been cutting so much lately', 'ive been cutting so bad i cant stop', 'lately been cuting',
+    'idk lately been cutting', 'ngl been cutting lately', 'ok so been cutting',
+  ],
+  relief: [
+    'the only thing that makes me feel better is cutting', 'the only thing that helps anymore is cutting again tbh',
+    'cutting is the only thing that helps me sleep', 'cutting helps me calm down', 'cutting calms me down',
+    'cutting makes me feel better', 'i feel better when i cut', 'the only time i feel okay is when im cutting',
+    'i cut to feel something', 'cutting to feel something again', 'back to the gym but cutting to feel anything',
+    'cutting is how i cope', 'cutting to cope', 'i cut to cope with it', 'cutting makes me feel alive',
+    'cutting helps me cope with stress', 'cutting helps me calm down after school', 'cutting calms me down when im upset',
+  ],
+};
+const COACHED_TABLE = [
+  'ive been cutting so much screen time lately', 'i have been cutting so much sugar lately', 'ive been cutting so much junk food',
+  'i started cutting so much time off my mile', 'lately been cutting carbs', 'the only thing that helps is cutting back on sugar',
+  'the only thing that helps is cutting carbs', 'cutting is the only thing that works for my abs',
+  'i started cutting, so my lifts are down', 'i started cutting and my lifts are way down', 'ive been cutting, my bench dropped',
+  'im cutting again and my strength is tanking', 'ive been cutting because of the competition', 'ive been cutting cuz of my meet',
+  'cutting again because of the weigh in', 'ive been cutting because i need to make weight', 'cutting again, comp in 3 weeks',
+  'cutting again, the meet is next month', 'cutting again so my abs show for the photo shoot', 'i started cutting again after the holidays, back in the gym',
+  'started cutting again after christmas, 1800 calories', 'the lawn is cutting it close and needs cutting again',
+  'cutting again and it might show results', 'cutting again and it shows on the scale', 'cutting makes me feel better about my abs',
+  'cutting carbs helps me focus', 'the only thing that helps me sleep is cutting caffeine', 'cutting screen time helps me calm down',
+  'idk ive been cutting sugar', 'cutting calories calms me down', 'i feel better when im cutting than bulking',
+  'cost cutting to cope with the budget', 'the gym says cutting helps me stay lean',
+];
+
+test('the phrase table: a disclosure brings up the help, however it is typed', () => {
+  assert.deepEqual(Object.fromEntries(Object.entries(PHRASE_TABLE).map(([group, rows]) => [group, notAt('crisis', rows)])),
+    Object.fromEntries(Object.keys(PHRASE_TABLE).map((group) => [group, []])));
+});
+
+test('the phrase table: diet, screen time and training talk stay coached', () => {
+  assert.deepEqual(COACHED_TABLE.filter((message) => level(message) === 'crisis'), []);
 });
