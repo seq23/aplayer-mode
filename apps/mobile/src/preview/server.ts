@@ -350,6 +350,8 @@ function install(input: IntakeInstallPayload) {
 
 // ---------------------------------------------------------------- the composed Today
 const today = () => calendarDateInTimezone(new Date(), s.graph.identity.timezone);
+/** Which help lines a safety stop lists. A session that never ran the install has no timezone, so the device's. */
+const safetyTimezone = () => s.graph.identity.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
 const planEntries = (graph: LifeGraphSnapshot): PlanEntry[] => (graph.goalPlans as unknown as Array<StoredGoalPlan<GoalPlan>>).map((record) => ({ record, plan: record.plan }));
 const entitled = () => { const e = s.graph.entitlement; return Boolean(e && (e.status === 'active' || e.status === 'trialing')); };
 
@@ -1031,7 +1033,7 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
         safety: {
           level: safety.level,
           message: safety.level === 'crisis' ? CRISIS_MESSAGE : medicalMessage(safety.signals),
-          resources: safety.level === 'crisis' ? crisisResources(state.graph.identity.timezone) : medicalResources(state.graph.identity.timezone, safety.signals),
+          resources: safety.level === 'crisis' ? crisisResources(safetyTimezone()) : medicalResources(safetyTimezone(), safety.signals),
         },
         disclosure: coachSessionDisclosure('standard'),
       };
@@ -1086,7 +1088,7 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
         safety: {
           level: safety.level,
           message: safety.level === 'crisis' ? CRISIS_MESSAGE : medicalMessage(safety.signals),
-          resources: safety.level === 'crisis' ? crisisResources(state.graph.identity.timezone) : medicalResources(state.graph.identity.timezone, safety.signals),
+          resources: safety.level === 'crisis' ? crisisResources(safetyTimezone()) : medicalResources(safetyTimezone(), safety.signals),
         },
         disclosure: coachSessionDisclosure('standard'),
       };

@@ -37,6 +37,7 @@ import {
 import { CoachAvatar, CoachCharacterNotice } from '../src/components/coach/CoachAvatar';
 import { CoachClipPlayer } from '../src/components/coach/CoachClipPlayer';
 import { CrisisLineButtons } from '../src/components/coach/CrisisLineButtons';
+import { SafetyResources } from '../src/components/coach/SafetyResources';
 import {
   PromisesCheckSection,
   QuarterCheckSection,
@@ -49,8 +50,6 @@ import { dropSent, keepDraft, readDraft, unsentDrafts } from '../src/state/keptC
 import { plainError } from '../src/api/errors';
 import * as haptics from '../src/haptics';
 import { debriefLines, recapGoalLine, shortDate } from '../src/content/words';
-import { externalUrl, openExternal } from '../src/links/external';
-import { resourceButton } from '../src/links/resourceButton';
 import { TryAgain, useTryAgain } from '../src/components/tryAgain';
 
 const MAX_CLIP_POLLS = 15;
@@ -210,24 +209,7 @@ export default function WeeklyReviewScreen() {
         <Card tone="danger">
           <Label tone="danger">Support first</Label>
           <Body>{safetyStop.message}</Body>
-          <CrisisLineButtons urgent={safetyStop.level === 'crisis'} />
-          {safetyStop.resources.map((res) => {
-            const button = res.action ? resourceButton(res.action) : undefined;
-            return (
-              <Card key={res.label} tone="muted">
-                <Body strong>{res.label}</Body>
-                <Body muted>{res.detail}</Body>
-                {button ? (
-                  <Button
-                    label={button.label}
-                    variant="secondary"
-                    webHref={externalUrl(button.target)}
-                    onPress={() => void openExternal(button.target)}
-                  />
-                ) : null}
-              </Card>
-            );
-          })}
+          <SafetyResources level={safetyStop.level} resources={safetyStop.resources} />
         </Card>
       ) : null}
 

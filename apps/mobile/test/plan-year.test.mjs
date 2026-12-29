@@ -128,7 +128,7 @@ test('the server\'s problem lines reach the member; codes never do', () => {
 
 test('APM tab: every role opens on its not-a-therapist line with Call 988 and Text 988, before a word is sent', async () => {
   const apm = await readFile(join(appDir, 'app/(tabs)/apm.tsx'), 'utf8');
-  const line = apm.slice(apm.indexOf('function CoachDisclosureLine'), apm.indexOf('function safetyTarget'));
+  const line = apm.slice(apm.indexOf('function CoachDisclosureLine'), apm.indexOf('function formatWhen'));
   assert.match(line, /<Muted>\{disclosure\.text\}<\/Muted>\s*<CrisisLineButtons \/>/, 'the 988 buttons sit under the line in every role, never behind a flag');
   // First screen: inside the "no chat yet" block, above Start coaching, for the mode on screen.
   const firstScreen = apm.slice(apm.indexOf('{!turns.length ? ('), apm.indexOf("label={coachingBusy ? 'Starting…'"));
@@ -138,7 +138,9 @@ test('APM tab: every role opens on its not-a-therapist line with Call 988 and Te
   assert.match(apm, /<CoachDisclosureLine disclosure=\{disclosure \?\? coachSessionDisclosure\(activeMode\)\} \/>\s*\{turns\.map\(/, 'always above the first turn');
   assert.doesNotMatch(apm, /\.mindset\b/, 'no role is left without the buttons');
   // Safety-stop buttons are real links on the web build too.
-  assert.match(apm, /variant="destructive" webHref=\{externalUrl\(safetyTarget\(resource\.action\)\)\}/);
+  assert.match(apm, /<SafetyResources level=\{safety\.level\} resources=\{safety\.resources\} \/>/);
+  const shared = await readFile(join(appDir, 'src/components/coach/SafetyResources.tsx'), 'utf8');
+  assert.match(shared, /webHref=\{externalUrl\(button\.target\)\}/, 'on the web build a resource button is a real link');
 
   const buttons = await readFile(join(appDir, 'src/components/coach/CrisisLineButtons.tsx'), 'utf8');
   assert.match(buttons, /webHref=\{externalUrl\(\{ kind: 'call', number: CRISIS_LINE_NUMBER \}\)\}/, 'on the web build Call 988 is a real tel: link');

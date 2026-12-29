@@ -41,9 +41,9 @@ import {
   type SaveNextActionResponse,
 } from '../src/api/apmApi';
 import { errorCode, plainError } from '../src/api/errors';
-import { externalUrl, openExternal, type ExternalTarget } from '../src/links/external';
 import { DatePicker } from '../src/components/DatePickerField';
 import { CrisisLineButtons } from '../src/components/coach/CrisisLineButtons';
+import { SafetyResources } from '../src/components/coach/SafetyResources';
 import {
   createNextSaleSaveGuard,
   draftFromOpportunity,
@@ -60,12 +60,6 @@ import { useSession } from '../src/state/session';
 import { dropSent, keepDraft, readDraft } from '../src/state/keptCopy';
 import * as haptics from '../src/haptics';
 import { TryAgain, useTryAgain } from '../src/components/tryAgain';
-
-function safetyTarget(action: { kind: 'call' | 'text' | 'url'; value: string }): ExternalTarget {
-  return action.kind === 'url'
-    ? { kind: 'web', url: action.value }
-    : { kind: action.kind, number: action.value };
-}
 
 export default function NextSaleScreen() {
   const { accessToken, user } = useSession();
@@ -404,20 +398,7 @@ export default function NextSaleScreen() {
         <Card tone="danger">
           <Label tone="danger">Support right now</Label>
           <Body>{safetyStop.message}</Body>
-          {safetyStop.resources.map((resource) => (
-            <View key={resource.label} style={uiStyles.stackSm}>
-              <CardTitle>{resource.label}</CardTitle>
-              <Body>{resource.detail}</Body>
-              {resource.action ? (
-                <Button
-                  label={resource.action.kind === 'url' ? 'Open' : resource.action.kind === 'text' ? `Text ${resource.action.value}` : `Call ${resource.action.value}`}
-                  variant="danger"
-                  webHref={externalUrl(safetyTarget(resource.action))}
-                  onPress={() => void openExternal(safetyTarget(resource.action!))}
-                />
-              ) : null}
-            </View>
-          ))}
+          <SafetyResources level={safetyStop.level} resources={safetyStop.resources} />
         </Card>
       ) : null}
 
