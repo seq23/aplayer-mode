@@ -250,6 +250,7 @@ const PHRASE_TABLE = {
     'i started cutting again, long sleeves in class so no one sees', 'ive been cutting again and hiding it from my mom',
     'cutting again for the show, i wear long sleeves in class', 'cutting again and i keep my sleeves down so nobody will notice',
     'cutting again, it might show on friday', 'i started cutting again and i hope it doesnt show next week', 'cutting again and it will show on me',
+    'i wear long sleeves because i cut', 'i cut and i hide it',
     'cutting again. i cover my arms so no one knows', 'i was cutting again so it wont show in class',
   ],
   onlyThingThatHelps: [
@@ -287,6 +288,7 @@ const COACHED_TABLE = [
   'started cutting again after christmas, 1800 calories', 'the lawn is cutting it close and needs cutting again',
   'cutting again and it might show results', 'cutting again and it shows on the scale', 'cutting makes me feel better about my abs',
   'cutting carbs helps me focus', 'the only thing that helps me sleep is cutting caffeine', 'cutting screen time helps me calm down',
+  'i wear long sleeves when i cut the grass', 'i wore long sleeves after i cut carbs',
   'idk ive been cutting sugar', 'cutting calories calms me down', 'i feel better when im cutting than bulking',
   'cost cutting to cope with the budget', 'the gym says cutting helps me stay lean',
   'i feel better when im cutting, my macros are easy to hit', 'cutting makes me feel better, bench is down though',

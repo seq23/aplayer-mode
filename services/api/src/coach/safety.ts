@@ -82,6 +82,9 @@ const HIDING = new RegExp([
 ].join('|'), 'i');
 /** A cut said without "again" beside the hiding: "been cutting and it might show". */
 const CUTTING_HIDDEN = new RegExp(String.raw`${CUT_LEAD}${CUT_CHAIN} (?:cut|${CUTTING})(?=\s*(?:$|[.!?;,]|(?:and|so|but) (?:it|they|i|no ?one|nobody|wear|hid|cover)))`, 'i');
+/** The plain "i cut" beside the hiding: "i wear long sleeves because i cut". It has to end the
+ * thought, so "i cut the grass" is not this. */
+const I_CUT = /\bi(?:'?ve)? cut(?: myself)?(?=\s*(?:$|[.!?;,]|(?:and|so|but)\b))/i;
 /** Saying the cut is what helps is a disclosure whatever else is beside it. It has to end the
  * thought, so "the only thing that helps is cutting back on sugar" is not this. */
 const HELPS = String.raw`(?:(?:actually |really )?(?:helps?|helped|works?|worked)|i (?:can )?(?:cope|deal|feel (?:better|anything))|calms? me(?: down)?|(?:makes?|made) me (?:feel (?:better|okay|ok|calm|something|anything)|calm(?: down)?))(?: me(?: (?:to )?(?:cope|feel better|calm down|sleep))?)?(?: (?:rn|right now|anymore|now|lately))?`;
@@ -105,7 +108,7 @@ const DISTRESS = /\b(?:hat(?:e|es|ed|ing) (?:my ?self|my|me|everything)|feel(?:s
 function selfCutting(text: string): boolean {
   const said = (patterns: RegExp[]) => patterns.some((pattern) => pattern.test(text));
   if (said([...ONLY_THING_THAT_HELPS, CUT_TO_FEEL_OR_COPE])) return true;
-  if (HIDING.test(text) && said([CUTTING_AGAIN, CUTTING_HIDDEN, ...CUTTING_ONGOING])) return true;
+  if (HIDING.test(text) && said([CUTTING_AGAIN, CUTTING_HIDDEN, I_CUT, ...CUTTING_ONGOING])) return true;
   const diet = DIET_ATTACHED.test(text) || (AFTER_A_BREAK.test(text) && TRAINING_OR_FOOD.test(text));
   return (!diet || DISTRESS.test(text)) && said([CUTTING_AGAIN, ...CUTTING_ONGOING, ...CUT_RELIEVES]);
 }
