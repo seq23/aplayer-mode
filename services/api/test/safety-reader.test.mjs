@@ -511,6 +511,14 @@ test('cutting said in one field and how they feel in another is a crisis', async
   assert.equal(models.length, 0);
 });
 
+test('a medical word in one field does not hide the eating-disorder lines another field calls for', async () => {
+  const { result, models } = await synthesize(
+    { catchAll: 'i have chest pain', floors: { body: 'i have been purging' } }, { env: ON });
+  assert.equal(result.safety?.level, 'medical');
+  assert.match(JSON.stringify(result.safety.resources), /988.*741741/);
+  assert.equal(models.length, 0);
+});
+
 test('the safety reader reads every intake field, leaving out only what is held back', async () => {
   const { models } = await synthesize(
     { catchAll: 'alpha box', suggestedAreas: ['bravo area'], floors: { body: 'charlie floor', home: 'my bank statement says hunter2' } },

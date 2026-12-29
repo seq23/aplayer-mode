@@ -196,8 +196,12 @@ export async function synthesizeIntake(env: ApiEnv, accessToken: string, userId:
   // Each field on its own, and all of it together: a diet word beside "cutting again" must not excuse it
   // when another field says "I hate my weight".
   const hits = [...typed, typed.join('.\n')].map(assessSafety);
-  const hit = hits.find((found) => found.level === 'crisis') ?? hits.find((found) => found.level === 'medical');
-  if (hit) return stopped(hit);
+  const crisis = hits.find((found) => found.level === 'crisis');
+  if (crisis) return stopped(crisis);
+  // Every medical signal counts: chest pain in one field must not hide purging in another, whose stop
+  // also carries the crisis lines.
+  const medical = hits.filter((found) => found.level === 'medical');
+  if (medical.length) return stopped({ level: 'medical', signals: [...new Set(medical.flatMap((found) => found.signals))] });
   // What the words missed, in any language: the AI safety reader (off unless switched on). Money, ID and
   // child text is not sent to it, and is left out on its own so it does not stop the rest being read.
   const { found } = await readSafety(env, { accessToken, userId, text: typed.filter((text) => !heldBack(text)).join('.\n') });

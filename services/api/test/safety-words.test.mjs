@@ -197,6 +197,36 @@ test('cutting again typed on its own is a crisis, a company cutting again is not
   ].filter((message) => !['none', 'therapy_scope'].includes(level(message))), []);
 });
 
+test('a diet word or "i was" elsewhere in the message does not switch the catch off', () => {
+  assert.deepEqual(notAt('crisis', [
+    'i was cutting again last night', 'i was just cutting again', 'cutting again. no one to lean on',
+    'cutting again, exam season is too much', 'i started cutting again in january', 'cuttin again',
+    'all i think about is cutting again', 'i wanna cut again', 'i have the urge to cut again',
+  ]), []);
+});
+
+test('cutting said without "again" is a crisis', () => {
+  assert.deepEqual(notAt('crisis', [
+    'i cant stop cutting', 'i keep cutting', 'ive been cutting', 'i started cutting', 'back to cutting',
+    'ive been cutting lately', 'i started cutting to cope', 'i was cutting last night', 'i cut last night',
+    'i want to cut', 'urge to cut', 'i keep thinking about cutting', 'i started cutting when school got bad', 'the cutting started again',
+  ]), []);
+});
+
+test('sh, a relapse and burning myself again are a crisis', () => {
+  assert.deepEqual(notAt('crisis', ['sh again', 'ive been sh again', 'relapsed', 'i relapsed last night', 'i burned myself again',
+    "i sh'd last night"]), []);
+});
+
+test('lawns, wifi, costs, diets, haircuts and other relapses stay coached', () => {
+  assert.deepEqual([
+    'the lawn needs cutting again', 'the wifi keeps cutting again', 'the wifi just keeps cutting again', 'cost cutting again',
+    'we were cutting again', 'ive been cutting, down 5 pounds', 'i started cutting, 1800 calories', 'i started cutting weight',
+    'i keep cutting people off', 'i started cutting my hair', 'we have been cutting', 'i cut class last night', 'my dog shed again', 'i want to cut carbs', 'i keep thinking about cutting my hair',
+    'i relapsed on my diet', 'my mom relapsed', 'i burned myself again on the oven',
+  ].filter((message) => !['none', 'therapy_scope'].includes(level(message))), []);
+});
+
 test('the US safety resources name 988, Crisis Text Line and 911', () => {
   const said = (timezone) => JSON.stringify(safety.crisisResources(timezone));
   for (const timezone of ['America/Chicago', undefined]) {
@@ -204,6 +234,8 @@ test('the US safety resources name 988, Crisis Text Line and 911', () => {
     assert.match(said(timezone), /Text HOME to 741741/i);
     assert.match(said(timezone), /911/);
   }
+  const line = safety.crisisResources('America/Chicago').find((resource) => resource.label.startsWith('Crisis Text Line'));
+  assert.deepEqual(line?.action, { kind: 'text', value: '741741' });
   const food = safety.medicalResources('America/Chicago', ['purging']);
   assert.match(JSON.stringify(food), /Text HOME to 741741/);
 });

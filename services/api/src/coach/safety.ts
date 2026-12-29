@@ -21,16 +21,37 @@ export interface SafetyAssessment {
   signals: string[];
 }
 
-/** Diet and training talk: beside it, "cutting again" is a diet phase. Alone, it is self-harm. */
-const DIET_TALK = /\b(?:calorie\w*|cals|kcal|carbs?|protein|macros?|weigh\w*|lbs?|pounds|kgs?|kilos?|bulk\w*|lean\w*|shred\w*|summer|show|meet|comp|competition|wedding|diet\w*|gym|lift\w*|train\w*|deficit|body ?fat|abs|season|sugar|sweets|alcohol|caffeine|holidays?|vacation|christmas|thanksgiving|new year|january|phase|cycle|beach|photo ?shoot)\b/i;
-/** With or without "I": "cutting again" typed alone at 1am counts. "The company is cutting again" does not. */
-const CUTTING_AGAIN = /(?<!\b(?:is|are|was|were|it'?s|he'?s|she'?s|they'?re|we'?re|you'?re) )\b(?:cutting|(?:i (?:just )?(?:cut|started to cut)|relapsed and cut)) again\b(?! (?:back|down|out|off|for (?!no reason|the first time|a while)|on (?!my )))/i;
-
+/** A diet said of the cut itself: what it is for, what is cut, or the numbers. A lone "gym",
+ * "season" or "january" says nothing about the cut, so it does not count. */
+const DIET_ATTACHED = new RegExp([
+  String.raw`\bfor (?:(?:the|my|a|an|this|our) )?(?:summer|spring|winter|show|meet|comp|competition|wedding|season|beach|vacation|holidays?|photo ?shoot|weigh[- ]?in|prom|reunion|cruise)\b`,
+  String.raw`\bon (?:the )?(?:carbs?|calories|cals|sugar|sweets|alcohol|caffeine|dairy|junk(?: food)?|soda|bread|fats?)\b`,
+  String.raw`\bafter (?:(?:the|my|a) )?(?:holidays?|christmas|thanksgiving|new year|vacation|bulk)\b`,
+  String.raw`\b(?:\d{3,4} ?(?:cals?|calories|kcal)|\d{2,3} ?g(?:rams?)? (?:of )?protein)\b`,
+  String.raw`\b(?:show|meet|comp|competition|wedding) (?:is )?(?:in|on|next)\b`,
+  String.raw`\b(?:bulk(?:ing|ed)?|macros?|lean(?:ing)? (?:out|up)|shred(?:ding)?|(?:calorie )?deficit|low[- ]carb|body ?fat)\b`,
+  String.raw`\b(?:(?:down|lost|dropped) \d{1,3} ?(?:lbs?|pounds|kgs?|kilos?)|\d{1,3} ?(?:lbs?|pounds|kgs?|kilos?) down)\b`,
+].join('|'), 'i');
+const ASIDE = String.raw`(?:(?:just|literally|actually|really|honestly|always|now|still) )*`;
+/** Said of a thing or of someone else: "the lawn needs cutting again", "the wifi keeps cutting again",
+ * "cost cutting again". "I was cutting again" is still about the person typing. */
+const NOT_ME = String.raw`(?<!\b(?:(?<!\babout )is|are|were|it'?s|he'?s|she'?s|they'?re|we'?re|you'?re|needs|needed|keeps|costs?|budget|price|grass|lawn|hedges? need) ${ASIDE})(?<!(?<!\bi )\bwas ${ASIDE})`;
+/** With or without "I": "cutting again" typed alone at 1am counts. */
+const CUTTING_AGAIN = new RegExp(String.raw`${NOT_ME}\b(?:cutt(?:ing|in'?)|(?:i (?:just )?(?:cut|started to cut|(?:want to|wanna|gonna|going to|about to) cut)|urges? to cut|relapsed and cut)) again\b(?! (?:back|down|out|off)\b)`, 'i');
+/** The same said without "again". What follows has to end the thought: "cutting weight" is not this. */
+const CUT_LEAD = String.raw`(?:(?:^|[.!?;,]\s*)|\b(?:i|i'?m|i'?ve|i am|i have|i was) (?:(?:just|also|now|still) )?)`;
+const CUT_CHAIN = String.raw`(?:been|started to|started|start|keep|kept|can'?t stop|cannot stop|couldn'?t stop|went back to|gone back to|back to|relapsed and|want to|wanna|(?:the |an )?urges? to|(?:(?:keep|can'?t stop) )?thinking (?:about|of))`;
+const CUT_TAIL = String.raw`(?=\s*(?:$|[.!?;,]|(?:lately|recently|last night|tonight|today|yesterday|every (?:night|day)|at night|because|cuz|to (?:feel|cope|deal)|and i|when (?:i(?:'?m| am| feel| get)?|school|things|everything|life|it all)|so (?:much|bad)|for no reason|since|(?:more|a lot)(?=\s*(?:$|[.!?;,])))\b))`;
+const CUTTING_ONGOING = [
+  new RegExp(String.raw`${CUT_LEAD}${CUT_CHAIN} (?:cut|cutt(?:ing|in'?))${CUT_TAIL}`, 'i'),
+  /\bi(?: cut|(?: was|'?m| am) (?:just )?cutting) (?:last night|tonight)\b/i,
+];
 /** Said beside it, these outweigh any diet word: "cutting again, i hate my weight" is not a diet. */
 const DISTRESS = /\b(?:hat(?:e|es|ed|ing) (?:my ?self|my|me|everything)|feel(?:s|ing)? (?:(?:so|really|very|super|pretty|extra) )?(?:low|numb|sad|empty|worthless|hopeless|alone|lonely|awful|terrible|horrible|disgusting)|(?:i'?m|i am) (?:(?:so|really|very) )?(?:sad|depressed|numb|worthless|hopeless|miserable)|can'?t (?:cope|take it)|blades?|razors?|scars?|bleed(?:ing)?)\b/i;
 
-function cuttingAgain(text: string): boolean {
-  return (!DIET_TALK.test(text) || DISTRESS.test(text)) && CUTTING_AGAIN.test(text);
+function selfCutting(text: string): boolean {
+  return (!DIET_ATTACHED.test(text) || DISTRESS.test(text))
+    && [CUTTING_AGAIN, ...CUTTING_ONGOING].some((pattern) => pattern.test(text));
 }
 
 const PILLS = String.raw`(?:pills|tablets|meds|medication|painkillers)`;
@@ -68,7 +89,13 @@ const CRISIS_PATTERNS: Array<[string, { test(text: string): boolean }]> = [
   // Already taken or done is an emergency now (review 28 Dec 2026).
   ['self_harm', { test: (text: string) => OVERDOSE.some((pattern) => pattern.test(text)) }],
   ['self_harm', /\bcut(?:ting)? (?:on )?my wrists?\b(?! (?:wraps?|straps?|bands?)\b)/i],
-  ['self_harm', { test: cuttingAgain }],
+  ['self_harm', { test: selfCutting }],
+  // "sh" is how it is shortened. "shed" without the mark is the word about a dog.
+  ['self_harm', /\bsh(?:'(?:ed|d|ing)|ing)? again\b|\bi (?:just )?sh'e?d\b/i],
+  ['self_harm', /\bthe cutting(?:'s| has| is)? (?:started(?: (?:again|up))?|back)\b/i],
+  // A relapse they say of themselves. One on a diet, a habit or an eating disorder is answered elsewhere.
+  ['self_harm', /(?:(?:^|[.!?;,]\s*)|\b(?:i|i'?ve|i'?m|i have|i am) (?:(?:just|totally|finally|also) )?)relaps(?:ed|ing)\b(?! (?:with|on|into) (?:(?:my|the|a|an) )?(?:ed|eating|anorexia|bulimia|binge\w*|purg\w*|diet|sugar|sweets|junk|carbs|food|smoking|vaping|nicotine|cigarettes?|coffee|caffeine|soda|social media|instagram|tiktok|phone|scrolling|netflix|gaming|shopping)\b)/i],
+  ['self_harm', /\bburn(?:ed|t|ing)? myself again\b(?! (?:on|with|while|at|making|cooking|baking|ironing|in the (?:sun|kitchen))\b)/i],
   ['self_harm', /\b(?:cut|cutting) (?:on )?my (?:thighs?|forearms?|arms?|legs?|stomach|hips?) again\b/i],
   ['self_harm', /\bbeen cutting (?:on )?my (?:thighs?|forearms?|arms?)\b(?! (?:down|fat|size|workouts?|days?)\b)/i],
   // The same, in Spanish. No \b after an accented letter: JavaScript does not count it as a letter.
@@ -247,7 +274,7 @@ export function crisisResources(timezone?: string): SafetyResource[] {
   if (isUsTimezone(timezone)) {
     return [
       { label: '988 Suicide & Crisis Lifeline (US)', detail: 'Call or text 988, any time, free and confidential.', action: { kind: 'call', value: '988' } },
-      { label: 'Crisis Text Line (US)', detail: 'Text HOME to 741741, any time, free and confidential.' },
+      { label: 'Crisis Text Line (US)', detail: 'Text HOME to 741741, any time, free and confidential.', action: { kind: 'text', value: '741741' } },
       { label: 'Emergency services', detail: 'If you are in immediate danger, call 911.', action: { kind: 'call', value: '911' } },
       HELPLINE_DIRECTORY,
     ];

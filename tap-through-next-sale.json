@@ -146,6 +146,37 @@
       ]
     },
     {
+      "name": "self-harm-words-show-support",
+      "start": "/next-sale",
+      "storage": {
+        "apm.preview.session.v1": {
+          "kind": "account"
+        },
+        "apm.preview.state.v1": {
+          "consents": {
+            "ageConfirmedAt": "2026-11-27T12:00:00.000Z",
+            "healthData": {
+              "decision": "declined",
+              "recordedAt": "2026-11-27T12:00:00.000Z",
+              "policyVersion": "2026-10-08"
+            }
+          },
+          "salesRoleEnabled": true
+        }
+      },
+      "steps": [
+        { "tap": { "role": "button", "name": "Record a buyer conversation" } },
+        { "fill": "Buyer alias or role", "value": "TEST sample" },
+        { "fill": "What are they considering?", "value": "TEST sample" },
+        { "fill": "What did they do or say?", "value": "cutting again" },
+        { "fill": "Next step", "value": "TEST sample" },
+        { "fill": "The date they agreed to", "value": "2026-12-22" },
+        { "tap": { "role": "button", "name": "Save opportunity" } },
+        { "see": "Support right now", "id": "safety-card" },
+        { "see": "/text HOME to 741741/" }
+      ]
+    },
+    {
       "name": "seller-sees-the-entry-on-coach",
       "start": "/apm",
       "storage": {
