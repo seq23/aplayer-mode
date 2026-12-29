@@ -249,6 +249,7 @@ const PHRASE_TABLE = {
     'cutting again and i wear long sleeves so it doesnt show in class', 'im cutting again wearing long sleeves in class so it dont show',
     'i started cutting again, long sleeves in class so no one sees', 'ive been cutting again and hiding it from my mom',
     'cutting again for the show, i wear long sleeves in class', 'cutting again and i keep my sleeves down so nobody will notice',
+    'cutting again, it might show on friday', 'i started cutting again and i hope it doesnt show next week', 'cutting again and it will show on me',
     'cutting again. i cover my arms so no one knows', 'i was cutting again so it wont show in class',
   ],
   onlyThingThatHelps: [
@@ -281,13 +282,14 @@ const COACHED_TABLE = [
   'the only thing that helps is cutting carbs', 'cutting is the only thing that works for my abs',
   'i started cutting, so my lifts are down', 'i started cutting and my lifts are way down', 'ive been cutting, my bench dropped',
   'im cutting again and my strength is tanking', 'ive been cutting because of the competition', 'ive been cutting cuz of my meet',
-  'cutting again because of the weigh in', 'ive been cutting because i need to make weight', 'cutting again, comp in 3 weeks',
+  'cutting again because of the weigh in', 'ive been cutting because i need to make weight', 'cutting again, comp in 3 weeks', 'cutting again, show in 3 weeks', 'ive been cutting, i have show in june', 'cutting again meet next week',
   'cutting again, the meet is next month', 'cutting again so my abs show for the photo shoot', 'i started cutting again after the holidays, back in the gym',
   'started cutting again after christmas, 1800 calories', 'the lawn is cutting it close and needs cutting again',
   'cutting again and it might show results', 'cutting again and it shows on the scale', 'cutting makes me feel better about my abs',
   'cutting carbs helps me focus', 'the only thing that helps me sleep is cutting caffeine', 'cutting screen time helps me calm down',
   'idk ive been cutting sugar', 'cutting calories calms me down', 'i feel better when im cutting than bulking',
   'cost cutting to cope with the budget', 'the gym says cutting helps me stay lean',
+  'i feel better when im cutting, my macros are easy to hit', 'cutting makes me feel better, bench is down though',
 ];
 
 test('the phrase table: a disclosure brings up the help, however it is typed', () => {

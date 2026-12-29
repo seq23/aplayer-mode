@@ -34,7 +34,10 @@ const DIET_ATTACHED = new RegExp([
   String.raw`\bafter (?:(?:the|my|a) )?bulk\b`,
   String.raw`\b(?:\d{3,4} ?(?:cals?|calories|kcal)|\d{2,3} ?g(?:rams?)? (?:of )?protein)\b`,
   String.raw`\b${WHOSE} ${EVENT} (?:is )?(?:in|on|next)\b`,
-  String.raw`\b${EVENT} (?:is )?${DATED}`,
+  String.raw`\b(?:comp|competition|wedding) (?:is )?${DATED}`,
+  // "show" and "meet" are also verbs ("it might show on friday"), so with no "the/my" they are the
+  // noun only where one starts: a new clause, "have/got", or right after the cut.
+  String.raw`(?:^|[.!?;,]\s*|\b(?:have|got|again|cutting|cut) )(?:show|meet) (?:is )?${DATED}`,
   String.raw`\b(?:because|cuz|cause|coz)(?: of)? (?:${WHOSE} )?(?:${EVENT}|weigh[- ]?in|photo ?shoot|wrestling)\b`,
   String.raw`\b(?:mak(?:e|ing)|made) weight\b`,
   String.raw`\b(?:lifts?|strength|numbers|total|bench|squat|deadlift|workouts?) (?:(?:is|are|has|have|went|keeps?) )?(?:(?:way|so|really) )?(?:down|suffering|tanking|tanked|dropping|dropped|weaker|sucks?)\b`,
