@@ -155,7 +155,7 @@ export function LiveCallSession({ tier, persona, accessToken, liveSecondsRemaini
         <Card tone="danger">
           <Label tone="danger">Live call stopped · Support right now</Label>
           <CardTitle>988 Suicide & Crisis Lifeline</CardTitle>
-          <Body>Call or text 988 (US & Canada) for free, confidential support 24/7, or contact your local emergency services or a clinician.</Body>
+          <Body>Call or text 988 (US & Canada) for free, confidential support 24/7. In the US you can also text HOME to 741741 (Crisis Text Line). If you are in immediate danger, call 911 or your local emergency number, or contact a clinician.</Body>
           <CrisisLineButtons urgent />
         </Card>
       ) : null}

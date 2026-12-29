@@ -33,3 +33,9 @@ test('the review screen draws its resource buttons from that helper', async () =
   assert.match(screen, /resourceButton\(res\.action\)/);
   assert.match(screen, /openExternal\(button\.target\)/);
 });
+
+test('a stopped live practice call names 988, Crisis Text Line and 911', async () => {
+  const call = await readFile(join(appDir, 'src/components/coach/LiveCallSession.tsx'), 'utf8');
+  const card = call.slice(call.indexOf("view.phase === 'safety_stop'"), call.indexOf('depleted && !onCall'));
+  for (const named of [/Call or text 988/, /text HOME to 741741 \(Crisis Text Line\)/, /call 911/]) assert.match(card, named);
+});
