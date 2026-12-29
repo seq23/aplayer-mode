@@ -460,3 +460,20 @@ test('a warning that fails or hangs is named, tried again, and never holds the c
   const unset = await mailed(await productionReader(), ON, [down]);
   assert.ok(unset.errors.some((line) => line.includes('SAFETY_READER_ALERT_NOT_SENT')), 'no email key is said out loud');
 });
+
+test('danger in a suggested intake area stops synthesis before any model', async () => {
+  const extract = row('or_extract', 'vendor/extract', { capabilities: ['extraction', 'reasoning', 'structured_output'] });
+  const h = harness({ routes: [extract] });
+  try {
+    const result = await intake.synthesizeIntake(base, 'jwt', USER, {
+      catchAll: 'Train for a race',
+      suggestedAreas: ['Recovery', 'I wanna die'],
+      games: [],
+      trackKeys: [],
+      floors: {},
+    });
+    assert.equal(result.fallbackReason, 'safety_message');
+    assert.equal(result.source, 'deterministic');
+    assert.equal(h.seen.models.length, 0);
+  } finally { h.restore(); }
+});
