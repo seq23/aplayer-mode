@@ -18,7 +18,9 @@ import { isCompletedCindyCall } from '../../ratingPrompt';
 import { radius, spacing, useTheme, useThemedStyles, type Theme } from '../../theme';
 import { Body, Button, CallControl, Card, CardTitle, ErrorState, Fill, Label, Muted, Pill, Row, Small, Stack } from '../ui';
 import { CoachVideoView } from './CoachVideoView';
+import { CRISIS_TEXT_LINE_NUMBER } from '../../links/resourceButton';
 import { CrisisLineButtons } from './CrisisLineButtons';
+import { ResourceActionButton } from './SafetyResources';
 import { CoachAvatar } from './CoachAvatar';
 import { TryAgain, useTryAgain } from '../tryAgain';
 
@@ -157,6 +159,7 @@ export function LiveCallSession({ tier, persona, accessToken, liveSecondsRemaini
           <CardTitle>988 Suicide & Crisis Lifeline</CardTitle>
           <Body>Call or text 988 (US & Canada) for free, confidential support 24/7. In the US you can also text HOME to 741741 (Crisis Text Line). If you are in immediate danger, call 911 or your local emergency number, or contact a clinician.</Body>
           <CrisisLineButtons urgent />
+          <ResourceActionButton action={{ kind: 'text', value: CRISIS_TEXT_LINE_NUMBER }} />
         </Card>
       ) : null}
 

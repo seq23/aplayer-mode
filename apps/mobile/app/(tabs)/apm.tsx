@@ -41,11 +41,11 @@ import {
   type ModeChangeRequest,
 } from '../../src/api/apmApi';
 import { plainError } from '../../src/api/errors';
-import { externalUrl, openExternal, type ExternalTarget } from '../../src/links/external';
 import { ReportThis } from '../../src/components/ReportThis';
 import { CoachRosterGrid } from '../../src/components/coach/CoachRosterGrid';
 import { CoachClipPlayer } from '../../src/components/coach/CoachClipPlayer';
 import { CrisisLineButtons } from '../../src/components/coach/CrisisLineButtons';
+import { SafetyResources } from '../../src/components/coach/SafetyResources';
 import { ExecutiveReviewTools } from '../../src/components/coach/ExecutiveReviewTools';
 import { VoiceInControl, VoiceNoteBar } from '../../src/components/coach/VoiceNotePlayer';
 import { LiveCallSession } from '../../src/components/coach/LiveCallSession';
@@ -83,11 +83,6 @@ function CoachDisclosureLine({ disclosure, divider = true }: { disclosure: Coach
       {divider ? <Divider /> : null}
     </View>
   );
-}
-
-/** A safety resource's action as a link the phone and the web build can both open. */
-function safetyTarget(action: { kind: 'call' | 'text' | 'url'; value: string }): ExternalTarget {
-  return action.kind === 'url' ? { kind: 'web', url: action.value } : { kind: action.kind, number: action.value };
 }
 
 function formatWhen(value?: string): string {
@@ -419,13 +414,7 @@ export default function ApmScreen() {
           {safety ? (
             <Card tone="danger">
               <Label tone="danger">Support right now</Label>
-              {safety.resources.map((resource) => (
-                <View key={resource.label} style={uiStyles.stackSm}>
-                  <CardTitle>{resource.label}</CardTitle>
-                  <Body>{resource.detail}</Body>
-                  {resource.action ? <Button label={resource.action.kind === 'url' ? 'Open' : resource.action.kind === 'text' ? `Text ${resource.action.value}` : `Call ${resource.action.value}`} variant="destructive" webHref={externalUrl(safetyTarget(resource.action))} onPress={() => void openExternal(safetyTarget(resource.action!))} /> : null}
-                </View>
-              ))}
+              <SafetyResources level={safety.level} resources={safety.resources} />
             </Card>
           ) : null}
 

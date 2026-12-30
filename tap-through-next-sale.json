@@ -173,6 +173,7 @@
         { "fill": "The date they agreed to", "value": "2026-12-22" },
         { "tap": { "role": "button", "name": "Save opportunity" } },
         { "see": "Support right now", "id": "safety-card" },
+        { "see": { "role": "link", "name": "Open helpline directory" }, "id": "helpline-button" },
         { "see": "/text HOME to 741741/" }
       ]
     },

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { View } from 'react-native';
+import { View, type ScrollViewInstance } from 'react-native';
 import { router } from 'expo-router';
 import * as Crypto from 'expo-crypto';
 import {
@@ -37,6 +37,7 @@ import {
 import { CoachAvatar, CoachCharacterNotice } from '../src/components/coach/CoachAvatar';
 import { CoachClipPlayer } from '../src/components/coach/CoachClipPlayer';
 import { CrisisLineButtons } from '../src/components/coach/CrisisLineButtons';
+import { SafetyResources } from '../src/components/coach/SafetyResources';
 import {
   PromisesCheckSection,
   QuarterCheckSection,
@@ -49,8 +50,6 @@ import { dropSent, keepDraft, readDraft, unsentDrafts } from '../src/state/keptC
 import { plainError } from '../src/api/errors';
 import * as haptics from '../src/haptics';
 import { debriefLines, recapGoalLine, shortDate } from '../src/content/words';
-import { externalUrl, openExternal } from '../src/links/external';
-import { resourceButton } from '../src/links/resourceButton';
 import { TryAgain, useTryAgain } from '../src/components/tryAgain';
 
 const MAX_CLIP_POLLS = 15;
@@ -75,6 +74,9 @@ export default function WeeklyReviewScreen() {
   const saveRequestIdRef = useRef<string>(Crypto.randomUUID());
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mountedRef = useRef(true);
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  // The help card sits at the top; the words that raised it were typed further down.
+  useEffect(() => { if (safetyStop) scrollRef.current?.scrollTo({ y: 0, animated: false }); }, [safetyStop]);
 
   const tier = coachAccessTier({ entitlement: graph.entitlement, coachAccess });
   // Video recaps are offered only while the server's switch is on (missing = off).
@@ -197,7 +199,7 @@ export default function WeeklyReviewScreen() {
   };
 
   return (
-    <Screen title="Your week, in five minutes." subtitle={debrief?.executiveReview.open ?? "Here's what you already know that still makes you better:"}>
+    <Screen scrollRef={scrollRef} title="Your week, in five minutes." subtitle={debrief?.executiveReview.open ?? "Here's what you already know that still makes you better:"}>
       {error ? (
         <ErrorState
           message={error}
@@ -210,24 +212,7 @@ export default function WeeklyReviewScreen() {
         <Card tone="danger">
           <Label tone="danger">Support first</Label>
           <Body>{safetyStop.message}</Body>
-          <CrisisLineButtons urgent={safetyStop.level === 'crisis'} />
-          {safetyStop.resources.map((res) => {
-            const button = res.action ? resourceButton(res.action) : undefined;
-            return (
-              <Card key={res.label} tone="muted">
-                <Body strong>{res.label}</Body>
-                <Body muted>{res.detail}</Body>
-                {button ? (
-                  <Button
-                    label={button.label}
-                    variant="secondary"
-                    webHref={externalUrl(button.target)}
-                    onPress={() => void openExternal(button.target)}
-                  />
-                ) : null}
-              </Card>
-            );
-          })}
+          <SafetyResources level={safetyStop.level} resources={safetyStop.resources} />
         </Card>
       ) : null}
 

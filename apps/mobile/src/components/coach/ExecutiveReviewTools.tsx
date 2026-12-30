@@ -30,8 +30,8 @@ import {
   type TodayState,
 } from '../../api/apmApi';
 import { plainError } from '../../api/errors';
-import { externalUrl, openExternal, type ExternalTarget } from '../../links/external';
 import { CrisisLineButtons } from './CrisisLineButtons';
+import { SafetyResources } from './SafetyResources';
 import {
   ACTION_MINUTE_CHOICES,
   createSingleFlightGuard,
@@ -52,12 +52,6 @@ type TargetSelection =
   | { kind: 'goal'; id: string }
   | { kind: 'project'; id: string }
   | { kind: 'decision' };
-
-function safetyTarget(action: { kind: 'call' | 'text' | 'url'; value: string }): ExternalTarget {
-  return action.kind === 'url'
-    ? { kind: 'web', url: action.value }
-    : { kind: action.kind, number: action.value };
-}
 
 const NO_WORDS = { decision: '', alternative: '', availableTime: '', stakeholder: '', dependency: '', plannedFor: '', winSummary: '', winEvidence: '', precedingSteps: '', hypothesis: '', repeatableStep: '', outcome: '', knownFact: '', assumption: '', smallestTest: '', evidenceCriteria: '' };
 
@@ -498,20 +492,7 @@ export function ExecutiveReviewTools({
             <Card tone="danger">
               <Label tone="danger">Support right now</Label>
               {result.message ? <Body>{result.message}</Body> : null}
-              {result.safety.resources.map((resource) => (
-                <View key={resource.label} style={uiStyles.stackSm}>
-                  <CardTitle>{resource.label}</CardTitle>
-                  <Body>{resource.detail}</Body>
-                  {resource.action ? (
-                    <Button
-                      label={resource.action.kind === 'url' ? 'Open' : resource.action.kind === 'text' ? `Text ${resource.action.value}` : `Call ${resource.action.value}`}
-                      variant="destructive"
-                      webHref={externalUrl(safetyTarget(resource.action))}
-                      onPress={() => void openExternal(safetyTarget(resource.action!))}
-                    />
-                  ) : null}
-                </View>
-              ))}
+              <SafetyResources level={result.safety.level} resources={result.safety.resources} />
             </Card>
           ) : null}
 
