@@ -1,11 +1,12 @@
 import { applyInterviewOpening, interviewContextForTurn } from './coach/interviewContext';
 import type { DailyPlan, LifeGraphSnapshot, OperatingModeKey } from '@apm/domain';
 import type { InferenceTask } from '@apm/ai';
-import { coachSessionDisclosure, type CoachPersonaId, type CoachSessionDisclosure } from '@apm/policy';
+import { coachSessionDisclosure, type CoachPersonaId, type CoachSessionDisclosure, COACH_ADULTS_ONLY_REPLY } from '@apm/policy';
 import { isExecutableActionTitle, prescribesDietOrMedication } from '@apm/planning';
 import type { ApiEnv } from './env';
-import { supabaseRest } from './db';
-import { recordAudit } from './audit';
+import { supabaseRest, serviceRpc } from './db';
+import { recordHelpShown, type Defer } from './coach/helpRecord';
+import { crisisResources, CRISIS_SENTENCE } from './coach/safety';
 import { hasEligibleRoute, runUserInference } from './aiGateway';
 import {
   assertCoachTurnContract,
@@ -77,12 +78,18 @@ export const COACHING_ROUTE_REQUEST = {
   minimumQualityScore: 75,
 };
 
+const replyProperties = { text: { type: 'string' }, nextMove: { anyOf: [{ type: 'string' }, { type: 'null' }] } };
+// The age judgement rides inside the reply already being written: no extra model call (decision 3).
 const modelSchema = {
   type: 'object',
-  properties: { text: { type: 'string' }, nextMove: { anyOf: [{ type: 'string' }, { type: 'null' }] } },
-  required: ['text', 'nextMove'],
+  properties: { ...replyProperties, writerAge: { type: 'string', enum: ['writer_under_18', 'other_person', 'writer_in_the_past', 'not_said'] } },
+  required: ['text', 'nextMove', 'writerAge'],
   additionalProperties: false,
 };
+// A missing or odd writerAge changes nothing: the reply is still good, the age is just not known.
+const acceptedSchema = { type: 'object', properties: { ...replyProperties, writerAge: {} }, required: ['text', 'nextMove'], additionalProperties: false };
+
+export const WRITER_AGE_INSTRUCTION = 'Also set "writerAge": whose age under 18 this conversation speaks of, judged by meaning in any language. "writer_under_18": the person writing says they are under 18 themselves, now (their own age, their own school grade as a pupil, or saying so outright); once they have said it, keep this value even if they later say they are older or were joking. "other_person": the young one is someone else, such as their child ("my daughter is 15"), a pupil they teach, a player they coach or a friend. "writer_in_the_past": they remember being young ("when I was 15"). "not_said": nothing about an age.';
 
 /**
  * Minimum necessary Life Graph slice for coaching: no people, messages, connections or raw sources.
@@ -210,6 +217,7 @@ export function buildCoachingSlotTask(input: {
       `Mode rules: ${MODE_LIBRARY[input.mode].rules.join(' ')}`,
       NO_CATCH_UP_INSTRUCTION,
       CRISIS_INSTRUCTION,
+      WRITER_AGE_INSTRUCTION,
       input.slot === 'question'
         ? 'Write exactly ONE short coaching question that ends with "?" and contains no other question. Do not synthesize yet.'
         : 'Write the synthesis and the next move as statements only — no questions. The server appends the closure choice, and prints nextMove under your text.',
@@ -218,7 +226,7 @@ export function buildCoachingSlotTask(input: {
       ? 'Rewrite the scripted question so it fits this person and conversation. Return text = the question, nextMove = null.'
       : SYNTHESIS_INSTRUCTION,
     context: { life: input.life, scripted: input.scripted, conversation: input.conversation },
-    jsonSchema: { name: 'apm_coach_slot', schema: modelSchema },
+    jsonSchema: { name: 'apm_coach_slot', schema: modelSchema, accepts: acceptedSchema },
     temperature: 0.25,
     maxTokens: 700,
   };
@@ -257,7 +265,7 @@ async function recentConversation(env: ApiEnv, accessToken: string, userId: stri
  */
 async function enhanceWithModel(input: {
   env: ApiEnv; accessToken: string; userId: string; graph: LifeGraphSnapshot; plan: DailyPlan | undefined; mode: OperatingModeKey; sessionId: string; turn: CoachTurn; personaId?: CoachPersonaId;
-}): Promise<{ turn: CoachTurn; engine: CoachEngine; modelSaw: boolean }> {
+}): Promise<{ turn: CoachTurn; engine: CoachEngine; modelSaw: boolean; saidMinor?: true }> {
   const { turn } = input;
   if (!turn.modelSlot || !input.env.OPENROUTER_API_KEY) return { turn, engine: 'scripted', modelSaw: false };
   if (!(await hasEligibleRoute(input.env, input.accessToken, { ...COACHING_ROUTE_REQUEST, requiredCapabilities: [...COACHING_ROUTE_REQUEST.requiredCapabilities] }).catch(() => false))) {
@@ -266,7 +274,7 @@ async function enhanceWithModel(input: {
   const slot = turn.modelSlot;
   // From here the person's words may reach a model; a scripted fallback must not say otherwise.
   try {
-    const result = await runUserInference<{ text: string; nextMove: string | null }>({
+    const result = await runUserInference<{ text: string; nextMove: string | null; writerAge?: unknown }>({
       env: input.env,
       accessToken: input.accessToken,
       userId: input.userId,
@@ -279,6 +287,8 @@ async function enhanceWithModel(input: {
         personaId: input.personaId,
       }),
     });
+    // Read first: a rewrite the guards refuse can still carry the age.
+    if (result.writerAge === 'writer_under_18') return { turn, engine: 'scripted', modelSaw: true, saidMinor: true };
     const accepted = acceptModelSlot({
       slot, mode: input.mode, text: typeof result.text === 'string' ? result.text : '', nextMove: result.nextMove ?? null,
       scripted: slot === 'question' ? turn.prompt.text : turn.reply, scriptedNextMove: turn.nextMove,
@@ -302,6 +312,45 @@ async function enhanceWithModel(input: {
     // Fail closed to the deterministic flow, never to an unapproved route.
   }
   return { turn, engine: 'scripted', modelSaw: true };
+}
+
+/** Said earlier, in any chat: coaching does not come back. A failed read throws, so no one is coached unsure. */
+export async function saidMinorBefore(env: ApiEnv, accessToken: string, userId: string): Promise<boolean> {
+  const rows = await supabaseRest<Array<{ user_id: string }>>(env, accessToken, `/rest/v1/coach_said_minor?user_id=eq.${encodeURIComponent(userId)}&select=user_id&limit=1`);
+  return Array.isArray(rows) && rows.length > 0;
+}
+
+/** Kept with the account and time, never the words. This reply stops either way. */
+async function rememberSaidMinor(env: ApiEnv, userId: string): Promise<void> {
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    try {
+      await serviceRpc(env, 'apm_service_coach_record_said_minor', { p_user_id: userId });
+      return;
+    } catch (error) {
+      if (attempt === 2) console.error('APM under-18 flag not saved', { message: error instanceof Error ? error.message : String(error) });
+    }
+  }
+}
+
+/**
+ * Coaching ends with the approved age words, and the crisis line stays on the screen: with no
+ * model reading a flagged account's words, there is no telling which message needs it.
+ */
+function adultsOnlyTurn(decided: CoachTurn, safetyStopped: boolean, timezone?: string): CoachTurn {
+  // A safety stop keeps its own words, prompt and screen; the age words follow them.
+  if (decided.safety || safetyStopped) return { ...decided, adultsOnly: true, reply: `${decided.reply}\n${COACH_ADULTS_ONLY_REPLY}` };
+  const { modelSlot: _slot, boundaryNote: _note, morningSequence: _sequence, nextMove: _move, ...rest } = decided;
+  return {
+    ...rest,
+    step: 'adults_only',
+    adultsOnly: true,
+    reply: `${COACH_ADULTS_ONLY_REPLY}\n${CRISIS_SENTENCE}`,
+    prompt: { kind: 'choice', text: 'A Player Mode is for adults', options: [{ id: 'end_session', label: 'End here' }] },
+    safety: { level: 'crisis', signals: [], resources: crisisResources(timezone) },
+    session: { ...decided.session, phase: 'closed' },
+    trackChallenges: [],
+    closeSession: true,
+  };
 }
 
 /** The calendar day where the person is; UTC when their timezone is missing or unreadable. */
@@ -331,6 +380,9 @@ export async function coach(input: {
   sessionId?: string;
   personaId?: CoachPersonaId;
   now?: Date;
+  /** One per request, shared with the safety-first fallback so one reply is counted once. */
+  helpKey?: string;
+  defer?: Defer;
 }): Promise<{ reply: CoachReply; turn: CoachTurn }> {
   const mode = input.modeState.mode;
   const now = input.now ?? new Date();
@@ -356,15 +408,21 @@ export async function coach(input: {
     closingStep: session.closure_directive ?? undefined,
     readerSafety: reader.found,
   });
-  const { turn: scriptedOrEnhanced, engine, modelSaw } = await enhanceWithModel({
-    env: input.env, accessToken: input.accessToken, userId: input.userId, graph: input.graph, plan: input.plan,
-    mode, sessionId: session.id, turn: decided, personaId: input.personaId,
-  });
-  const confirmedContext = interviewContextForTurn(input.graph.coachingInterview, mode, scriptedOrEnhanced, message);
-  const opened = applyInterviewOpening(scriptedOrEnhanced, mode, confirmedContext);
+  const flagged = await saidMinorBefore(input.env, input.accessToken, input.userId);
+  const { turn: scriptedOrEnhanced, engine, modelSaw, saidMinor } = flagged
+    ? { turn: decided, engine: 'scripted' as const, modelSaw: false, saidMinor: undefined }
+    : await enhanceWithModel({
+      env: input.env, accessToken: input.accessToken, userId: input.userId, graph: input.graph, plan: input.plan,
+      mode, sessionId: session.id, turn: decided, personaId: input.personaId,
+    });
+  if (saidMinor) await rememberSaidMinor(input.env, input.userId);
+  const minor = flagged || Boolean(saidMinor);
+  const confirmedContext = minor ? [] : interviewContextForTurn(input.graph.coachingInterview, mode, scriptedOrEnhanced, message);
+  const opened = minor ? scriptedOrEnhanced : applyInterviewOpening(scriptedOrEnhanced, mode, confirmedContext);
   // On a new day the notice goes into the reply itself: the line at the top of the chat has scrolled away.
   const newDay = isNewDay(session, now, input.graph.identity.timezone);
-  const turn = newDay ? { ...opened, reply: [opened.reply, coachSessionDisclosure(mode).text].filter(Boolean).join('\n') } : opened;
+  const dated = newDay ? { ...opened, reply: [opened.reply, coachSessionDisclosure(mode).text].filter(Boolean).join('\n') } : opened;
+  const turn = minor ? adultsOnlyTurn(dated, session.phase === 'safety_stop', input.graph.identity.timezone) : dated;
   assertCoachTurnContract(turn);
 
   const assistantText = [turn.reply, turn.prompt.text].filter(Boolean).join('\n');
@@ -390,11 +448,13 @@ export async function coach(input: {
       updated_at: now.toISOString(),
     }),
   });
-  if (turn.step === 'safety_stop' && turn.safety) {
-    // Pattern ids only: the user's words never enter the audit log.
-    await recordAudit(input.env, input.userId, { actor: 'system', type: 'coaching.safety_stop' }, { level: turn.safety.level, signals: turn.safety.signals }, 'coaching_session', session.id)
-      .catch((error: unknown) => console.error('APM coaching safety-stop audit failed', { message: error instanceof Error ? error.message : String(error) }));
-  }
+  // Every reply that carries a help line is recorded: a safety stop and its follow-ups, the
+  // under-18 stop, and the not-therapy note, which names 988. Pattern ids only, never words.
+  const shown = turn.step === 'adults_only' ? { level: 'adults_only' }
+    : turn.safety ? { level: turn.safety.level, signals: turn.safety.signals }
+    : turn.boundaryNote ? { level: 'therapy_scope' }
+    : undefined;
+  if (shown) await recordHelpShown(input.env, input.userId, shown, { type: 'coaching_session', id: session.id }, { helpKey: input.helpKey, defer: input.defer });
 
   // The reader saw the words and no model was asked to word the reply: "asked to word it" would be false.
   const readerOnly = reader.sent && !modelSaw;

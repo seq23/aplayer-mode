@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { buildDailyPlan, reprintAgenda, weeklyDebrief, weekStartFor, localDayOf, carryForwardProblem, continuityView, dayInsight, midDayReplanDecision, scoreAgendaDay, selectForeground, buildOnePagePlan, quarterWindows, validateYearPlan, yearHabitPractice, INTERVIEW_FIELDS, INTERVIEW_FIELD_LIMIT, interviewValueProblem, buildNextSaleView, SALES_BUYER_SIGNAL_TYPES, SALES_EVIDENCE_SOURCE_KINDS, SALES_OPPORTUNITY_STATUSES, SALES_RELATIONSHIP_KINDS, validateSalesOpportunityInput } from '@apm/planning';
 import { buildRadarItems } from '@apm/radar';
 import { AREA_KEYS, neverHadPlan, toAreaKey, type ActionRecord, type AutonomyLevel, type OperatingModeKey, type SubscriptionEntitlement } from '@apm/domain';
-import { autonomyLabels, BILLING_PRODUCTS, capabilitiesForPlan, COACH_AI_DISCLOSURE_LINE, COACH_BILLING_PRODUCTS, COACH_BUNDLE_PRICE, COACH_LIVE_NOTICE_VERSION, coachPlanCatalog, COACH_MEDIA_LIMITS, COACH_PERSONA_IDS, COACH_REVENUECAT_CONFIG, coachSessionDisclosure, formatUsdCents, PLAN_PRICES, REVENUECAT_CONFIG, VIRTUAL_COACH_ADDON_PRICE, type CoachPersonaId, type PaidPlan, forbiddenStandingActions, localMoment, maxAutonomyForPlan, planHasCapability, planPriceLabels, productPlanPolicies, standingActionClasses, STANDING_RULE_MAX_DAYS, validateStandingConstraints, type ActionDomain, type ProductPlan } from '@apm/policy';
+import { autonomyLabels, BILLING_PRODUCTS, capabilitiesForPlan, COACH_ADULTS_ONLY_REPLY, COACH_AI_DISCLOSURE_LINE, COACH_BILLING_PRODUCTS, COACH_BUNDLE_PRICE, COACH_LIVE_NOTICE_VERSION, coachPlanCatalog, COACH_MEDIA_LIMITS, COACH_PERSONA_IDS, COACH_REVENUECAT_CONFIG, coachSessionDisclosure, formatUsdCents, PLAN_PRICES, REVENUECAT_CONFIG, VIRTUAL_COACH_ADDON_PRICE, type CoachPersonaId, type PaidPlan, forbiddenStandingActions, localMoment, maxAutonomyForPlan, planHasCapability, planPriceLabels, productPlanPolicies, standingActionClasses, STANDING_RULE_MAX_DAYS, validateStandingConstraints, type ActionDomain, type ProductPlan } from '@apm/policy';
 import { authenticateRequest, devBypassMisconfigured, verifyAccessToken } from './auth';
 import { claimIntakeInstall, deleteAuthUser, finishIntakeInstall, getIntakeDraft, hasServiceCredential, mergeAnonymousDraft, saveIntakeDraft } from './intakeRepository';
 import { synthesizeIntake } from './intakeSynthesis';
@@ -53,7 +53,7 @@ import { completeConnectorFlow, connectorCallback, connectorConfigStop, connecto
 import { clearDeviceCalendar, syncCloudCalendar, syncDeviceCalendar } from './connectors/calendar';
 import { syncEmailSignals } from './connectors/email';
 import { emailActionsEnabled, mailReadEnabled } from './features';
-import { closeCoachingSession, coach } from './coaching';
+import { closeCoachingSession, coach, saidMinorBefore } from './coaching';
 import { createDynamicClip, getDynamicClipForUser, handleAvatarWebhook, serializeDynamicClip } from './avatar';
 import { synthesizeVoiceNote } from './voice';
 import { acceptLiveNotice, endLiveCall, handleElevenLabsWebhook, handleTavusWebhook, liveNoticeAccepted, startLiveCall } from './coach/liveCalls';
@@ -62,6 +62,7 @@ import { CoachMediaRefused, coachMediaRefusalResponse, limiterAllows, PaidCallRe
 import { LAUNCH_UPDATES_ORIGINS, launchUpdatesSignup } from './launchUpdates';
 import { COACH_CHOICES } from './coach/machine';
 import { safetyFirst } from './coach/safetyFirst';
+import { deferOn, recordHelpShown } from './coach/helpRecord';
 import { runThinkingTool, THINKING_TOOL_KEYS, validateNextActionSave } from './coach/thinkingTools';
 import { assessSafety, CRISIS_MESSAGE, crisisResources, medicalMessage, medicalResources } from './coach/safety';
 import {
@@ -1144,6 +1145,7 @@ app.post('/v1/intake/synthesis', async (c) => {
   await recordAnalyticsEvent(c.env, user.accessToken, user.id, result.source === 'model' ? 'os_build_ms' : 'os_ai_fallback', {
     ms: Date.now() - started, ...(result.fallbackReason ? { reason: result.fallbackReason } : {}),
   }).catch(() => undefined);
+  if (result.safety) await recordHelpShown(c.env as ApiEnv, user.id, result.safety, { type: 'intake' }, { defer: deferOn(c) });
   return c.json(result);
 });
 
@@ -2046,9 +2048,22 @@ app.put('/v1/apm/coach/persona', async (c) => {
 });
 
 // The safety check runs ahead of the burst limit and every read (coach/safetyFirst.ts).
-app.post('/v1/apm/coach', (c) => safetyFirst(c, () => coachTurnRoute(c)));
+app.post('/v1/apm/coach', (c) => {
+  // One key per request: the route and its fallback record the same shown help once.
+  const helpKey = crypto.randomUUID();
+  return safetyFirst(c, () => coachTurnRoute(c, helpKey), (stop) => recordHelpWithoutRoute(c, stop, helpKey));
+});
 
-async function coachTurnRoute(c: any): Promise<Response> {
+/** The route did not answer but the help lines did: record them for the signed-in person. */
+async function recordHelpWithoutRoute(c: any, stop: { level: string; signals: string[] }, helpKey: string): Promise<void> {
+  const verify = () => authenticateRequest(c.req.raw, c.env as ApiEnv);
+  const user = await verify().catch(() => verify().catch(() => null));
+  // A token nobody can check is not counted: anyone could send one.
+  if (!user) { console.error('HELP_SHOWN_UNRECORDED', { at: 'safety_first_no_user' }); return; }
+  await recordHelpShown(c.env as ApiEnv, user.id, stop, { type: 'coaching_fallback' }, { helpKey });
+}
+
+async function coachTurnRoute(c: any, helpKey: string): Promise<Response> {
   const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
   if (!(await paidRouteAllowed(c.env, user.id))) return c.json(PAID_RATE_LIMITED, 429);
   const parsed = z.object({
@@ -2083,7 +2098,7 @@ async function coachTurnRoute(c: any): Promise<Response> {
   }
 
   const modeState: ModeState = state.mode;
-  const { reply, turn } = await coach({
+  const { reply, turn } = await coach({ helpKey, defer: deferOn(c),
     env: c.env, accessToken: user.accessToken, userId: user.id, graph: state.graph, plan: state.plan, modeState,
     message: parsed.data.message, choice: parsed.data.choice as never, sessionId: parsed.data.sessionId,
     personaId: effectivePersonaId,
@@ -2096,7 +2111,7 @@ async function coachTurnRoute(c: any): Promise<Response> {
     if (changed.ok) today = await stateWithPlanProposals(c.env, user.accessToken, user.id);
   }
   await recordAnalyticsEvent(c.env, user.accessToken, user.id, 'coaching_turn', { mode: reply.mode, phase: reply.phase, engine: reply.engine, step: reply.step });
-  const voiceNoteUrl = parsed.data.voiceNote && reply.step !== 'safety_stop' && reply.turnId && effectivePersonaId
+  const voiceNoteUrl = parsed.data.voiceNote && reply.step !== 'safety_stop' && !reply.adultsOnly && reply.turnId && effectivePersonaId
     ? `/v1/apm/coach/turns/${reply.turnId}/audio?personaId=${encodeURIComponent(effectivePersonaId)}`
     : null;
   return c.json({
@@ -2159,6 +2174,9 @@ app.post('/v1/apm/coach/executive-review/tool', async (c) => {
       'executive_review_tool',
       parsed.data.tool,
     ).catch((error: unknown) => console.error('APM thinking-tool safety-stop audit failed', { message: error instanceof Error ? error.message : String(error) }));
+  } else if (result.boundaryNote) {
+    // The not-therapy note names 988: help shown, so it is counted.
+    await recordHelpShown(c.env as ApiEnv, user.id, { level: 'therapy_scope' }, { type: 'executive_review_tool', id: parsed.data.tool }, { defer: deferOn(c) });
   }
   await recordAnalyticsEvent(c.env, user.accessToken, user.id, 'executive_review_tool_preview', {
     tool: parsed.data.tool,
@@ -2540,6 +2558,7 @@ app.post('/v1/apm/coach/live/start', async (c) => {
   }).strict().safeParse((await c.req.json().catch(() => ({}))) ?? {});
   if (!parsed.success) return c.json({ error: 'invalid_request' }, 400);
 
+  if (await saidMinorBefore(c.env, user.accessToken, user.id)) return c.json({ error: 'adults_only', message: COACH_ADULTS_ONLY_REPLY }, 403);
   const state = await buildUserState(c.env, user.accessToken, user.id);
   const coachAccess = await fetchCoachAccessSummary(c.env, user.accessToken, user.id, state.graph.entitlement);
   try {

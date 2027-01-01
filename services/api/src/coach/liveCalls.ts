@@ -4,7 +4,7 @@ import type { ApiEnv } from '../env';
 import { coachProviderCapMicroUsd } from '../env';
 import { payingCoachMember } from './voiceCap';
 import { serviceRpc } from '../db';
-import { recordAudit } from '../audit';
+import { coachSpokeHelp, recordHelpShown } from './helpRecord';
 import { claimCoachMediaCall } from '../paidCalls';
 import { ensureMonthlyLiveAllowance } from '../voice';
 import {
@@ -440,9 +440,19 @@ export async function endLiveCall(input: { env: ApiEnv; userId: string; callId: 
   if (!call || call.userId !== input.userId) return { found: false };
   const outcome = await finishLiveCall(input.env, call, 'hangup', input.fetcher ?? fetch, input.now);
   if (input.safetyTriggered) {
-    await recordAudit(input.env, input.userId, { actor: 'system', type: 'coaching.safety_stop' }, { level: 'crisis', signals: ['live_call_safety_stop'] }, 'live_voice_call', input.callId).catch(() => undefined);
+    await recordHelpShown(input.env, input.userId, { level: 'crisis', signals: ['live_call_safety_stop'] }, { type: 'live_voice_call', id: input.callId }, { helpKey: `call:${input.callId}` });
   }
   return { found: true, callId: input.callId, ...outcome };
+}
+
+/**
+ * Help lines the coach said aloud, read from the vendor's signed transcript in memory and
+ * never stored. Once per call, shared with the Urgent help button. False asks for a resend.
+ */
+async function recordSpokenHelp(env: ApiEnv, call: StoredLiveCall, transcript: unknown): Promise<boolean> {
+  if (!Array.isArray(transcript)) { console.error('HELP_TRANSCRIPT_MISSING', { provider: call.provider }); return true; }
+  if (!coachSpokeHelp(transcript)) return true;
+  return recordHelpShown(env, call.userId, { level: 'crisis', signals: ['live_call_spoken_help'] }, { type: 'live_voice_call', id: call.callId }, { helpKey: `call:${call.callId}` });
 }
 
 /** Tavus callback: verified, then the call is settled from the vendor's API (never the callback body's numbers). */
@@ -453,8 +463,14 @@ export async function handleTavusWebhook(env: ApiEnv, request: Request, fetcher:
   if (!(await verifyTavusSignature(env.TAVUS_WEBHOOK_SECRET, raw, request.headers.get('x-tavus-signature')))) {
     return { status: 401, body: { error: 'invalid_signature' } };
   }
-  let event: { event_type?: unknown; conversation_id?: unknown };
+  let event: { event_type?: unknown; conversation_id?: unknown; properties?: { transcript?: unknown } };
   try { event = JSON.parse(raw); } catch { return { status: 400, body: { error: 'invalid_json' } }; }
+  if (event.event_type === 'application.transcription_ready' && typeof event.conversation_id === 'string') {
+    const spoken = await serviceRpc<StoredLiveCall | null>(env, 'apm_service_coach_get_live_call_by_session', { p_provider: 'tavus', p_provider_session_id: event.conversation_id });
+    if (!spoken || !spoken.callId) return { status: 200, body: { ok: true, ignored: true } };
+    return (await recordSpokenHelp(env, spoken, event.properties?.transcript))
+      ? { status: 200, body: { ok: true } } : { status: 503, body: { error: 'not_recorded' } };
+  }
   if (event.event_type !== 'system.shutdown' || typeof event.conversation_id !== 'string') return { status: 200, body: { ok: true, ignored: true } };
   const call = await serviceRpc<StoredLiveCall | null>(env, 'apm_service_coach_get_live_call_by_session', { p_provider: 'tavus', p_provider_session_id: event.conversation_id });
   if (!call || !call.callId) return { status: 200, body: { ok: true, ignored: true } };
@@ -474,18 +490,21 @@ export async function handleElevenLabsWebhook(env: ApiEnv, request: Request, now
   if (!(await verifyElevenLabsSignature(env.ELEVENLABS_WEBHOOK_SECRET, raw, request.headers.get('elevenlabs-signature'), nowMs))) {
     return { status: 401, body: { error: 'invalid_signature' } };
   }
-  let event: { type?: unknown; data?: { conversation_id?: unknown; metadata?: { call_duration_secs?: unknown } } };
+  let event: { type?: unknown; data?: { conversation_id?: unknown; transcript?: unknown; metadata?: { call_duration_secs?: unknown } } };
   try { event = JSON.parse(raw); } catch { return { status: 400, body: { error: 'invalid_json' } }; }
   if (event.type !== 'post_call_transcription' || typeof event.data?.conversation_id !== 'string') return { status: 200, body: { ok: true, ignored: true } };
   const call = await serviceRpc<StoredLiveCall | null>(env, 'apm_service_coach_get_live_call_by_session', { p_provider: 'elevenlabs', p_provider_session_id: event.data.conversation_id });
   if (!call || !call.callId) return { status: 200, body: { ok: true, ignored: true } };
-  if (call.status === 'settled') return { status: 200, body: { ok: true, settled: true, replayed: true } };
+  // Before the settled check: the transcript can arrive after the hang-up has already settled the call.
+  const recorded = await recordSpokenHelp(env, call, event.data.transcript);
+  if (call.status === 'settled') return recorded ? { status: 200, body: { ok: true, settled: true, replayed: true } } : { status: 503, body: { error: 'not_recorded' } };
   const provider = liveCallProviderById('elevenlabs');
   const seconds = Number(event.data.metadata?.call_duration_secs);
   if (!provider || !Number.isFinite(seconds) || seconds < 0) return { status: 400, body: { error: 'invalid_request' } };
   const billed = Math.ceil(seconds);
   await settleCall(env, call.callId, Math.min(billed, call.reservedSeconds), billed, billed * provider.microUsdPerSecond, 'webhook');
-  return { status: 200, body: { ok: true, settled: true } };
+  // The call is settled either way; a failed record asks the vendor to send it again.
+  return recorded ? { status: 200, body: { ok: true, settled: true } } : { status: 503, body: { error: 'not_recorded' } };
 }
 
 /** Cron (every 15 minutes): end and settle every call past its own limit. */

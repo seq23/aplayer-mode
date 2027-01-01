@@ -294,3 +294,9 @@ export const COACH_MEDIA_LIMITS = {
   /** User-scoped dynamic clips expire from R2 after 30 days. */
   dynamicClipRetentionDays: 30,
 } as const;
+
+/**
+ * The approved 18+ words for a signed-in account (consent screen, and the coach when a person
+ * says in chat that they are under 18; AI chat laws decision 3, 1 Jan 2027).
+ */
+export const COACH_ADULTS_ONLY_REPLY = 'Sorry, you need to be 18 or older to use A Player Mode. You can delete this account and everything in it now.';
