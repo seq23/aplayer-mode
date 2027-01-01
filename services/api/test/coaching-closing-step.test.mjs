@@ -69,6 +69,7 @@ function harness(answer, { status = 200 } = {}) {
       return json(status === 200 ? { choices: [{ message: { content: JSON.stringify(answer) } }], usage: {} } : {}, status);
     }
     const path = href.replace(env.SUPABASE_URL, '');
+    if (path.startsWith('/rest/v1/coach_said_minor') && method === 'GET') return json([]);
     if (path.startsWith('/rest/v1/coaching_sessions') && method === 'GET') return json(db.session ? [db.session] : []);
     if (path.startsWith('/rest/v1/coaching_sessions') && method === 'POST') { db.session = { id: SESSION, ...body[0] }; return json([db.session]); }
     if (path.startsWith('/rest/v1/coaching_sessions') && method === 'PATCH') { db.session = { ...db.session, ...body }; return new Response(null, { status: 204 }); }

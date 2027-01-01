@@ -402,7 +402,8 @@ export async function coach(input: {
   const newDay = isNewDay(session, now, input.graph.identity.timezone);
   const dated = newDay ? { ...opened, reply: [opened.reply, coachSessionDisclosure(mode).text].filter(Boolean).join('\n') } : opened;
   const turn = minor ? adultsOnlyTurn(dated, session.phase === 'safety_stop', input.graph.identity.timezone) : dated;
-  assertCoachTurnContract(turn);
+  // The adults-only turn asks nothing, by design, so the one-prompt contract does not apply to it.
+  if (turn.step !== 'adults_only') assertCoachTurnContract(turn);
 
   const assistantText = [turn.reply, turn.prompt.text].filter(Boolean).join('\n');
   // The stored reply's id goes back to the app so the person can report this exact reply

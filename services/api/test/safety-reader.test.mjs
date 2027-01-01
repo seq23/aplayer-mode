@@ -65,6 +65,7 @@ function harness({ model = () => level('none'), claim = () => json(41), routes =
     if (path === '/rest/v1/rpc/apm_service_claim_safety_read') { seen.claims.push(body); return claim(); }
     if (path === '/rest/v1/rpc/apm_service_settle_safety_read') { seen.settles.push(body); return new Response(null, { status: 204 }); }
     if (path === '/rest/v1/rpc/apm_service_record_audit') { seen.audits.push(body); return new Response(null, { status: 204 }); }
+    if (path.startsWith('/rest/v1/coach_said_minor') && method === 'GET') return json([]);
     if (path.startsWith('/rest/v1/coaching_sessions') && method === 'GET') return json(seen.session ? [seen.session] : []);
     if (path.startsWith('/rest/v1/coaching_sessions') && method === 'POST') { seen.session = { id: SESSION, started_at: '2026-10-06T08:00:00Z', ...body[0] }; return json([seen.session]); }
     if (path.startsWith('/rest/v1/coaching_sessions') && method === 'PATCH') { seen.session = { ...seen.session, ...body }; return new Response(null, { status: 204 }); }

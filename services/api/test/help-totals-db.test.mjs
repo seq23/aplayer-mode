@@ -66,6 +66,9 @@ test('deleting the account removes the personal record and the under-18 flag, an
   await db.service('select public.apm_service_coach_record_said_minor($1)', [OTHER]);
   await db.service('select public.apm_service_coach_record_said_minor($1)', [OTHER]);
   assert.equal((await db.as(OTHER, 'select user_id from public.coach_said_minor')).rows.length, 1);
+  const counted = await total('crisis');
+  await record(OTHER, { level: 'crisis', signals: [], helpKey: 'before-deletion' });
+  assert.equal(await total('crisis'), counted + 1);
   const before = await totals();
   await db.admin('delete from auth.users where id = $1', [OTHER]);
   assert.equal((await rowsFor(OTHER)).length, 0);

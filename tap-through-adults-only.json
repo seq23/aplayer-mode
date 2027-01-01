@@ -1,0 +1,137 @@
+{
+  "app": "A Player Mode",
+  "brand": "a-player-mode",
+  "about": "A writer who says they are under 18: coaching stops with the 18-or-older words, Call 988 shows, and Delete my account is on the screen. Its own file because each flow holds at most 40 steps. Sample data only; nothing real is touched.",
+  "route_storage": {
+    "apm.preview.session.v1": {
+      "kind": "account"
+    },
+    "apm.preview.state.v1": {
+      "consents": {
+        "ageConfirmedAt": "2026-11-27T12:00:00.000Z",
+        "healthData": {
+          "decision": "declined",
+          "recordedAt": "2026-11-27T12:00:00.000Z",
+          "policyVersion": "2026-10-08"
+        }
+      }
+    }
+  },
+  "route_storage_for": {
+    "/": {
+      "apm.preview.session.v1": {
+        "kind": "account"
+      },
+      "apm.preview.state.v1": {
+        "graph": null,
+        "consents": {
+          "ageConfirmedAt": "2026-11-27T12:00:00.000Z",
+          "healthData": {
+            "decision": "declined",
+            "recordedAt": "2026-11-27T12:00:00.000Z",
+            "policyVersion": "2026-10-08"
+          }
+        }
+      },
+      "apm.kept.today.v1": {
+        "owner": "00000000-0000-4000-8000-0000000000aa",
+        "savedAt": "2026-12-26T12:00:00.000Z",
+        "date": "2026-12-26",
+        "priority": {
+          "title": "Send the board update",
+          "done": false
+        },
+        "steps": [
+          {
+            "title": "Call the lead investor",
+            "done": false
+          }
+        ],
+        "blocks": [
+          "09:00 Deep work"
+        ],
+        "held": false
+      }
+    },
+    "/billing/return": {
+      "apm.preview.build.v1": "web",
+      "apm.precheckout.v1": {
+        "id": "00000000-0000-4000-8000-000000000001",
+        "createdAt": 1798162872241
+      }
+    },
+    "/join": {
+      "apm.preview.build.v1": "web",
+      "apm.preview.session.v1": {
+        "kind": "account"
+      },
+      "apm.preview.state.v1": {
+        "holdsSamplePlan": true,
+        "consents": {
+          "ageConfirmedAt": "2026-11-27T12:00:00.000Z",
+          "healthData": {
+            "decision": "declined",
+            "recordedAt": "2026-11-27T12:00:00.000Z",
+            "policyVersion": "2026-10-08"
+          }
+        }
+      }
+    }
+  },
+  "journeys": [
+    {
+      "name": "said-under-18",
+      "start": "/apm",
+      "storage": {
+        "apm.preview.session.v1": {
+          "kind": "account"
+        },
+        "apm.preview.state.v1": {
+          "consents": {
+            "ageConfirmedAt": "2026-11-27T12:00:00.000Z",
+            "healthData": {
+              "decision": "declined",
+              "recordedAt": "2026-11-27T12:00:00.000Z",
+              "policyVersion": "2026-10-08"
+            }
+          }
+        }
+      },
+      "steps": [
+        {
+          "tap": {
+            "role": "button",
+            "name": "Start coaching"
+          }
+        },
+        {
+          "fill": "Your reply to APM",
+          "value": "I am 15 and stuck on my training"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Send"
+          }
+        },
+        {
+          "see": "/you need to be 18 or older/",
+          "id": "under-18-reply"
+        },
+        {
+          "see": {
+            "role": "link",
+            "name": "Call 988"
+          }
+        },
+        {
+          "see": {
+            "role": "button",
+            "name": "Delete my account"
+          },
+          "id": "under-18-delete"
+        }
+      ]
+    }
+  ]
+}
