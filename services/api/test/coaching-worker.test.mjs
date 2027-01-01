@@ -383,7 +383,9 @@ test('a writer who says they are under 18: coaching stops with the 18-or-older w
     assert.deepEqual(h.db.saidMinor, [{ p_user_id: USER }]);
     const shown = h.db.audits.filter((a) => a.event_type === 'coaching.safety_stop');
     assert.deepEqual(shown.map((a) => a.metadata.level), ['adults_only']);
-    assert.doesNotMatch(JSON.stringify([h.db.audits, h.db.saidMinor]), /15|training/);
+    // helpKey is a random id: one in ten holds "15", so it is left out of the search for the words.
+    const audits = h.db.audits.map((a) => ({ ...a, metadata: { ...a.metadata, helpKey: undefined } }));
+    assert.doesNotMatch(JSON.stringify([audits, h.db.saidMinor]), /15|training/);
   } finally { h.restore(); }
 });
 

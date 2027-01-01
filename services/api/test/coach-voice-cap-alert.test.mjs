@@ -336,6 +336,29 @@ test('no config takes the voice limit above what paying members add, or above $4
   assert.match(f.emails[0].text, /Refused now/);
 });
 
+test('12 paying coach members: the owner is warned once, before the $100 ceiling stops covering every 60 minutes', async () => {
+  const ids = [];
+  for (let i = 0; i < 11; i += 1) ids.push(await member({ addon: true }));
+  const f = fake();
+  const told = async () => (await run(f)).emailed.includes('coach_near_ceiling');
+  assert.equal(await told(), false, '11 is not yet');
+  ids.push(await member({ addon: true }));
+  assert.equal(await told(), true);
+  const mail = f.emails.at(-1);
+  assert.match(mail.subject, /^A Player Mode: 12 paying coach members, close to the \$100 voice ceiling$/);
+  assert.match(mail.text, /12 paying Virtual AI Coach members\. Each is promised 60 live voice minutes a month/);
+  assert.match(mail.text, /covers about 833 minutes of calls, so with 14 paying coach members not every promised minute can be covered/);
+  assert.doesNotMatch(mail.text, NO_ADVICE);
+  assert.equal(await told(), false, 'told once');
+  // A count that cannot be read neither ends the warning nor arms it again.
+  assert.equal((await run(fake({ down: ['apm_service_coach_voice_budget'] }))).emailed.includes('coach_near_ceiling'), false);
+  assert.equal(await told(), false, 'an unreadable count did not re-arm it');
+  await h.admin(`update public.coach_addon_entitlements set status = 'expired' where user_id = $1`, [ids[0]]);
+  assert.equal(await told(), false, 'back to 11');
+  await member({ addon: true });
+  assert.equal(await told(), true, 'armed again once it had fallen back');
+});
+
 test('when the paying-member count fails the limit falls back to $4 and the email says it couldn\'t check', async () => {
   await member({ addon: true });
   await spend(FULL_CALL);

@@ -280,7 +280,9 @@ export const COACH_MEDIA_LIMITS = {
    * $0.12) and $1.80 per paying Autopilot member (their 15), never more than $100 a month for all
    * voice together. It replaces the flat $9 of 22 Dec 2026.
    */
-  liveVoiceBudget: { perPayingCoachMicroUsd: 7_200_000, perPayingAutopilotMicroUsd: 1_800_000, ceilingMicroUsd: 100_000_000 },
+  liveVoiceBudget: { perPayingCoachMicroUsd: 7_200_000, perPayingAutopilotMicroUsd: 1_800_000, ceilingMicroUsd: 100_000_000,
+    /** The owner is warned here, before the ceiling stops covering every coach member's 60 minutes. */
+    warnAtPayingCoachMembers: 12 },
   /**
    * Account-wide open live calls per vendor (0114, under the vendor lock). Tavus Starter runs ONE
    * conversation at a time; a second video start falls back to voice before any vendor call.

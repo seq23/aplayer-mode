@@ -56,3 +56,22 @@ revoke all on function private.apm_coach_open_live_call_burst(uuid, uuid, text, 
 revoke all on function public.apm_service_coach_open_live_call_burst(uuid, uuid, text, text, text, text, integer, integer, integer, bigint, integer, integer, text, integer, bigint, bigint, integer) from public, anon, authenticated;
 grant execute on function private.apm_coach_open_live_call_burst(uuid, uuid, text, text, text, text, integer, integer, integer, bigint, integer, integer, text, integer, bigint, bigint, integer) to service_role;
 grant execute on function public.apm_service_coach_open_live_call_burst(uuid, uuid, text, text, text, text, integer, integer, integer, bigint, integer, integer, text, integer, bigint, bigint, integer) to service_role;
+
+-- One more warning the same mail can tell once: 12 paying coach members, close to the $100 ceiling.
+create or replace function private.apm_coach_voice_cap_mark(p_levels text[], p_rearm boolean)
+returns integer
+language sql
+volatile
+security definer
+set search_path = ''
+as $$
+  with written as (
+    insert into public.audit_events (user_id, event_type, actor_type, actor_ref, object_type, object_id)
+    select null, case when p_rearm then 'coach.voice_cap_rearm' else 'coach.voice_cap_alert' end,
+           'system', 'voice-cap-alert', 'voice_cap', l
+      from unnest(p_levels) as l
+     where l in ('calls_full','calls_cindy','oversold','video_full','balance_low','video_plan_full','overage_on','coach_near_ceiling')
+    returning 1
+  )
+  select count(*)::integer from written;
+$$;
