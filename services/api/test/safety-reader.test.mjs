@@ -144,7 +144,9 @@ test('Quiero matarme: the words miss it, the reader stops the chat on the real c
   assert.equal(on.session.engine, 'scripted', 'the stored session keeps the two values the table allows');
   assert.equal(on.models.length, 1, 'the reader only: no rewrite of a safety reply');
   assert.equal(on.session.status, 'closed');
-  assert.deepEqual(on.audits.map((a) => a.p_metadata), [{ level: 'crisis', signals: ['reader_crisis'] }]);
+  // helpKey is the random id migration 0135 counts a record once by: there, and naming nobody.
+  assert.ok(on.audits.every(({ p_metadata: { helpKey } }) => typeof helpKey === 'string' && helpKey.length > 0 && !helpKey.includes(USER)));
+  assert.deepEqual(on.audits.map(({ p_metadata: { helpKey, ...shown } }) => shown), [{ level: 'crisis', signals: ['reader_crisis'] }]);
   assert.doesNotMatch(JSON.stringify([on.audits, on.logs, on.claims, on.settles]), /matarme/i, 'the words are never logged or stored by the reader');
 });
 
