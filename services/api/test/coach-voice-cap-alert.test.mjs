@@ -57,8 +57,10 @@ test.afterEach(() => { globalThis.fetch = realFetch; console.error = realError; 
  * `credits` is what ElevenLabs says is left; null means the balance read fails. */
 function fake({ resendStatus = 200, rpc, down = [], vendor, credits = 10_000_000 } = {}) {
   const emails = [];
+  const outbound = [];
   const fetcher = async (url, init) => {
     const href = String(url);
+    outbound.push(`${init?.method ?? 'GET'} ${href}`);
     if (href === 'https://api.resend.com/emails') {
       emails.push({ ...JSON.parse(init.body), key: init.headers['idempotency-key'] });
       return new Response('{"id":"re_1"}', { status: resendStatus });
@@ -82,7 +84,7 @@ function fake({ resendStatus = 200, rpc, down = [], vendor, credits = 10_000_000
     }
   };
   globalThis.fetch = fetcher;
-  return { emails, fetcher };
+  return { emails, fetcher, outbound };
 }
 const run = (f, extra = {}, at = NOW) => mod.runVoiceCapAlert({ ...env, ...extra }, at, f.fetcher);
 
@@ -255,6 +257,8 @@ test('a balance smaller than what the limit still allows is warned once, and not
   assert.deepEqual((await run(f)).emailed, ['balance_low']);
   assert.match(f.emails[0].subject, /balance is lower than the voice limit/);
   assert.match(f.emails[0].text, /balance is about \$6\.30; the limit still allows \$11\.20 this month\. Nothing was bought/);
+  // The only thing ever said to ElevenLabs is the balance read: no top-up, no plan change.
+  assert.deepEqual(f.outbound.filter((r) => r.includes('elevenlabs.io')), ['GET https://api.elevenlabs.io/v1/user/subscription']);
   assert.deepEqual((await run(fake(low))).emailed, [], 'told once');
   const blind = fake({ credits: null });
   assert.deepEqual((await run(blind)).emailed, ['unreadable']);
