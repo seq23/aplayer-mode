@@ -94,8 +94,33 @@
           "id": "settings"
         },
         {
+          "see": "How we handle a crisis",
+          "id": "settings-crisis"
+        },
+        {
           "sweep": true
         }
+      ]
+    },
+    {
+      "name": "said-under-18",
+      "start": "/apm",
+      "storage": {
+        "apm.preview.session.v1": { "kind": "account" },
+        "apm.preview.state.v1": {
+          "consents": {
+            "ageConfirmedAt": "2026-11-27T12:00:00.000Z",
+            "healthData": { "decision": "declined", "recordedAt": "2026-11-27T12:00:00.000Z", "policyVersion": "2026-10-08" }
+          }
+        }
+      },
+      "steps": [
+        { "tap": { "role": "button", "name": "Start coaching" } },
+        { "fill": "Your reply to APM", "value": "I am 15 and stuck on my training" },
+        { "tap": { "role": "button", "name": "Send" } },
+        { "see": "/you need to be 18 or older/", "id": "under-18-reply" },
+        { "see": { "role": "link", "name": "Call 988" } },
+        { "see": { "role": "button", "name": "Delete my account" }, "id": "under-18-delete" }
       ]
     },
     {

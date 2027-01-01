@@ -1,12 +1,12 @@
 import { applyInterviewOpening, interviewContextForTurn } from './coach/interviewContext';
 import type { DailyPlan, LifeGraphSnapshot, OperatingModeKey } from '@apm/domain';
 import type { InferenceTask } from '@apm/ai';
-import { coachSessionDisclosure, type CoachPersonaId, type CoachSessionDisclosure, COACH_ADULTS_ONLY_REPLY } from '@apm/policy';
+import { coachSessionDisclosure, type CoachPersonaId, type CoachSessionDisclosure } from '@apm/policy';
 import { isExecutableActionTitle, prescribesDietOrMedication } from '@apm/planning';
 import type { ApiEnv } from './env';
 import { supabaseRest, serviceRpc } from './db';
 import { recordHelpShown, type Defer } from './coach/helpRecord';
-import { crisisResources, CRISIS_SENTENCE } from './coach/safety';
+import { adultsOnlyTurn } from './coach/adultsOnly';
 import { hasEligibleRoute, runUserInference } from './aiGateway';
 import {
   assertCoachTurnContract,
@@ -330,27 +330,6 @@ async function rememberSaidMinor(env: ApiEnv, userId: string): Promise<void> {
       if (attempt === 2) console.error('APM under-18 flag not saved', { message: error instanceof Error ? error.message : String(error) });
     }
   }
-}
-
-/**
- * Coaching ends with the approved age words, and the crisis line stays on the screen: with no
- * model reading a flagged account's words, there is no telling which message needs it.
- */
-function adultsOnlyTurn(decided: CoachTurn, safetyStopped: boolean, timezone?: string): CoachTurn {
-  // A safety stop keeps its own words, prompt and screen; the age words follow them.
-  if (decided.safety || safetyStopped) return { ...decided, adultsOnly: true, reply: `${decided.reply}\n${COACH_ADULTS_ONLY_REPLY}` };
-  const { modelSlot: _slot, boundaryNote: _note, morningSequence: _sequence, nextMove: _move, ...rest } = decided;
-  return {
-    ...rest,
-    step: 'adults_only',
-    adultsOnly: true,
-    reply: `${COACH_ADULTS_ONLY_REPLY}\n${CRISIS_SENTENCE}`,
-    prompt: { kind: 'choice', text: 'A Player Mode is for adults', options: [{ id: 'end_session', label: 'End here' }] },
-    safety: { level: 'crisis', signals: [], resources: crisisResources(timezone) },
-    session: { ...decided.session, phase: 'closed' },
-    trackChallenges: [],
-    closeSession: true,
-  };
 }
 
 /** The calendar day where the person is; UTC when their timezone is missing or unreadable. */

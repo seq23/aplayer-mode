@@ -165,6 +165,13 @@ OpenRouter is a routing layer, not a single privacy policy for every downstream 
 - Stored for each read: the account, the time and the cost, never the message. Deleting the account blanks the account and keeps the cost in the cap. When a label stops coaching, the safety stop is recorded in the account's audit log like any other, with its signal name (`reader_crisis`, `eating_disorder` or `reader_health`).
 - Recorded replies of both routes to the labelled set: `services/api/test/fixtures/safety-reader-cases.json`.
 
+## Help shown and said ages
+
+- Every reply or screen that shows help lines writes one `coaching.safety_stop` audit record with a level and no words. A record that fails or is slow never delays or blocks the help.
+- A database trigger adds it to `private.help_line_totals` (year, kind, test mark, count). The totals hold no account, id or word, so account deletion removes the personal record and keeps the count (migration 0135). The same reply recorded twice counts once; a person who sends the same message again is shown help again and counts again.
+- Review accounts and accounts with `app_metadata.test_account` set to `true` are counted apart, never in the public figure.
+- A writer who says they are under 18 is read by the model inside the reply it already writes (no extra model call). The account is flagged in `public.coach_said_minor` (the account id and time only, removed on deletion): coaching stops, 988 shows, and they are offered deletion. A parent or coach who mentions a teen is not flagged. An age typed in a message that already stops for crisis or medical words is not read, because no model is asked then; help still shows.
+
 ## Anti-drift rule
 
 A new model may not enter production because it is cheap, popular, or benchmark-leading. It enters only after privacy classification and evaluation. Any weakening of this constitution requires an ADR and explicit approval.

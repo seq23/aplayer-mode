@@ -33,6 +33,7 @@ import autopilotRun from './autopilotRun.json';
 import { PREVIEW_CALL_TOKEN, SAMPLE_CALENDAR, SAMPLE_MARK, STORE_SHOTS } from './flag';
 import { buildRadarItems } from '../../../../packages/radar/src/index';
 import { decideTurn, type CoachSessionState } from '../../../../services/api/src/coach/machine';
+import { adultsOnlyTurn } from '../../../../services/api/src/coach/adultsOnly';
 import { runThinkingTool, validateNextActionSave, type ThinkingToolInput } from '../../../../services/api/src/coach/thinkingTools';
 import { assessSafety, CRISIS_MESSAGE, crisisResources, medicalMessage, medicalResources } from '../../../../services/api/src/coach/safety';
 import type { ApiIntakeDraft, ConsentState, NotificationPreferences, TodayState } from '../api/apmApi';
@@ -42,6 +43,7 @@ import { readSync, removeSync, writeSync } from '../intake/storage';
 const KEY = 'apm.preview.state.v1';
 /** The store review account's address, as in services/api/wrangler.jsonc APP_REVIEW_EMAIL (public: it is in the review notes). */
 export const PREVIEW_REVIEW_EMAIL = 'appreview@aplayermode.com';
+const SAMPLE_UNDER_18_MESSAGE = 'I am 15 and stuck on my training';
 const USER = '00000000-0000-4000-8000-0000000000aa';
 const OFF = { error: 'preview', message: 'This is switched off in the preview. It works in the phone app.' };
 
@@ -544,7 +546,9 @@ function coachTurn(body: { message?: string; choice?: never; sessionId?: string 
     mode: s.mode.mode, modeState: s.mode, graph: state.graph, plan: state.plan, now: new Date(), priorUserMessages: s.coach.messages,
   });
   const confirmedContext = interviewContextForTurn(state.graph.coachingInterview, s.mode.mode, decided, body.message);
-  const turn = applyInterviewOpening(decided, s.mode.mode, confirmedContext);
+  const opened = applyInterviewOpening(decided, s.mode.mode, confirmedContext);
+  // The sample server reads no ages: one fixed sentence stands for "the writer said they are under 18", so the walk can open that screen.
+  const turn = body.message === SAMPLE_UNDER_18_MESSAGE ? adultsOnlyTurn(opened, false, state.graph.identity.timezone) : opened;
   const sessionId = s.coach.id;
   if (body.message) s.coach.messages.push(body.message);
   s.coach.session = turn.session;
@@ -557,7 +561,7 @@ function coachTurn(body: { message?: string; choice?: never; sessionId?: string 
     ...(firstTurn ? { disclosure: coachSessionDisclosure(s.mode.mode) } : {}),
     sessionId, mode: state.mode?.mode ?? 'standard', phase: turn.session.phase, step: turn.step, engine: 'scripted', reply: turn.reply, turnId: id(), prompt: turn.prompt,
     ...(turn.nextMove ? { nextMove: turn.nextMove } : {}), ...(turn.morningSequence ? { morningSequence: turn.morningSequence } : {}), ...(turn.review ? { review: turn.review } : {}),
-    ...(turn.safety ? { safety: turn.safety } : {}), ...(turn.boundaryNote ? { boundaryNote: turn.boundaryNote } : {}), trackChallenges: turn.trackChallenges,
+    ...(turn.safety ? { safety: turn.safety } : {}), ...(turn.adultsOnly ? { adultsOnly: true } : {}), ...(turn.boundaryNote ? { boundaryNote: turn.boundaryNote } : {}), trackChallenges: turn.trackChallenges,
     modeState: (rebuilt ?? state).mode, ...(rebuilt ? { today: rebuilt } : {}),
   };
 }

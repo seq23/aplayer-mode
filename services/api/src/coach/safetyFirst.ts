@@ -79,6 +79,6 @@ export async function safetyFirst(
   // A slow route still gets to finish its writes.
   try { c.executionCtx.waitUntil(answered); } catch { /* no execution context outside a Worker */ }
   const recorded = record({ level: stop.level, signals: stop.signals });
-  try { c.executionCtx.waitUntil(recorded); } catch { await recorded; }
+  try { c.executionCtx.waitUntil(recorded); } catch { /* no execution context outside a Worker: it carries on unheld */ }
   return codeOnlyReply(c, stop, body);
 }
