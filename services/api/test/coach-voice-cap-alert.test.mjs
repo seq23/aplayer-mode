@@ -1,7 +1,8 @@
 // The early warning before members' shared voice-call allowance runs out (0125, voiceCapAlert.ts),
 // on the REAL migration chain in PGlite with a fake Resend. Proves: a warning comes while one more
 // call still fits; a level is told once and again after it falls back; promised minutes past the
-// limit say so; the limit is $4 until a member pays for a coach, then $9 and never more; numbers
+// limit say so; the limit is $4 and grows with each paying member, never past $100; the vendor
+// balance and the video plan are warned about before they bite; numbers
 // that cannot be read say "couldn't check"; a failed send is tried again; no client can call it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -19,7 +20,7 @@ const env = {
   RESEND_API_KEY: 're_test', COACH_LIVE_VOICE_ENABLED: 'true', COACH_PROVIDER_CAPS_MICROUSD: '{"tavus":22000000}',
 };
 
-let h; let mod; let liveCalls; let NOTICE; let devMod; let entry; let outDir;
+let h; let mod; let envMod; let liveCalls; let NOTICE; let devMod; let entry; let outDir;
 const realFetch = globalThis.fetch;
 const realError = console.error; const realLog = console.log;
 let logged = [];
@@ -27,10 +28,11 @@ let logged = [];
 test.before(async () => {
   outDir = await mkdtemp(join(tmpdir(), 'apm-voice-cap-'));
   const common = { bundle: true, format: 'esm', platform: 'neutral', logLevel: 'silent' };
-  await build({ ...common, entryPoints: { alert: src('coach/voiceCapAlert.ts'), calls: src('coach/liveCalls.ts'), entry: src('entry.ts'), policy: fileURLToPath(new URL('../../../packages/policy/src/personas.ts', import.meta.url)) }, outdir: join(outDir, 'prod'), define: { __APM_RUNTIME_ENVIRONMENT__: '"production"' } });
+  await build({ ...common, entryPoints: { alert: src('coach/voiceCapAlert.ts'), calls: src('coach/liveCalls.ts'), entry: src('entry.ts'), env: src('env.ts'), policy: fileURLToPath(new URL('../../../packages/policy/src/personas.ts', import.meta.url)) }, outdir: join(outDir, 'prod'), define: { __APM_RUNTIME_ENVIRONMENT__: '"production"' } });
   await build({ ...common, entryPoints: { alert: src('coach/voiceCapAlert.ts') }, outdir: join(outDir, 'dev') });
   mod = await import(pathToFileURL(join(outDir, 'prod/alert.js')).href);
   liveCalls = await import(pathToFileURL(join(outDir, "prod/calls.js")).href);
+  envMod = await import(pathToFileURL(join(outDir, 'prod/env.js')).href);
   NOTICE = (await import(pathToFileURL(join(outDir, 'prod/policy.js')).href)).COACH_LIVE_NOTICE_VERSION;
   entry = (await import(pathToFileURL(join(outDir, 'prod/entry.js')).href)).default;
   devMod = await import(pathToFileURL(join(outDir, 'dev/alert.js')).href);
@@ -51,14 +53,19 @@ test.beforeEach(async () => {
 });
 test.afterEach(() => { globalThis.fetch = realFetch; console.error = realError; console.log = realLog; });
 
-/** Supabase (routed to PGlite as service_role) + Resend (recorded). `down` names RPCs that fail. */
-function fake({ resendStatus = 200, rpc, down = [], vendor } = {}) {
+/** Supabase (routed to PGlite as service_role) + Resend (recorded). `down` names RPCs that fail.
+ * `credits` is what ElevenLabs says is left; null means the balance read fails. */
+function fake({ resendStatus = 200, rpc, down = [], vendor, credits = 10_000_000 } = {}) {
   const emails = [];
   const fetcher = async (url, init) => {
     const href = String(url);
     if (href === 'https://api.resend.com/emails') {
       emails.push({ ...JSON.parse(init.body), key: init.headers['idempotency-key'] });
       return new Response('{"id":"re_1"}', { status: resendStatus });
+    }
+    if (href === 'https://api.elevenlabs.io/v1/user/subscription') {
+      return credits === null ? new Response('{}', { status: 500 })
+        : new Response(JSON.stringify({ character_count: 100, character_limit: 100 + credits }), { status: 200 });
     }
     if (vendor && href.startsWith('https://api.elevenlabs.io/')) return vendor(href);
     const fn = href.match(/\/rest\/v1\/rpc\/(\w+)$/)?.[1];
@@ -97,7 +104,9 @@ async function member({ addon, plan, coach = false, status = 'active', provider 
 }
 /** Can call, pays nothing: a plan set by hand. Keeps the $4 limit. */
 const handSet = () => member({ plan: 'autopilot', provider: null });
-const paying = async () => (await h.service('select public.apm_service_coach_paying_member_exists() as r')).rows[0].r;
+const budget = async () => (await h.service('select public.apm_service_coach_voice_budget() as r')).rows[0].r;
+const paying = async () => { const b = await budget(); return b.coach + b.autopilot > 0; };
+const capNow = async () => envMod.coachProviderCapMicroUsd({}, 'elevenlabs', await budget());
 const FULL_CALL = 1_800_000; // 900 s x $0.002
 const monthStart = (offset = 0) => new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() + offset, 1));
 /** The day this month's voice-call use leaves the limit. */
@@ -187,14 +196,13 @@ test('one and two Autopilot members are counted whenever their minutes exceed th
   assert.ok((await run(fake())).emailed.includes('oversold'), 'three do not');
 });
 
-test('who is paying comes from our own billing rows: trial, hand-set, sandbox, failed renewal, ended and coachless plans do not count', async () => {
+test('who is paying comes from our own billing rows: trial, hand-set, sandbox, failed renewal and ended plans do not count', async () => {
   await member({ addon: true, status: 'trialing' });
   await member({ addon: true, provider: null });
   await member({ addon: true, billing: 'sandbox' });
   await member({ addon: true, issue: true });
   await member({ addon: true, status: 'cancelled' });
   await member({ addon: true, ends: -1 });
-  await member({ plan: 'autopilot', coach: false });
   await member({ plan: 'life_os', coach: true });
   await member({ plan: 'autopilot', coach: true, status: 'trialing' });
   await member({ plan: 'autopilot', coach: true, provider: null });
@@ -208,24 +216,95 @@ test('who is paying comes from our own billing rows: trial, hand-set, sandbox, f
   }
 });
 
-test('the first paying coach member raises the limit to $9, the email shows it, and the last one leaving brings back $4', async () => {
+test('each paying member adds their own amount once; lapsed, refunded, review and sandbox accounts add nothing', async () => {
+  assert.deepEqual(await budget(), { coach: 0, autopilot: 0, usedMicroUsd: 0 });
+  assert.equal(await capNow(), 4_000_000, 'nobody paying: today\'s limit');
+  await member({ addon: true });
+  assert.equal(await capNow(), 11_200_000);
+  await member({ plan: 'autopilot', coach: true, provider: 'app_store' });
+  assert.equal(await capNow(), 18_400_000);
+  await member({ plan: 'autopilot' });
+  assert.equal(await capNow(), 20_200_000);
+  await member({ plan: 'autopilot', addon: true });
+  assert.equal(await capNow(), 27_400_000, 'a coach add-on on Autopilot is one coach member, not two members');
+  await member({ addon: true, ends: -1 }); // lapsed
+  await member({ addon: true, status: 'expired' }); // refunded: the billing event ends the row
+  await member({ plan: 'autopilot', billing: 'sandbox' });
+  await member({ plan: 'autopilot', provider: null });
+  const reviewer = await member({ addon: true });
+  await h.admin(`insert into private.beta_allowlist (email, granted_until, review_plan) select lower(email), now() + interval '30 days', 'autopilot' from auth.users where id = $1`, [reviewer]);
+  assert.equal(await capNow(), 27_400_000);
+  await h.admin('delete from private.beta_allowlist where email like \'member%\'');
+});
+
+test('$100 a month is the ceiling for all voice, whatever the member count or config says', async () => {
+  assert.equal(envMod.coachProviderCapMicroUsd({}, 'elevenlabs', { coach: 13, autopilot: 1 }), 99_400_000);
+  assert.equal(envMod.coachProviderCapMicroUsd({}, 'elevenlabs', { coach: 14, autopilot: 0 }), 100_000_000);
+  assert.equal(envMod.coachProviderCapMicroUsd({ COACH_PROVIDER_CAPS_MICROUSD: '{"elevenlabs":900000000}' }, 'elevenlabs', { coach: 5000, autopilot: 5000 }), 100_000_000);
+  for (let i = 0; i < 20; i += 1) await member({ addon: true });
+  assert.equal(await capNow(), 100_000_000);
+  await spend(100_000_000);
+  const f = fake();
+  await run(f);
+  assert.match(f.emails[0].text, /is \$100 per calendar month \(UTC\)/);
+});
+
+test('a balance smaller than what the limit still allows is warned once, and nothing is bought', async () => {
+  await member({ addon: true }); // limit $11.20
+  const low = { credits: 37_388 }; // about $6.30, what the account held on 1 Jan 2027
+  const f = fake(low);
+  assert.deepEqual((await run(f)).emailed, ['balance_low']);
+  assert.match(f.emails[0].subject, /balance is lower than the voice limit/);
+  assert.match(f.emails[0].text, /balance is about \$6\.30; the limit still allows \$11\.20 this month\. Nothing was bought/);
+  assert.deepEqual((await run(fake(low))).emailed, [], 'told once');
+  const blind = fake({ credits: null });
+  assert.deepEqual((await run(blind)).emailed, ['unreadable']);
+  assert.match(blind.emails[0].subject, /couldn't check the ElevenLabs balance/);
+  assert.deepEqual((await run(fake(low))).emailed, [], 'an unread balance did not re-arm the warning');
+  assert.deepEqual((await run(fake())).emailed, [], 'topped up');
+  assert.deepEqual((await run(fake(low))).emailed, ['balance_low'], 'low again is told again');
+});
+
+test('a balance that covers what is left says nothing', async () => {
+  assert.deepEqual((await run(fake({ credits: 24_000 }))).emailed, [], '$4.04 covers the $4 limit');
+});
+
+test('the second paying coach member is warned that the video plan is full at the third', async () => {
+  const video = { COACH_LIVE_VIDEO_ENABLED: 'true' };
+  await member({ addon: true });
+  assert.deepEqual((await run(fake(), video)).emailed, []);
+  await member({ addon: true });
+  assert.deepEqual((await run(fake())).emailed, [], 'video off: no video plan to fill');
+  const f = fake();
+  assert.deepEqual((await run(f, video)).emailed, ['video_plan_full']);
+  assert.match(f.emails[0].subject, /video plan is full/);
+  assert.match(f.emails[0].text, /sold 120 live minutes a month and the video plan \(Tavus Starter\) holds 120/);
+  assert.match(f.emails[0].text, /not changed without your yes/);
+  // With the count unread the limit really is $4, so the promised minutes no longer fit: say so.
+  const unread = fake({ down: ['apm_service_coach_voice_budget'] });
+  assert.deepEqual((await run(unread, video)).emailed, ['oversold']);
+  assert.match(unread.emails[0].text, /couldn't check/i);
+  assert.deepEqual((await run(fake(), video)).emailed, [], 'an unread count did not re-arm it');
+});
+
+test('the first paying coach member raises the limit by $7.20, the email shows it, and the last one leaving brings back $4', async () => {
   await handSet();
   await spend(FULL_CALL);
   const f = fake();
   assert.deepEqual((await run(f)).emailed, ['calls_full', 'calls_cindy']);
   const id = await member({ addon: true });
-  assert.deepEqual((await run(f)).emailed, [], 'at $9 nothing is nearly out');
-  await spend(3_700_000);
+  assert.deepEqual((await run(f)).emailed, [], 'at $11.20 nothing is nearly out');
+  await spend(5_900_000);
   assert.deepEqual((await run(f)).emailed, ['calls_full'], 'armed again by the higher limit');
-  assert.match(f.emails[1].text, /is \$9 per calendar month \(UTC\), about 75 minutes in total\. \$5\.50 is used\./);
+  assert.match(f.emails[1].text, /is \$11\.20 per calendar month \(UTC\), about 93 minutes in total\. \$7\.70 is used\./);
   await h.admin(`update public.coach_addon_entitlements set status = 'expired' where user_id = $1`, [id]);
   assert.deepEqual((await run(f)).emailed, ['calls_cindy'], 'back to $4, so the short call is refused too');
   assert.match(f.emails[2].text, /is \$4 per calendar month \(UTC\)/);
 });
 
-test('no config takes the voice limit above $9, or above $4 with nobody paying', async () => {
+test('no config takes the voice limit above what paying members add, or above $4 with nobody paying', async () => {
   await handSet();
-  await spend(9_000_000);
+  await spend(11_200_000);
   const high = { COACH_PROVIDER_CAPS_MICROUSD: '{"elevenlabs":20000000}' };
   const unpaid = fake();
   await run(unpaid, high);
@@ -234,17 +313,17 @@ test('no config takes the voice limit above $9, or above $4 with nobody paying',
   await member({ addon: true });
   const f = fake();
   await run(f, high);
-  assert.match(f.emails[0].text, /is \$9 per calendar month \(UTC\)/);
+  assert.match(f.emails[0].text, /is \$11\.20 per calendar month \(UTC\)/);
   assert.match(f.emails[0].text, /Refused now/);
 });
 
-test('when the paying-member lookup is down the limit is $4 and the email says it couldn\'t check', async () => {
+test('when the paying-member count fails the limit falls back to $4 and the email says it couldn\'t check', async () => {
   await member({ addon: true });
   await spend(FULL_CALL);
-  const f = fake({ down: ['apm_service_coach_paying_member_exists'] });
+  const f = fake({ down: ['apm_service_coach_voice_budget'] });
   assert.ok((await run(f)).emailed.includes('calls_full'));
   assert.match(f.emails[0].text, /is \$4 per calendar month \(UTC\)/);
-  assert.match(f.emails[0].text, /Couldn't check whether anyone is paying for a Virtual AI Coach, so the lower limit is the one in force\./);
+  assert.match(f.emails[0].text, /Couldn't check who is paying, so the base limit is the one in force\./);
 });
 
 /** The call itself, as liveCalls.ts opens it: the real database function with the limit passed in. */
@@ -257,13 +336,13 @@ async function openVoice(userId, cap) {
   return { callId: U(700 + calls), ...r.rows[0].r };
 }
 
-test('exactly $9 is reached and no further; a call in progress when the last coach member leaves is not cut off', async () => {
+test('exactly the limit is reached and no further; a call in progress when the last coach member leaves is not cut off', async () => {
   const payer = await member({ addon: true });
   const other = await handSet();
-  await spend(9_000_000 - FULL_CALL);
-  const running = await openVoice(payer, 9_000_000);
-  assert.deepEqual([running.opened, running.reservedSeconds], [true, 900], 'the last call takes the limit to exactly $9');
-  assert.equal((await openVoice(other, 9_000_000)).reason, 'provider_cap');
+  await spend(11_200_000 - FULL_CALL);
+  const running = await openVoice(payer, 11_200_000);
+  assert.deepEqual([running.opened, running.reservedSeconds], [true, 900], 'the last call takes the limit to exactly $11.20');
+  assert.equal((await openVoice(other, 11_200_000)).reason, 'provider_cap');
   await h.admin(`update public.coach_addon_entitlements set status = 'expired' where user_id = $1`, [payer]);
   assert.equal(await paying(), false);
   assert.equal((await openVoice(other, 4_000_000)).reason, 'provider_cap', 'no new call at $4');
@@ -334,6 +413,7 @@ test('no client can read the numbers or mark a warning as sent', async () => {
     await rejects(h.asRole(role, U(1), 'select public.apm_service_coach_voice_cap_status(31, 3600, 900)'), /permission denied/);
     await rejects(h.asRole(role, U(1), `select public.apm_service_coach_voice_cap_mark(array['calls_full'], false)`), /permission denied/);
     await rejects(h.asRole(role, U(1), 'select public.apm_service_coach_paying_member_exists()'), /permission denied/);
+    await rejects(h.asRole(role, U(1), 'select public.apm_service_coach_voice_budget()'), /permission denied/);
   }
 });
 
@@ -363,16 +443,17 @@ async function startVoice(f) {
   return liveCalls.startLiveCall({ env: COACH_ENV, userId, accessTier: 'cindy_only', callMode: 'voice', clientRequestId: `req-${userId}`, operatingMode: 'balanced', callbackUrl: 'https://api.test/cb', fetcher: f.fetcher });
 }
 
-test('six starts with every call running as long as ElevenLabs lets it never pass $9', async () => {
+test('seven starts with every call running as long as ElevenLabs lets it never pass the limit', async () => {
   // 600: the read is used. 900: the longest. null: unreadable, so the longest is held.
-  for (const [agentMax, open] of [[900, 5], [null, 5], [600, 6]]) {
+  for (const [agentMax, open] of [[900, 6], [null, 6], [600, 7]]) {
+    await h.admin('delete from public.coach_addon_entitlements');
     await h.admin('delete from private.coach_live_calls');
     await h.admin('delete from private.coach_provider_spend');
     logged = [];
-    await member({ addon: true }); // a paying member, so the limit is $9
+    await member({ addon: true }); // one paying member, so the limit is $11.20
     const f = fake({ vendor: elevenLabs(agentMax).vendor });
     const results = [];
-    for (let i = 0; i < 6; i += 1) results.push(await startVoice(f));
+    for (let i = 0; i < 7; i += 1) results.push(await startVoice(f));
     assert.equal(results.filter((r) => r.ok).length, open, `agent limit ${agentMax}: ${JSON.stringify(results.at(-1))}`);
     assert.equal(logged.some((line) => line.includes('VOICE_AGENT_LIMIT_UNREADABLE')), agentMax === null);
     const ran = agentMax ?? 900;
@@ -381,7 +462,7 @@ test('six starts with every call running as long as ElevenLabs lets it never pas
     }
     const spent = Number((await h.admin(`select sum(cost_microusd) as c from private.coach_provider_spend where provider = 'elevenlabs'`)).rows[0].c);
     assert.equal(spent, open * ran * 2000);
-    assert.ok(spent <= 9_000_000, `spent ${spent}`);
+    assert.ok(spent <= 11_200_000, `spent ${spent}`);
   }
 });
 

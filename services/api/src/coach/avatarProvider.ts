@@ -110,6 +110,8 @@ export const TAVUS_STARTER_METERED_MINUTES = 120;
  */
 export const TAVUS_ELEVENLABS_DRAW_MICROUSD_PER_SECOND = 1_520;
 export const TAVUS_ELEVENLABS_TTS_MODEL = 'eleven_flash_v2_5';
+/** One ElevenLabs credit at the price above ($4.00 for the 23,736-credit balance of 4 Dec 2026). */
+export const ELEVENLABS_MICROUSD_PER_CREDIT = 4_000_000 / 23_736;
 /** Tavus bills each conversation from creation with a 30-second minimum, joined or not. */
 export const TAVUS_MIN_BILLED_SECONDS = 30;
 /** ElevenLabs Agents, conservative: $0.12 a minute = 2,000 micro-USD a second. */

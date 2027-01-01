@@ -7,8 +7,12 @@ import {
   coachVoiceEnabled,
   requireSupabaseConfig,
 } from './env';
+import { payingVoiceMembers } from './coach/voiceCap';
 import { COACH_MEDIA_LIMITS, PAID_AI_DAILY_LIMIT, type CoachAccessTier } from '@apm/policy';
 import { SERVICE_ROLE_TOKEN, supabaseRest } from './db';
+
+/** What one character of a coach voice note is recorded as costing. */
+export const VOICE_NOTE_MICROUSD_PER_CHAR = 15;
 
 /**
  * The one guard in front of every billed model call (OpenRouter on the product's key).
@@ -153,7 +157,8 @@ export type CoachMediaRefusal =
   | 'dynamic_clip_monthly_limit'
   | 'user_monthly_media_cap'
   | 'global_daily_media_cap'
-  | 'limit_unreadable';
+  | 'limit_unreadable'
+  | 'voice_month_ceiling';
 
 export class CoachMediaRefused extends Error {
   constructor(public readonly reason: CoachMediaRefusal) {
@@ -178,7 +183,7 @@ export function coachMediaRefusalResponse(reason: CoachMediaRefusal): { status: 
   if (reason === 'dynamic_clip_monthly_limit') {
     return { status: 429, body: { error: reason, message: "You've used this month's personalized video recaps. Written debriefs keep working and clips reset next month." } };
   }
-  if (reason === 'user_monthly_media_cap' || reason === 'global_daily_media_cap') {
+  if (reason === 'user_monthly_media_cap' || reason === 'global_daily_media_cap' || reason === 'voice_month_ceiling') {
     return { status: 429, body: { error: 'coach_media_paused', message: 'Voice and video coaching is paused for now and resumes on its own. Text coaching keeps working.', reason } };
   }
   return { status: 503, body: { error: 'limit_unreadable', message: 'Voice and video coaching is temporarily unavailable. Text coaching keeps working.' } };
@@ -328,6 +333,15 @@ export async function claimCoachMediaCall(
     ]);
   } catch {
     throw new CoachMediaRefused('limit_unreadable');
+  }
+
+  // Calls are held under the month's voice limit in the database. Voice notes are never refused by
+  // that limit, only by its ceiling: the most all voice together may cost in a month.
+  if (kind === 'voice_note') {
+    const { usedMicroUsd } = await payingVoiceMembers(env, fetcher);
+    if (usedMicroUsd === null) throw new CoachMediaRefused('limit_unreadable');
+    const note = COACH_MEDIA_LIMITS.voiceNoteMaxChars * VOICE_NOTE_MICROUSD_PER_CHAR;
+    if (usedMicroUsd + note > COACH_MEDIA_LIMITS.liveVoiceBudget.ceilingMicroUsd) throw new CoachMediaRefused('voice_month_ceiling');
   }
 
   if (globalDayCost >= coachMediaGlobalDailyCapMicroUsd(env)) {

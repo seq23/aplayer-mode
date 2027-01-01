@@ -118,7 +118,8 @@ function backend({ coachingInterview, notice = true, entitled = true, tavusCreat
       notice = true;
       return json({ accepted: true, noticeVersion: body.p_notice_version, acceptedAt: '2026-12-04T19:00:00+00:00' });
     }
-    if (href.includes('/rpc/apm_service_coach_paying_member_exists')) return paying === 'down' ? json({ message: 'down' }, 503) : json(paying);
+    if (href.includes('/rpc/apm_service_coach_voice_budget')) return paying === 'down' ? json({ message: 'down' }, 503)
+      : json(paying && typeof paying === 'object' ? { usedMicroUsd: 0, ...paying } : paying === false ? { coach: 0, autopilot: 0, usedMicroUsd: 0 } : paying);
     if (href.includes('/rpc/apm_service_coach_open_live_call')) {
       calls.open.push(body);
       const existing = [...rows.values()].find((r) => r.userId === body.p_user_id && r.clientRequestId === body.p_client_request_id);
@@ -724,11 +725,11 @@ test('the existing live voice and video payloads exclude confirmed interview dat
   }
 });
 
-test('the voice limit sent to the database is $4, or $9 once a member pays for a coach, decided from our records and never from the client; unreadable is $4', async () => {
+test('the voice limit sent to the database is $4 plus each paying member\'s amount, decided from our records and never from the client; unreadable is $4', async () => {
   const raised = env({ COACH_PROVIDER_CAPS_MICROUSD: '{"tavus":6000000,"elevenlabs":20000000}' });
   const unset = env({ COACH_PROVIDER_CAPS_MICROUSD: '{"tavus":6000000}' });
   let n = 0;
-  for (const [paying, limit] of [[false, 4_000_000], [true, 9_000_000], ['down', 4_000_000], ['yes', 4_000_000]]) {
+  for (const [paying, limit] of [[false, 4_000_000], [{ coach: 1, autopilot: 0 }, 11_200_000], [{ coach: 0, autopilot: 1 }, 5_800_000], ['down', 4_000_000], ['yes', 4_000_000], [{ coach: '3', autopilot: 0 }, 4_000_000]]) {
     for (const e of [unset, raised]) {
       for (const mode of ['voice', 'video']) {
         const m = backend({ paying });
@@ -741,14 +742,14 @@ test('the voice limit sent to the database is $4, or $9 once a member pays for a
           }
           assert.equal(m.calls.open.length, 0);
           const res = await start(body, e);
-          assert.equal(res.status, 200, `${mode} with paying=${paying}`);
+          assert.equal(res.status, 200, `${mode} with paying=${JSON.stringify(paying)}`);
           const open = m.calls.open[0];
-          assert.equal(mode === 'voice' ? open.p_cap_microusd : open.p_draw_cap_microusd, limit, `${mode} with paying=${paying}`);
+          assert.equal(mode === 'voice' ? open.p_cap_microusd : open.p_draw_cap_microusd, limit, `${mode} with paying=${JSON.stringify(paying)}`);
           if (mode === 'video') assert.equal(open.p_cap_microusd, 6_000_000, 'the video vendor limit is untouched');
         } finally { m.restore(); }
       }
     }
   }
   const deployed = readFileSync(new URL('../wrangler.jsonc', import.meta.url), 'utf8').match(/"COACH_PROVIDER_CAPS_MICROUSD": "(.*)"/)[1];
-  assert.doesNotMatch(deployed, /elevenlabs/, 'a deployed number would pin the limit below $9 when a member pays');
+  assert.doesNotMatch(deployed, /elevenlabs/, 'a deployed number would pin the limit below what paying members add');
 });

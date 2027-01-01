@@ -1,8 +1,8 @@
 import type { LifeGraphSnapshot, OperatingModeKey } from '@apm/domain';
 import { COACH_AI_DISCLOSURE_LINE, COACH_LIVE_NOTICE_VERSION, COACH_MEDIA_LIMITS, liveCallGreeting, type CoachAccessTier, type CoachPersonaId, type LiveCallPurpose } from '@apm/policy';
 import type { ApiEnv } from '../env';
-import { coachProviderCapMicroUsd } from '../env';
-import { payingCoachMember } from './voiceCap';
+import { coachProviderCapMicroUsd, NOBODY_PAYING } from '../env';
+import { payingVoiceMembers } from './voiceCap';
 import { serviceRpc } from '../db';
 import { recordAudit } from '../audit';
 import { claimCoachMediaCall } from '../paidCalls';
@@ -243,7 +243,7 @@ async function openCall(env: ApiEnv, args: { callId: string; userId: string; pro
   const draws = args.provider.draws;
   // The voice limit depends on whether anyone pays for a coach: asked of our own records, never of the client.
   // Only the next open reads it, so a call already running is never cut off when the limit drops.
-  const { paying } = args.provider.id === 'elevenlabs' || draws?.provider === 'elevenlabs' ? await payingCoachMember(env) : { paying: false };
+  const paying = args.provider.id === 'elevenlabs' || draws?.provider === 'elevenlabs' ? await payingVoiceMembers(env) : NOBODY_PAYING;
   return serviceRpc<OpenResult>(env, 'apm_service_coach_open_live_call_drawing', {
     p_call_id: args.callId,
     p_user_id: args.userId,

@@ -9,7 +9,7 @@ import { serviceRpc } from './db';
 import { assessSafety } from './coach/safety';
 import { STEP_LEAD } from './coach/machine';
 import { parseElevenLabsAgentMap, resolvePersonaForUser } from './coach/personas';
-import { claimCoachMediaCall, recordCoachMediaUsage } from './paidCalls';
+import { claimCoachMediaCall, recordCoachMediaUsage, VOICE_NOTE_MICROUSD_PER_CHAR } from './paidCalls';
 
 /**
  * Layer 2 (ElevenLabs Flash v2.5 voice notes) — docs/39 §5. Live calls (voice and video) are
@@ -26,7 +26,7 @@ import { claimCoachMediaCall, recordCoachMediaUsage } from './paidCalls';
 
 export const ELEVENLABS_FLASH_MODEL = 'eleven_flash_v2_5';
 /** Conservative Flash v2.5 cost estimate: $0.015 per 1,000 chars = 15 micro-USD/char. */
-export const VOICE_NOTE_MICROUSD_PER_CHAR = 15;
+export { VOICE_NOTE_MICROUSD_PER_CHAR };
 
 export function utcPeriodKey(now: Date = new Date()): string {
   const year = now.getUTCFullYear();

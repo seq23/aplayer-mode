@@ -132,6 +132,8 @@ function mockBackend({
   userMonthCost = 0,
   globalDayCost = 0,
   costStatus = 200,
+  budgetStatus = 200,
+  voiceUsedMicroUsd = 0,
   liveBalanceSeconds = 3600,
   elevenLabsTtsStatus = 200,
   elevenLabsSignedUrlStatus = 200,
@@ -183,6 +185,10 @@ function mockBackend({
       if (costStatus !== 200) return json({ message: 'db down' }, costStatus);
       const body = JSON.parse(init.body);
       return json(body.p_user_id === null ? globalDayCost : userMonthCost);
+    }
+    if (href.includes('/rest/v1/rpc/apm_service_coach_voice_budget')) {
+      if (budgetStatus !== 200) return json({ message: 'db down' }, budgetStatus);
+      return json({ coach: 0, autopilot: 0, usedMicroUsd: voiceUsedMicroUsd });
     }
     if (href.includes('/rest/v1/rpc/apm_service_coach_ensure_monthly_grant')) {
       calls.ledgerRpcs.push({ fn: 'ensure', body: JSON.parse(init.body) });
@@ -438,12 +444,21 @@ test('Layer 2 voice notes: Flash v2.5 ZDR synthesis, <=600 char truncation, and 
     assert.equal(m.calls.usageWrites[0][0].kind, 'voice_note');
   } finally { m.restore(); }
 
+  // A note that still fits under the ceiling plays.
+  m = mockBackend({ coachAddon: { status: 'active', provider: 'app_store', billing_period: 'monthly' }, voiceUsedMicroUsd: 99_991_000 });
+  try {
+    const res = await entry.fetch(new Request(`https://api.example.com/v1/apm/coach/turns/${TURN_ID}/audio`, { headers: authHeaders }), baseEnv());
+    assert.equal(res.status, 200, 'the last note that fits');
+  } finally { m.restore(); }
+
   // Caps & fail-closed checks: daily limit, monthly ceiling, global breaker, unreadable count, kill switch
   for (const [name, opts, envOver, expectedStatus] of [
     ['daily voice-note cap', { voiceUsedToday: 25 }, {}, 429],
     ['per-user monthly media cap', { userMonthCost: 30_000_000 }, {}, 429],
     ['global daily circuit breaker', { globalDayCost: 250_000_000 }, {}, 429],
     ['unreadable Postgres cost (fail closed)', { costStatus: 503 }, {}, 503],
+    ['a note that would pass the $100 ceiling for all voice', { voiceUsedMicroUsd: 99_991_001 }, {}, 429],
+    ['unreadable month voice use (fail closed)', { budgetStatus: 503 }, {}, 503],
     ['kill switch off', {}, { COACH_VOICE_ENABLED: 'false' }, 503],
   ]) {
     m = mockBackend({ coachAddon: { status: 'active', provider: 'app_store', billing_period: 'monthly' }, ...opts });
