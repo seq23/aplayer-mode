@@ -9,7 +9,7 @@ import { serviceRpc } from './db';
 import { assessSafety } from './coach/safety';
 import { STEP_LEAD } from './coach/machine';
 import { parseElevenLabsAgentMap, resolvePersonaForUser } from './coach/personas';
-import { claimCoachMediaCall, recordCoachMediaUsage } from './paidCalls';
+import { claimCoachMediaCall, holdVoiceNote, recordCoachMediaUsage, settleVoiceNoteHold, VOICE_NOTE_MICROUSD_PER_CHAR } from './paidCalls';
 
 /**
  * Layer 2 (ElevenLabs Flash v2.5 voice notes) — docs/39 §5. Live calls (voice and video) are
@@ -26,7 +26,7 @@ import { claimCoachMediaCall, recordCoachMediaUsage } from './paidCalls';
 
 export const ELEVENLABS_FLASH_MODEL = 'eleven_flash_v2_5';
 /** Conservative Flash v2.5 cost estimate: $0.015 per 1,000 chars = 15 micro-USD/char. */
-export const VOICE_NOTE_MICROUSD_PER_CHAR = 15;
+export { VOICE_NOTE_MICROUSD_PER_CHAR };
 
 export function utcPeriodKey(now: Date = new Date()): string {
   const year = now.getUTCFullYear();
@@ -123,6 +123,8 @@ export async function synthesizeVoiceNote(input: {
     };
   }
 
+  // Held before the paid call; settled to the real cost after it. Unsettled means it stays counted.
+  const holdId = await holdVoiceNote(input.env, fetcher);
   const url = `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(binding.voiceId)}?output_format=mp3_44100_128&enable_logging=false`;
   const response = await fetcher(url, {
     method: 'POST',
@@ -139,6 +141,7 @@ export async function synthesizeVoiceNote(input: {
   });
 
   if (!response.ok) {
+    await settleVoiceNoteHold(input.env, holdId, fetcher); // Refused by ElevenLabs: nothing billed.
     return {
       ok: false,
       status: 502,
@@ -156,7 +159,7 @@ export async function synthesizeVoiceNote(input: {
     units: spokenText.length,
     costMicroUsd,
     referenceId: input.turnId ? `turn:${input.turnId}` : undefined,
-  }).catch(() => undefined);
+  }).then(() => settleVoiceNoteHold(input.env, holdId, fetcher)).catch(() => undefined);
 
   return {
     ok: true,

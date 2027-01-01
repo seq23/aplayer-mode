@@ -195,12 +195,19 @@ export function coachLiveVideoEnabled(env: ApiEnv): boolean {
 
 /**
  * Account-wide cap for one live-call vendor: the deploy's override when it parses, else the policy default.
- * ElevenLabs is $4, or $9 while a member is paying for a coach (coach/voiceCap.ts answers that); an
- * override can only lower it, so no config takes it past $9.
+ * ElevenLabs grows with each paying member (coach/voiceCap.ts counts them), never past the ceiling;
+ * an override can only lower it, so no config takes it past that.
  */
-export function coachProviderCapMicroUsd(env: ApiEnv, provider: 'tavus' | 'elevenlabs', payingCoach = false): number {
+export interface PayingMembers { coach: number; autopilot: number }
+export const NOBODY_PAYING: PayingMembers = { coach: 0, autopilot: 0 };
+
+export function coachProviderCapMicroUsd(env: ApiEnv, provider: 'tavus' | 'elevenlabs', paying: PayingMembers = NOBODY_PAYING): number {
   const elevenLabs = provider === 'elevenlabs';
-  const policy = elevenLabs && payingCoach ? COACH_MEDIA_LIMITS.liveVoiceCapWithPayingCoachMicroUsd : COACH_MEDIA_LIMITS.liveCallProviderCapMicroUsdDefault[provider];
+  const base = COACH_MEDIA_LIMITS.liveCallProviderCapMicroUsdDefault[provider];
+  const { perPayingCoachMicroUsd, perPayingAutopilotMicroUsd, ceilingMicroUsd } = COACH_MEDIA_LIMITS.liveVoiceBudget;
+  const policy = elevenLabs
+    ? Math.min(ceilingMicroUsd, base + paying.coach * perPayingCoachMicroUsd + paying.autopilot * perPayingAutopilotMicroUsd)
+    : base;
   try {
     const parsed = JSON.parse(env.COACH_PROVIDER_CAPS_MICROUSD ?? '{}') as Record<string, unknown>;
     const value = Number(parsed?.[provider]);
@@ -209,4 +216,14 @@ export function coachProviderCapMicroUsd(env: ApiEnv, provider: 'tavus' | 'eleve
     // An unreadable override falls back to the policy default, never to "no cap".
   }
   return policy;
+}
+
+/**
+ * What a call open is checked against. The database adds up all of a vendor's spend, voice notes
+ * included; notes count toward the ceiling only, never against the calls limit, so for ElevenLabs
+ * the limit is raised by what notes have spent, and never past the ceiling.
+ */
+export function coachCallOpenCapMicroUsd(env: ApiEnv, provider: 'tavus' | 'elevenlabs', paying: PayingMembers, noteMicroUsd: number): number {
+  const calls = coachProviderCapMicroUsd(env, provider, paying);
+  return provider === 'elevenlabs' ? Math.min(COACH_MEDIA_LIMITS.liveVoiceBudget.ceilingMicroUsd, calls + noteMicroUsd) : calls;
 }

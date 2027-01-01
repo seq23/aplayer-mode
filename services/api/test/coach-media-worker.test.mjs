@@ -132,6 +132,8 @@ function mockBackend({
   userMonthCost = 0,
   globalDayCost = 0,
   costStatus = 200,
+  budgetStatus = 200,
+  voiceUsedMicroUsd = 0,
   liveBalanceSeconds = 3600,
   elevenLabsTtsStatus = 200,
   elevenLabsSignedUrlStatus = 200,
@@ -139,7 +141,7 @@ function mockBackend({
   heygenStatus = 200,
   storedClips = [],
 } = {}) {
-  const calls = { elevenlabsTts: [], elevenlabsConvai: [], did: [], heygen: [], usageWrites: [], clipsInserted: [], clipsPatched: [], ledgerRpcs: [], audits: [], prefSaves: [] };
+  const calls = { elevenlabsTts: [], elevenlabsConvai: [], did: [], heygen: [], usageWrites: [], holds: [], settled: [], clipsInserted: [], clipsPatched: [], ledgerRpcs: [], audits: [], prefSaves: [] };
   const clips = [...storedClips];
   const futureIso = new Date(Date.now() + 30 * 86_400_000).toISOString();
   const original = globalThis.fetch;
@@ -183,6 +185,21 @@ function mockBackend({
       if (costStatus !== 200) return json({ message: 'db down' }, costStatus);
       const body = JSON.parse(init.body);
       return json(body.p_user_id === null ? globalDayCost : userMonthCost);
+    }
+    if (href.includes('/rest/v1/rpc/apm_service_coach_voice_budget')) {
+      if (budgetStatus !== 200) return json({ message: 'db down' }, budgetStatus);
+      return json({ coach: 0, autopilot: 0 });
+    }
+    if (href.includes('/rest/v1/rpc/apm_service_coach_hold_voice_note')) {
+      if (budgetStatus !== 200) return json({ message: 'db down' }, budgetStatus);
+      const body = JSON.parse(init.body);
+      const held = voiceUsedMicroUsd + body.p_microusd <= body.p_ceiling_microusd;
+      calls.holds.push({ held, id: body.p_hold_id });
+      return json(held);
+    }
+    if (href.includes('/rest/v1/rpc/apm_service_coach_settle_voice_note_hold')) {
+      calls.settled.push(JSON.parse(init.body).p_hold_id);
+      return new Response(null, { status: 204 });
     }
     if (href.includes('/rest/v1/rpc/apm_service_coach_ensure_monthly_grant')) {
       calls.ledgerRpcs.push({ fn: 'ensure', body: JSON.parse(init.body) });
@@ -449,6 +466,14 @@ test('Layer 2 voice notes: Flash v2.5 ZDR synthesis, <=600 char truncation, and 
     assert.ok(m.calls.elevenlabsTts[0].body.text.length <= 600);
     assert.equal(m.calls.usageWrites.length, 1);
     assert.equal(m.calls.usageWrites[0][0].kind, 'voice_note');
+    assert.deepEqual(m.calls.settled, [m.calls.holds[0].id], 'held, then settled');
+  } finally { m.restore(); }
+
+  // A note that still fits under the ceiling plays.
+  m = mockBackend({ coachAddon: { status: 'active', provider: 'app_store', billing_period: 'monthly' }, voiceUsedMicroUsd: 100_000_000 - 600 * voiceMod.VOICE_NOTE_MICROUSD_PER_CHAR });
+  try {
+    const res = await entry.fetch(new Request(`https://api.example.com/v1/apm/coach/turns/${TURN_ID}/audio`, { headers: authHeaders }), baseEnv());
+    assert.equal(res.status, 200, 'the last note that fits');
   } finally { m.restore(); }
 
   // Caps & fail-closed checks: daily limit, monthly ceiling, global breaker, unreadable count, kill switch
@@ -457,6 +482,8 @@ test('Layer 2 voice notes: Flash v2.5 ZDR synthesis, <=600 char truncation, and 
     ['per-user monthly media cap', { userMonthCost: 30_000_000 }, {}, 429],
     ['global daily circuit breaker', { globalDayCost: 250_000_000 }, {}, 429],
     ['unreadable Postgres cost (fail closed)', { costStatus: 503 }, {}, 503],
+    ['a note that would pass the $100 ceiling for all voice', { voiceUsedMicroUsd: 100_000_001 - 600 * voiceMod.VOICE_NOTE_MICROUSD_PER_CHAR }, {}, 429],
+    ['unreadable month voice use (fail closed)', { budgetStatus: 503 }, {}, 503],
     ['kill switch off', {}, { COACH_VOICE_ENABLED: 'false' }, 503],
   ]) {
     m = mockBackend({ coachAddon: { status: 'active', provider: 'app_store', billing_period: 'monthly' }, ...opts });

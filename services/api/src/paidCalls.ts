@@ -10,6 +10,10 @@ import {
 import { COACH_MEDIA_LIMITS, PAID_AI_DAILY_LIMIT, type CoachAccessTier } from '@apm/policy';
 import { SERVICE_ROLE_TOKEN, supabaseRest } from './db';
 
+/** What one character of a coach voice note is held and recorded as costing: ElevenLabs' Flash list
+ * price, $0.04 per 1,000 characters (https://elevenlabs.io/pricing/api, read 1 Jan 2027). */
+export const VOICE_NOTE_MICROUSD_PER_CHAR = 40;
+
 /**
  * The one guard in front of every billed model call (OpenRouter on the product's key).
  *
@@ -153,7 +157,8 @@ export type CoachMediaRefusal =
   | 'dynamic_clip_monthly_limit'
   | 'user_monthly_media_cap'
   | 'global_daily_media_cap'
-  | 'limit_unreadable';
+  | 'limit_unreadable'
+  | 'voice_month_ceiling';
 
 export class CoachMediaRefused extends Error {
   constructor(public readonly reason: CoachMediaRefusal) {
@@ -178,7 +183,7 @@ export function coachMediaRefusalResponse(reason: CoachMediaRefusal): { status: 
   if (reason === 'dynamic_clip_monthly_limit') {
     return { status: 429, body: { error: reason, message: "You've used this month's personalized video recaps. Written debriefs keep working and clips reset next month." } };
   }
-  if (reason === 'user_monthly_media_cap' || reason === 'global_daily_media_cap') {
+  if (reason === 'user_monthly_media_cap' || reason === 'global_daily_media_cap' || reason === 'voice_month_ceiling') {
     return { status: 429, body: { error: 'coach_media_paused', message: 'Voice and video coaching is paused for now and resumes on its own. Text coaching keeps working.', reason } };
   }
   return { status: 503, body: { error: 'limit_unreadable', message: 'Voice and video coaching is temporarily unavailable. Text coaching keeps working.' } };
@@ -273,6 +278,46 @@ export async function recordCoachMediaUsage(
       reference_id: input.referenceId ?? null,
     }]),
   });
+}
+
+async function voiceNoteRpc(env: ApiEnv, fn: string, args: Record<string, unknown>, fetcher: typeof fetch): Promise<unknown> {
+  const { url } = requireSupabaseConfig(env);
+  const secret = env.SUPABASE_SECRET_KEY;
+  if (!secret) throw new Error('no service credential');
+  const headers = new Headers({ apikey: secret, 'content-type': 'application/json' });
+  if (secret.split('.').length === 3) headers.set('authorization', `Bearer ${secret}`);
+  const response = await fetcher(`${url}/rest/v1/rpc/${fn}`, { method: 'POST', headers, body: JSON.stringify(args) });
+  if (!response.ok) throw new Error(`${fn} failed ${response.status}`);
+  return response.status === 204 ? null : response.json();
+}
+
+/**
+ * Calls are held under the month's voice limit in the database. Voice notes are never refused by
+ * that limit, only by its ceiling: the most all voice together may cost in a month. So before
+ * ElevenLabs is asked, the largest a note can cost is held in one write that counts every open hold,
+ * and two requests at once cannot both take the last of it. Returns the hold's id to settle.
+ */
+export async function holdVoiceNote(env: ApiEnv, fetcher: typeof fetch = fetch): Promise<string> {
+  const holdId = crypto.randomUUID();
+  let held: unknown;
+  try {
+    held = await voiceNoteRpc(env, 'apm_service_coach_hold_voice_note', {
+      p_hold_id: holdId,
+      p_microusd: COACH_MEDIA_LIMITS.voiceNoteMaxChars * VOICE_NOTE_MICROUSD_PER_CHAR,
+      p_ceiling_microusd: COACH_MEDIA_LIMITS.liveVoiceBudget.ceilingMicroUsd,
+    }, fetcher);
+  } catch {
+    throw new CoachMediaRefused('limit_unreadable');
+  }
+  if (held === false) throw new CoachMediaRefused('voice_month_ceiling');
+  if (held !== true) throw new CoachMediaRefused('limit_unreadable');
+  return holdId;
+}
+
+/** Drops a hold once the real cost is recorded, or nothing was billed. A failure leaves it counted. */
+export async function settleVoiceNoteHold(env: ApiEnv, holdId: string, fetcher: typeof fetch = fetch): Promise<void> {
+  await voiceNoteRpc(env, 'apm_service_coach_settle_voice_note_hold', { p_hold_id: holdId }, fetcher)
+    .catch(() => console.warn('coach voice note: the hold was not settled; it stays counted this month'));
 }
 
 /**

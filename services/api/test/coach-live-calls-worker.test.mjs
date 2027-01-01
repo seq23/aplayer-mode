@@ -19,12 +19,12 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 
 const srcDir = fileURLToPath(new URL('../src/', import.meta.url));
-let outDir; let entry; let live; let envMod; let provider; let policy;
+let outDir; let entry; let live; let envMod; let provider; let policy; let paid;
 
 test.before(async () => {
   outDir = await mkdtemp(join(tmpdir(), 'apm-live-calls-'));
   await build({
-    entryPoints: { entry: join(srcDir, 'entry.ts'), live: join(srcDir, 'coach/liveCalls.ts'), env: join(srcDir, 'env.ts'), provider: join(srcDir, 'coach/avatarProvider.ts'), policy: fileURLToPath(new URL('../../../packages/policy/src/index.ts', import.meta.url)) },
+    entryPoints: { entry: join(srcDir, 'entry.ts'), live: join(srcDir, 'coach/liveCalls.ts'), env: join(srcDir, 'env.ts'), provider: join(srcDir, 'coach/avatarProvider.ts'), paid: join(srcDir, 'paidCalls.ts'), policy: fileURLToPath(new URL('../../../packages/policy/src/index.ts', import.meta.url)) },
     bundle: true, format: 'esm', platform: 'neutral', outdir: outDir, logLevel: 'silent',
   });
   entry = (await import(pathToFileURL(join(outDir, 'entry.js')).href)).default;
@@ -32,6 +32,7 @@ test.before(async () => {
   envMod = await import(pathToFileURL(join(outDir, 'env.js')).href);
   provider = await import(pathToFileURL(join(outDir, 'provider.js')).href);
   policy = await import(pathToFileURL(join(outDir, 'policy.js')).href);
+  paid = await import(pathToFileURL(join(outDir, 'paid.js')).href);
 });
 test.after(async () => { if (outDir) await rm(outDir, { recursive: true, force: true }); });
 
@@ -56,7 +57,7 @@ const env = (over = {}) => ({
 });
 
 /** In-memory stand-in for the 0112 RPCs (their SQL is proven in coach-live-calls-db.test.mjs) plus the vendors. */
-function backend({ coachingInterview, notice = true, entitled = true, tavusCreate = 200, tavusCreateMessage = '', tavusRead = 'ended', elRead = 'done', spentMicroUsd = 0, drawSpentMicroUsd = 0, balance = 3600, otherOpen = [], paying = false } = {}) {
+function backend({ coachingInterview, notice = true, entitled = true, tavusCreate = 200, tavusCreateMessage = '', tavusRead = 'ended', elRead = 'done', spentMicroUsd = 0, drawSpentMicroUsd = 0, balance = 3600, otherOpen = [], paying = false, agentBursting, isBurst = false } = {}) {
   const calls = { notice: [], noticeAccept: [], reserve: [], closing: [], tavusCreate: [], tavusEnd: [], tavusGet: [], elSigned: [], elGet: [], open: [], settle: [], attach: [] };
   const rows = new Map();
   // Another member's call already open on a vendor (0114's account-wide limit counts it).
@@ -88,7 +89,7 @@ function backend({ coachingInterview, notice = true, entitled = true, tavusCreat
         ] });
     }
     // ---- ElevenLabs
-    if (href.startsWith('https://api.elevenlabs.io/v1/convai/agents/')) return json({ conversation_config: { conversation: { max_duration_seconds: 600 } } });
+    if (href.startsWith('https://api.elevenlabs.io/v1/convai/agents/')) return json({ conversation_config: { conversation: { max_duration_seconds: 600 } }, ...(agentBursting === undefined ? {} : { platform_settings: { call_limits: { bursting_enabled: agentBursting } } }) });
     if (href.startsWith('https://api.elevenlabs.io/v1/convai/conversation/token')) {
       calls.elSigned.push(href);
       convSeq += 1;
@@ -99,7 +100,7 @@ function backend({ coachingInterview, notice = true, entitled = true, tavusCreat
       calls.elGet.push(m[1]);
       if (elRead === 'missing') return json({ detail: { status: 'document_not_found' } }, 404);
       if (elRead === 'unknown') return json({}, 503);
-      return json({ status: elRead, metadata: { call_duration_secs: 73.2 } });
+      return json({ status: elRead, metadata: { call_duration_secs: 73.2, ...(isBurst ? { charging: { is_burst: true } } : {}) } });
     }
     // ---- Supabase
     if (href.endsWith('/auth/v1/user')) return new Headers(init.headers).get('authorization') === 'Bearer user-jwt' ? json({ id: USER }) : json({}, 401);
@@ -118,7 +119,11 @@ function backend({ coachingInterview, notice = true, entitled = true, tavusCreat
       notice = true;
       return json({ accepted: true, noticeVersion: body.p_notice_version, acceptedAt: '2026-12-04T19:00:00+00:00' });
     }
-    if (href.includes('/rpc/apm_service_coach_paying_member_exists')) return paying === 'down' ? json({ message: 'down' }, 503) : json(paying);
+    if (href.includes('/rpc/apm_service_coach_voice_budget')) {
+      const openCalls = [...rows.values()].filter((r) => r.provider === 'elevenlabs' && (r.status === 'opening' || r.status === 'active')).length;
+      return paying === 'down' ? json({ message: 'down' }, 503)
+        : json(paying && typeof paying === 'object' ? { usedMicroUsd: 0, openCalls, ...paying } : paying === false ? { coach: 0, autopilot: 0, usedMicroUsd: 0, openCalls } : paying);
+    }
     if (href.includes('/rpc/apm_service_coach_open_live_call')) {
       calls.open.push(body);
       const existing = [...rows.values()].find((r) => r.userId === body.p_user_id && r.clientRequestId === body.p_client_request_id);
@@ -491,7 +496,7 @@ test('every promised minute fits under the per-user cap even when all of it is v
   const L = policy.COACH_MEDIA_LIMITS;
   for (const tier of ['full_coach', 'cindy_only']) {
     const video = L.liveVoiceSecondsPerMonth[tier] * provider.TAVUS_MICROUSD_PER_SECOND;
-    const notes = L.voiceNotesPerDay[tier] * L.voiceNoteMaxChars * 15 * 31;
+    const notes = L.voiceNotesPerDay[tier] * L.voiceNoteMaxChars * paid.VOICE_NOTE_MICROUSD_PER_CHAR * 31;
     assert.ok(video + notes <= L.perUserMonthlyMicroUsd[tier], `${tier}: ${video + notes} > ${L.perUserMonthlyMicroUsd[tier]}`);
   }
   // The $22 Tavus cap stays the binding limit: it never books more than the 120 minutes her
@@ -727,11 +732,11 @@ test('the existing live voice and video payloads exclude confirmed interview dat
   }
 });
 
-test('the voice limit sent to the database is $4, or $9 once a member pays for a coach, decided from our records and never from the client; unreadable is $4', async () => {
+test('the voice limit sent to the database is $4 plus each paying member\'s amount, decided from our records and never from the client; unreadable is $4', async () => {
   const raised = env({ COACH_PROVIDER_CAPS_MICROUSD: '{"tavus":6000000,"elevenlabs":20000000}' });
   const unset = env({ COACH_PROVIDER_CAPS_MICROUSD: '{"tavus":6000000}' });
   let n = 0;
-  for (const [paying, limit] of [[false, 4_000_000], [true, 9_000_000], ['down', 4_000_000], ['yes', 4_000_000]]) {
+  for (const [paying, limit] of [[false, 4_000_000], [{ coach: 1, autopilot: 0 }, 11_200_000], [{ coach: 0, autopilot: 1 }, 5_800_000], ['down', 4_000_000], ['yes', 4_000_000], [{ coach: '3', autopilot: 0 }, 4_000_000]]) {
     for (const e of [unset, raised]) {
       for (const mode of ['voice', 'video']) {
         const m = backend({ paying });
@@ -744,16 +749,60 @@ test('the voice limit sent to the database is $4, or $9 once a member pays for a
           }
           assert.equal(m.calls.open.length, 0);
           const res = await start(body, e);
-          assert.equal(res.status, 200, `${mode} with paying=${paying}`);
+          assert.equal(res.status, 200, `${mode} with paying=${JSON.stringify(paying)}`);
           const open = m.calls.open[0];
-          assert.equal(mode === 'voice' ? open.p_cap_microusd : open.p_draw_cap_microusd, limit, `${mode} with paying=${paying}`);
+          assert.equal(mode === 'voice' ? open.p_cap_microusd : open.p_draw_cap_microusd, limit, `${mode} with paying=${JSON.stringify(paying)}`);
           if (mode === 'video') assert.equal(open.p_cap_microusd, 6_000_000, 'the video vendor limit is untouched');
         } finally { m.restore(); }
       }
     }
   }
   const deployed = readFileSync(new URL('../wrangler.jsonc', import.meta.url), 'utf8').match(/"COACH_PROVIDER_CAPS_MICROUSD": "(.*)"/)[1];
-  assert.doesNotMatch(deployed, /elevenlabs/, 'a deployed number would pin the limit below $9 when a member pays');
+  assert.doesNotMatch(deployed, /elevenlabs/, 'a deployed number would pin the limit below what paying members add');
+});
+
+test('a voice call beside another open one is held and billed at the burst price; alone, or with bursting off, at the normal price', async () => {
+  const other = [{ provider: 'elevenlabs' }];
+  for (const [label, options, rate] of [
+    ['alone', {}, 2000],
+    ['beside another call, bursting unread', { otherOpen: other }, 4000],
+    ['beside another call, bursting on', { otherOpen: other, agentBursting: true }, 4000],
+    ['beside another call, bursting off', { otherOpen: other, agentBursting: false }, 2000],
+    ['a video call is not a voice line', { otherOpen: [{ provider: 'tavus' }] }, 2000],
+    ['the count of open calls unread', { paying: { coach: 1, autopilot: 0, openCalls: null } }, 4000],
+  ]) {
+    const m = backend(options);
+    try {
+      assert.equal((await start({ mode: 'voice', clientRequestId: 'tap-burst-0001' })).status, 200, label);
+      assert.equal(m.calls.open.at(-1).p_microusd_per_second, rate, label);
+    } finally { m.restore(); }
+  }
+  // ElevenLabs says which calls it billed as burst: the settle books double, by read and by webhook.
+  for (const [isBurst, rate] of [[true, 4000], [false, 2000]]) {
+    const m = backend({ isBurst });
+    try {
+      const { callId } = await (await start({ mode: 'voice', clientRequestId: 'tap-burst-0002' })).json();
+      await end(callId, {});
+      assert.equal(m.calls.settle.at(-1).p_cost_microusd, m.calls.settle.at(-1).p_billed_seconds * rate, `read, is_burst ${isBurst}`);
+    } finally { m.restore(); }
+    const hooked = backend({ elRead: 'missing' });
+    try {
+      const { callId } = await (await start({ mode: 'voice', clientRequestId: 'tap-burst-0003' })).json();
+      const payload = JSON.stringify({ type: 'post_call_transcription', data: { conversation_id: hooked.rows.get(callId).providerSessionId, metadata: { call_duration_secs: 60, ...(isBurst ? { charging: { is_burst: true } } : {}) } } });
+      assert.equal((await elHook(payload, elSign(payload))).status, 200);
+      assert.equal(hooked.calls.settle.at(-1).p_cost_microusd, 60 * rate, `webhook, is_burst ${isBurst}`);
+    } finally { hooked.restore(); }
+  }
+});
+
+test('voice notes raise what a voice call is checked against by what they spent, never past $100', async () => {
+  for (const [noteMicroUsd, coach, cap] of [[0, 1, 11_200_000], [18_600_000, 1, 29_800_000], [99_000_000, 1, 100_000_000], ['lots', 1, 11_200_000], [2_000_000, 0, 6_000_000]]) {
+    const m = backend({ paying: { coach, autopilot: 0, noteMicroUsd } });
+    try {
+      await start({ mode: 'voice', clientRequestId: 'tap-notes-0001' });
+      assert.equal(m.calls.open.at(-1).p_cap_microusd, cap, `${noteMicroUsd} of notes`);
+    } finally { m.restore(); }
+  }
 });
 
 // AI chat laws, 1 Jan 2027: an account that said it is under 18 gets no live call, and help shown

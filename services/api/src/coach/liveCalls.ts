@@ -1,13 +1,14 @@
 import type { LifeGraphSnapshot, OperatingModeKey } from '@apm/domain';
 import { COACH_ADULTS_ONLY_REPLY, COACH_AI_DISCLOSURE_LINE, COACH_LIVE_NOTICE_VERSION, COACH_MEDIA_LIMITS, liveCallGreeting, type CoachAccessTier, type CoachPersonaId, type LiveCallPurpose } from '@apm/policy';
 import type { ApiEnv } from '../env';
-import { coachProviderCapMicroUsd } from '../env';
-import { payingCoachMember } from './voiceCap';
+import { coachCallOpenCapMicroUsd, NOBODY_PAYING } from '../env';
+import { payingVoiceMembers } from './voiceCap';
 import { serviceRpc } from '../db';
 import { coachSpokeHelp, recordHelpShown } from './helpRecord';
 import { claimCoachMediaCall } from '../paidCalls';
 import { ensureMonthlyLiveAllowance } from '../voice';
 import {
+  ELEVENLABS_BURST_MULTIPLIER,
   liveCallProviderById,
   liveCallProviderFor,
   verifyElevenLabsSignature,
@@ -195,7 +196,8 @@ export async function finishLiveCall(env: ApiEnv, call: StoredLiveCall, source: 
   const usage = await provider.usage(env, call.providerSessionId, fetcher);
   if (usage.state === 'ended') {
     const userSeconds = Math.min(usage.userSeconds, call.reservedSeconds);
-    const settled = await settleCall(env, call.callId, userSeconds, usage.billedSeconds, usage.billedSeconds * provider.microUsdPerSecond, source);
+    const rate = provider.microUsdPerSecond * (usage.burst ? ELEVENLABS_BURST_MULTIPLIER : 1);
+    const settled = await settleCall(env, call.callId, userSeconds, usage.billedSeconds, usage.billedSeconds * rate, source);
     return { settled: true, replayed: Boolean(settled.replayed), chargedSeconds: Number(settled.chargedSeconds ?? 0), remainingSeconds: Number(settled.balanceAfter ?? 0) };
   }
   // "No such session" never proves a call was free once its join credential was handed out:
@@ -238,14 +240,18 @@ export function voiceFallbackFloorMicroUsd(): number {
   return (longest + (liveCallProviderById('tavus')?.unseenSessionWorstSeconds ?? 0)) * (voice?.microUsdPerSecond ?? 0);
 }
 
-async function openCall(env: ApiEnv, args: { callId: string; userId: string; provider: LiveCallProvider; personaId: CoachPersonaId; clientRequestId: string; maxSeconds: number; vendorSeconds: number }): Promise<OpenResult> {
+async function openCall(env: ApiEnv, args: { callId: string; userId: string; provider: LiveCallProvider; personaId: CoachPersonaId; clientRequestId: string; maxSeconds: number; vendorSeconds: number; bursting: boolean }): Promise<OpenResult> {
   // 0114: the account-wide open-call limit (Tavus Starter: one video stream) under the vendor lock.
   // 0115: a call that also spends on a second vendor (video speaks through ElevenLabs) is held on
   // that vendor's cap too, and every open sees what other vendors' calls hold on its own.
   const draws = args.provider.draws;
   // The voice limit depends on whether anyone pays for a coach: asked of our own records, never of the client.
   // Only the next open reads it, so a call already running is never cut off when the limit drops.
-  const { paying } = args.provider.id === 'elevenlabs' || draws?.provider === 'elevenlabs' ? await payingCoachMember(env) : { paying: false };
+  const budget = args.provider.id === 'elevenlabs' || draws?.provider === 'elevenlabs' ? await payingVoiceMembers(env) : null;
+  const cap = (provider: 'tavus' | 'elevenlabs') => coachCallOpenCapMicroUsd(env, provider, budget ?? NOBODY_PAYING, budget?.noteMicroUsd ?? 0);
+  // Beside another open call this one may be above the plan's concurrency, which ElevenLabs bills
+  // double: held at that price. A call on its own is never doubled.
+  const burst = args.bursting && budget?.openCalls !== 0 ? ELEVENLABS_BURST_MULTIPLIER : 1;
   return serviceRpc<OpenResult>(env, 'apm_service_coach_open_live_call_drawing', {
     p_call_id: args.callId,
     p_user_id: args.userId,
@@ -254,15 +260,15 @@ async function openCall(env: ApiEnv, args: { callId: string; userId: string; pro
     p_persona_id: args.personaId,
     p_client_request_id: args.clientRequestId,
     p_max_seconds: args.maxSeconds,
-    p_microusd_per_second: args.provider.microUsdPerSecond,
+    p_microusd_per_second: args.provider.microUsdPerSecond * burst,
     // The money held is for as long as the vendor can run it, never less than our own length.
     p_min_billed_seconds: Math.max(args.provider.minBilledSeconds, args.vendorSeconds),
-    p_cap_microusd: coachProviderCapMicroUsd(env, args.provider.id, paying),
+    p_cap_microusd: cap(args.provider.id),
     p_window_days: COACH_MEDIA_LIMITS.liveCallCapWindowDays,
     p_max_open: COACH_MEDIA_LIMITS.liveCallMaxOpen[args.provider.id],
     p_draw_provider: draws?.provider ?? null,
     p_draw_microusd_per_second: draws?.microUsdPerSecond ?? null,
-    p_draw_cap_microusd: draws ? coachProviderCapMicroUsd(env, draws.provider, paying) : null,
+    p_draw_cap_microusd: draws ? cap(draws.provider) : null,
     p_draw_floor_microusd: draws ? voiceFallbackFloorMicroUsd() : null,
   });
 }
@@ -338,7 +344,8 @@ export async function startLiveCall(input: {
   if (!provider.configured(env, persona) || !env.SUPABASE_SECRET_KEY) return mapStartRefusal(input.callMode, 'provider_not_configured');
 
   // Unreadable holds the longest any call runs; a vendor limit past that could not be held, so no call.
-  const vendorMax = provider.vendorMaxSeconds ? await provider.vendorMaxSeconds(env, persona, fetcher) : 0;
+  const vendor = provider.vendorSettings ? await provider.vendorSettings(env, persona, fetcher) : { maxSeconds: 0, bursting: false };
+  const vendorMax = vendor.maxSeconds;
   if (vendorMax !== null && vendorMax > LIVE_CALL_VENDOR_MAX_SECONDS) {
     console.error('NAMED STOP [VOICE_AGENT_TOO_LONG]', { persona, seconds: vendorMax, longest: LIVE_CALL_VENDOR_MAX_SECONDS });
     return mapStartRefusal(input.callMode, 'provider_not_configured');
@@ -350,7 +357,7 @@ export async function startLiveCall(input: {
   const maxSeconds = COACH_MEDIA_LIMITS.liveVoiceMaxCallSeconds[input.accessTier as 'cindy_only' | 'full_coach'];
 
   let callId: string = crypto.randomUUID();
-  let opened = await openCall(env, { callId, userId: input.userId, provider, personaId: persona, clientRequestId: input.clientRequestId, maxSeconds, vendorSeconds });
+  let opened = await openCall(env, { callId, userId: input.userId, provider, personaId: persona, clientRequestId: input.clientRequestId, maxSeconds, vendorSeconds, bursting: vendor.bursting });
 
   if (!opened.opened && opened.reason === 'call_in_progress' && opened.openCallId) {
     // A call left open (the app was killed, or a lost hang-up): end it at the vendor first.
@@ -363,7 +370,7 @@ export async function startLiveCall(input: {
       return { ok: false, status: 409, error: 'call_in_progress', message: 'Your last call is still closing. Try again in a few seconds.' };
     }
     callId = crypto.randomUUID();
-    opened = await openCall(env, { callId, userId: input.userId, provider, personaId: persona, clientRequestId: input.clientRequestId, maxSeconds, vendorSeconds });
+    opened = await openCall(env, { callId, userId: input.userId, provider, personaId: persona, clientRequestId: input.clientRequestId, maxSeconds, vendorSeconds, bursting: vendor.bursting });
   }
 
   if (opened.replayed) {
@@ -492,7 +499,7 @@ export async function handleElevenLabsWebhook(env: ApiEnv, request: Request, now
   if (!(await verifyElevenLabsSignature(env.ELEVENLABS_WEBHOOK_SECRET, raw, request.headers.get('elevenlabs-signature'), nowMs))) {
     return { status: 401, body: { error: 'invalid_signature' } };
   }
-  let event: { type?: unknown; data?: { conversation_id?: unknown; transcript?: unknown; metadata?: { call_duration_secs?: unknown } } };
+  let event: { type?: unknown; data?: { conversation_id?: unknown; transcript?: unknown; metadata?: { call_duration_secs?: unknown; charging?: { is_burst?: unknown } } } };
   try { event = JSON.parse(raw); } catch { return { status: 400, body: { error: 'invalid_json' } }; }
   if (event.type !== 'post_call_transcription' || typeof event.data?.conversation_id !== 'string') return { status: 200, body: { ok: true, ignored: true } };
   const call = await serviceRpc<StoredLiveCall | null>(env, 'apm_service_coach_get_live_call_by_session', { p_provider: 'elevenlabs', p_provider_session_id: event.data.conversation_id });
@@ -504,7 +511,8 @@ export async function handleElevenLabsWebhook(env: ApiEnv, request: Request, now
   const seconds = Number(event.data.metadata?.call_duration_secs);
   if (!provider || !Number.isFinite(seconds) || seconds < 0) return { status: 400, body: { error: 'invalid_request' } };
   const billed = Math.ceil(seconds);
-  await settleCall(env, call.callId, Math.min(billed, call.reservedSeconds), billed, billed * provider.microUsdPerSecond, 'webhook');
+  const rate = provider.microUsdPerSecond * (event.data.metadata?.charging?.is_burst === true ? ELEVENLABS_BURST_MULTIPLIER : 1);
+  await settleCall(env, call.callId, Math.min(billed, call.reservedSeconds), billed, billed * rate, 'webhook');
   // The call is settled either way; a failed record asks the vendor to send it again.
   return recorded ? { status: 200, body: { ok: true, settled: true } } : { status: 503, body: { error: 'not_recorded' } };
 }
