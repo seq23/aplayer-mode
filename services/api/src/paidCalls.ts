@@ -10,8 +10,9 @@ import {
 import { COACH_MEDIA_LIMITS, PAID_AI_DAILY_LIMIT, type CoachAccessTier } from '@apm/policy';
 import { SERVICE_ROLE_TOKEN, supabaseRest } from './db';
 
-/** What one character of a coach voice note is recorded as costing. */
-export const VOICE_NOTE_MICROUSD_PER_CHAR = 15;
+/** What one character of a coach voice note is held and recorded as costing: ElevenLabs' Flash list
+ * price, $0.04 per 1,000 characters (https://elevenlabs.io/pricing/api, read 1 Jan 2027). */
+export const VOICE_NOTE_MICROUSD_PER_CHAR = 40;
 
 /**
  * The one guard in front of every billed model call (OpenRouter on the product's key).

@@ -42,6 +42,17 @@ as $$
        and not private.apm_coach_period_is_free(s.user_id, 'autopilot')
   )
   select jsonb_build_object(
+    -- Voice notes count toward the ceiling only, never against the calls limit (her yes, 1 Jan 2027),
+    -- so the Worker is told what notes have spent this month, holds still open included.
+    'noteMicroUsd', coalesce((select sum(e.cost_microusd) from public.coach_media_usage_events e
+                               where e.kind = 'voice_note' and e.provider = 'elevenlabs'
+                                 and e.created_at >= private.apm_coach_cap_since('elevenlabs', 31)), 0)
+                  + coalesce((select sum(s.cost_microusd) from private.coach_provider_spend s
+                               where s.provider = 'elevenlabs' and s.reference_id like 'note_hold:%'
+                                 and s.created_at >= private.apm_coach_cap_since('elevenlabs', 31)), 0),
+    -- Voice calls running now (not ones the member has ended and that wait to be settled): one more
+    -- beside them is held at the vendor's burst price.
+    'openCalls', (select count(*) from private.coach_live_calls c where c.provider = 'elevenlabs' and c.status in ('opening', 'active')),
     'coach', (select count(*) from coach x where x.user_id not in (select id from review)),
     'autopilot', (select count(*) from autopilot x
                    where x.user_id not in (select user_id from coach) and x.user_id not in (select id from review))
@@ -56,8 +67,8 @@ security invoker
 set search_path = ''
 as $$ select private.apm_coach_voice_budget(); $$;
 
--- Two more warnings the same mail can tell once: the vendor's balance is below what the limit still
--- allows, and the video plan is full.
+-- Three more warnings the same mail can tell once: the vendor's balance is below what the limit still
+-- allows, the video plan is full, and the vendor's usage billing is on.
 create or replace function private.apm_coach_voice_cap_mark(p_levels text[], p_rearm boolean)
 returns integer
 language sql
@@ -70,7 +81,7 @@ as $$
     select null, case when p_rearm then 'coach.voice_cap_rearm' else 'coach.voice_cap_alert' end,
            'system', 'voice-cap-alert', 'voice_cap', l
       from unnest(p_levels) as l
-     where l in ('calls_full','calls_cindy','oversold','video_full','balance_low','video_plan_full')
+     where l in ('calls_full','calls_cindy','oversold','video_full','balance_low','video_plan_full','overage_on')
     returning 1
   )
   select count(*)::integer from written;

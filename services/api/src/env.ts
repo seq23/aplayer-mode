@@ -217,3 +217,13 @@ export function coachProviderCapMicroUsd(env: ApiEnv, provider: 'tavus' | 'eleve
   }
   return policy;
 }
+
+/**
+ * What a call open is checked against. The database adds up all of a vendor's spend, voice notes
+ * included; notes count toward the ceiling only, never against the calls limit, so for ElevenLabs
+ * the limit is raised by what notes have spent, and never past the ceiling.
+ */
+export function coachCallOpenCapMicroUsd(env: ApiEnv, provider: 'tavus' | 'elevenlabs', paying: PayingMembers, noteMicroUsd: number): number {
+  const calls = coachProviderCapMicroUsd(env, provider, paying);
+  return provider === 'elevenlabs' ? Math.min(COACH_MEDIA_LIMITS.liveVoiceBudget.ceilingMicroUsd, calls + noteMicroUsd) : calls;
+}

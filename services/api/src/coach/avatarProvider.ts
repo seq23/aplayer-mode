@@ -2,6 +2,7 @@ import type { CoachPersonaId } from '@apm/policy';
 import { COACH_PERSONAS } from '@apm/policy';
 import type { ApiEnv } from '../env';
 import { parseElevenLabsAgentMap } from './personas';
+import { VOICE_NOTE_MICROUSD_PER_CHAR } from '../paidCalls';
 
 /**
  * The ONE seam between a live coach call and the vendor that runs it.
@@ -36,7 +37,7 @@ export type StartSessionResult =
  *   unknown: the vendor could not be read. Never treated as ended or free.
  */
 export type SessionUsage =
-  | { state: 'ended'; billedSeconds: number; userSeconds: number }
+  | { state: 'ended'; billedSeconds: number; userSeconds: number; burst?: boolean }
   | { state: 'never_started' }
   | { state: 'active' }
   | { state: 'unknown' };
@@ -77,10 +78,11 @@ export interface LiveCallProvider {
   unseenSessionWorstSeconds: number;
   configured(env: ApiEnv, personaId: CoachPersonaId): boolean;
   /**
-   * The longest the vendor will let a call with this persona run, as the vendor says now; null
-   * when it can't be read. Absent for a vendor we give the length to on each call (Tavus).
+   * This persona's agent as the vendor has it now: the longest it lets a call run (null when it
+   * can't be read) and whether it may take a call at the burst price (unread = it may). Absent
+   * for a vendor we give the length to on each call (Tavus).
    */
-  vendorMaxSeconds?(env: ApiEnv, personaId: CoachPersonaId, fetcher: typeof fetch): Promise<number | null>;
+  vendorSettings?(env: ApiEnv, personaId: CoachPersonaId, fetcher: typeof fetch): Promise<{ maxSeconds: number | null; bursting: boolean }>;
   startSession(input: StartSessionInput): Promise<StartSessionResult>;
   /** Ends the vendor session. True when the vendor confirms it is (now) ended. */
   endSession(env: ApiEnv, providerSessionId: string, fetcher: typeof fetch): Promise<boolean>;
@@ -110,8 +112,18 @@ export const TAVUS_STARTER_METERED_MINUTES = 120;
  */
 export const TAVUS_ELEVENLABS_DRAW_MICROUSD_PER_SECOND = 1_520;
 export const TAVUS_ELEVENLABS_TTS_MODEL = 'eleven_flash_v2_5';
-/** One ElevenLabs credit at the price above ($4.00 for the 23,736-credit balance of 4 Dec 2026). */
-export const ELEVENLABS_MICROUSD_PER_CREDIT = 4_000_000 / 23_736;
+/**
+ * One ElevenLabs credit in money: the API charges Flash 0.5 credit a character
+ * (https://elevenlabs.io/pricing, FAQ) at the per-character price we book, $0.04 per 1,000
+ * (https://elevenlabs.io/pricing/api), both read 1 Jan 2027.
+ */
+export const ELEVENLABS_MICROUSD_PER_CREDIT = VOICE_NOTE_MICROUSD_PER_CHAR / 0.5;
+/**
+ * A call above the plan's concurrency costs double when the agent has bursting on
+ * (https://elevenlabs.io/docs/eleven-agents/guides/burst-pricing.md); the conversation says so
+ * in metadata.charging.is_burst.
+ */
+export const ELEVENLABS_BURST_MULTIPLIER = 2;
 /** Tavus bills each conversation from creation with a 30-second minimum, joined or not. */
 export const TAVUS_MIN_BILLED_SECONDS = 30;
 /** ElevenLabs Agents, conservative: $0.12 a minute = 2,000 micro-USD a second. */
@@ -255,22 +267,30 @@ export const elevenLabsVoiceProvider: LiveCallProvider = {
     // No webhook secret, no voice call: zero-retention calls settle only from the signed webhook.
     return Boolean(env.ELEVENLABS_API_KEY && (env.ELEVENLABS_WEBHOOK_SECRET?.length ?? 0) >= 20 && parseElevenLabsAgentMap(env)[personaId]?.agentId);
   },
-  async vendorMaxSeconds(env, personaId, fetcher) {
+  async vendorSettings(env, personaId, fetcher) {
     // The agent's own cutoff is what ElevenLabs enforces: our app's timer can be ignored, and the
     // token request below takes no length, so what a call can cost is read from the agent.
     const agentId = parseElevenLabsAgentMap(env)[personaId]?.agentId;
-    if (!env.ELEVENLABS_API_KEY || !agentId) return null;
+    const unread = { maxSeconds: null, bursting: true };
+    if (!env.ELEVENLABS_API_KEY || !agentId) return unread;
     try {
       const response = await fetcher(`https://api.elevenlabs.io/v1/convai/agents/${encodeURIComponent(agentId)}`, {
         headers: { 'xi-api-key': env.ELEVENLABS_API_KEY, accept: 'application/json' },
         signal: AbortSignal.timeout(5_000),
       });
-      if (!response.ok) return null;
-      const body = (await response.json()) as { conversation_config?: { conversation?: { max_duration_seconds?: unknown } } };
+      if (!response.ok) return unread;
+      // https://elevenlabs.io/docs/api-reference/agents/get
+      const body = (await response.json()) as {
+        conversation_config?: { conversation?: { max_duration_seconds?: unknown } };
+        platform_settings?: { call_limits?: { bursting_enabled?: unknown } };
+      };
       const seconds = body.conversation_config?.conversation?.max_duration_seconds;
-      return typeof seconds === 'number' && Number.isInteger(seconds) && seconds > 0 ? seconds : null;
+      return {
+        maxSeconds: typeof seconds === 'number' && Number.isInteger(seconds) && seconds > 0 ? seconds : null,
+        bursting: body.platform_settings?.call_limits?.bursting_enabled !== false,
+      };
     } catch {
-      return null;
+      return unread;
     }
   },
   async startSession({ env, personaId, sessionContext, greeting, fetcher }) {
@@ -312,12 +332,12 @@ export const elevenLabsVoiceProvider: LiveCallProvider = {
       });
       if (response.status === 404) return { state: 'never_started' };
       if (!response.ok) return { state: 'unknown' };
-      const body = (await response.json()) as { status?: unknown; metadata?: { call_duration_secs?: unknown } };
+      const body = (await response.json()) as { status?: unknown; metadata?: { call_duration_secs?: unknown; charging?: { is_burst?: unknown } } };
       const seconds = Number(body.metadata?.call_duration_secs);
       if (body.status === 'initiated' || body.status === 'in-progress') return { state: 'active' };
       if ((body.status === 'done' || body.status === 'processing' || body.status === 'failed') && Number.isFinite(seconds) && seconds >= 0) {
         const s = Math.ceil(seconds);
-        return { state: 'ended', billedSeconds: s, userSeconds: s };
+        return { state: 'ended', billedSeconds: s, userSeconds: s, burst: body.metadata?.charging?.is_burst === true };
       }
       return { state: 'unknown' };
     } catch {

@@ -457,7 +457,7 @@ test('Layer 2 voice notes: Flash v2.5 ZDR synthesis, <=600 char truncation, and 
   } finally { m.restore(); }
 
   // A note that still fits under the ceiling plays.
-  m = mockBackend({ coachAddon: { status: 'active', provider: 'app_store', billing_period: 'monthly' }, voiceUsedMicroUsd: 99_991_000 });
+  m = mockBackend({ coachAddon: { status: 'active', provider: 'app_store', billing_period: 'monthly' }, voiceUsedMicroUsd: 100_000_000 - 600 * voiceMod.VOICE_NOTE_MICROUSD_PER_CHAR });
   try {
     const res = await entry.fetch(new Request(`https://api.example.com/v1/apm/coach/turns/${TURN_ID}/audio`, { headers: authHeaders }), baseEnv());
     assert.equal(res.status, 200, 'the last note that fits');
@@ -469,7 +469,7 @@ test('Layer 2 voice notes: Flash v2.5 ZDR synthesis, <=600 char truncation, and 
     ['per-user monthly media cap', { userMonthCost: 30_000_000 }, {}, 429],
     ['global daily circuit breaker', { globalDayCost: 250_000_000 }, {}, 429],
     ['unreadable Postgres cost (fail closed)', { costStatus: 503 }, {}, 503],
-    ['a note that would pass the $100 ceiling for all voice', { voiceUsedMicroUsd: 99_991_001 }, {}, 429],
+    ['a note that would pass the $100 ceiling for all voice', { voiceUsedMicroUsd: 100_000_001 - 600 * voiceMod.VOICE_NOTE_MICROUSD_PER_CHAR }, {}, 429],
     ['unreadable month voice use (fail closed)', { budgetStatus: 503 }, {}, 503],
     ['kill switch off', {}, { COACH_VOICE_ENABLED: 'false' }, 503],
   ]) {

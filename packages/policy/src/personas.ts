@@ -249,14 +249,14 @@ export const COACH_MEDIA_LIMITS = {
     cindy_only: 6,
   },
   /**
-   * Hard monthly per-user media cost cap in micro-USD ($30.00 full_coach, $8.50 cindy_only).
+   * Hard monthly per-user media cost cap in micro-USD ($30.00 full_coach, $10.20 cindy_only).
    * Sized so every included minute fits even when all of them are video (Tavus at
    * LIVE_CALL_RATES.tavus) plus every voice note, so the cap never takes away minutes a plan
    * promises; a test pins that invariant.
    */
   perUserMonthlyMicroUsd: {
     full_coach: 30_000_000,
-    cindy_only: 8_500_000,
+    cindy_only: 10_200_000,
   },
   /**
    * Account-wide spend cap per live-call vendor, in micro-USD. ElevenLabs counts the calendar month
