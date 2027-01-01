@@ -1,6 +1,6 @@
--- 0136: whether a new voice call sits beside another open one (ElevenLabs bills a call above the
+-- 0137: whether a new voice call sits beside another open one (ElevenLabs bills a call above the
 -- plan's concurrency double) is decided under the same lock that takes its money. Read before the
--- lock, as 0135's openCalls was, two calls started in the same instant both saw none and both were
+-- lock, as 0136's openCalls was, two calls started in the same instant both saw none and both were
 -- held at the single price. Additive: 0115's function is unchanged and still serves a Worker
 -- that is mid-deploy.
 create or replace function private.apm_coach_open_live_call_burst(

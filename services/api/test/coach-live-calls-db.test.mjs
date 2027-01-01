@@ -268,7 +268,7 @@ test('0115: video holds its worst case on the ElevenLabs cap, leaves one voice c
   await settle(call(166), 0, 0, 0);
 });
 
-test('0136: a voice call beside an open one is held at the burst price, decided under the lock; alone, or with no burst, at the single price', async () => {
+test('0137: a voice call beside an open one is held at the burst price, decided under the lock; alone, or with no burst, at the single price', async () => {
   const [J, K] = [U(83), U(84)];
   await h.admin(`insert into auth.users (id, email) values ($1, 'j@example.test'), ($2, 'k@example.test')`, [J, K]);
   for (const u of [J, K]) await h.service(`select public.apm_service_coach_ensure_monthly_grant($1, to_char(now() at time zone 'UTC', 'YYYY-MM'), 3600)`, [u]);

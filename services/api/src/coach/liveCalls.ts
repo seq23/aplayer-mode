@@ -257,7 +257,7 @@ async function openCall(env: ApiEnv, args: { callId: string; userId: string; pro
   const budget = args.provider.id === 'elevenlabs' || draws?.provider === 'elevenlabs' ? await payingVoiceMembers(env) : null;
   const cap = (provider: 'tavus' | 'elevenlabs') => coachCallOpenCapMicroUsd(env, provider, budget ?? NOBODY_PAYING, budget?.noteMicroUsd ?? 0);
   // Beside another open call this one may be above the plan's concurrency, which ElevenLabs bills
-  // double: 0136 holds it at that price, deciding under the lock that takes the money.
+  // double: 0137 holds it at that price, deciding under the lock that takes the money.
   const opened = await serviceRpc<OpenResult>(env, 'apm_service_coach_open_live_call_burst', {
     p_call_id: args.callId,
     p_user_id: args.userId,
