@@ -63,6 +63,8 @@ function harness({ routeStatus = 'candidate', modelText, session, writerAge, sai
     audits: [],
     openrouterCalls: [],
     saidMinor: [],
+    // The account's row in coach_said_minor: support deletes it to clear a mistake (RUNBOOK.md).
+    marked: saidMinor,
   };
   const original = globalThis.fetch;
   globalThis.fetch = async (url, init = {}) => {
@@ -99,7 +101,7 @@ function harness({ routeStatus = 'candidate', modelText, session, writerAge, sai
     // Who has said they are under 18 (0135).
     if (path.startsWith('/rest/v1/coach_said_minor') && method === 'GET') {
       if (minorRead === 'down') return json({ message: 'down' }, 503);
-      return json(saidMinor ? [{ user_id: USER }] : []);
+      return json(db.marked ? [{ user_id: USER }] : []);
     }
     if (path === '/rest/v1/rpc/apm_service_coach_record_said_minor') {
       db.saidMinor.push(body);
@@ -360,6 +362,7 @@ test('AI notice returns in the reply on a new day where the person is, once, and
 
 // AI chat laws, 1 Jan 2027: a said under-18 age stops coaching, and every shown help line is recorded.
 const ADULTS_ONLY = /Sorry, you need to be 18 or older to use A Player Mode\. You can delete this account and everything in it now\./;
+const WAY_BACK = 'If you are 18 or older and this is a mistake, write to support@aplayermode.com.';
 const approved = (options) => harness({ routeStatus: 'approved', modelText: 'What is next?', ...options });
 const keyed = { ...baseEnv, OPENROUTER_API_KEY: 'sk-or-test' };
 
@@ -370,6 +373,7 @@ test('a writer who says they are under 18: coaching stops with the 18-or-older w
     assert.equal(reply.step, 'adults_only');
     assert.equal(reply.adultsOnly, true);
     assert.match(reply.reply, ADULTS_ONLY);
+    assert.ok(reply.reply.includes(WAY_BACK), 'an adult marked by mistake is told where to write');
     assert.match(reply.reply, /988/);
     assert.ok(!reply.reply.includes('What is next?'), 'the model’s coaching is not shown');
     assert.ok(reply.safety.resources.length > 0, 'the help screen has its lines');
@@ -410,9 +414,23 @@ test('a flagged account: no model is asked again, and something dark keeps its c
     assert.equal(reply.adultsOnly, true);
     assert.match(reply.reply, /^I’m stopping coaching here/);
     assert.match(reply.reply, ADULTS_ONLY);
+    assert.ok(reply.reply.includes(WAY_BACK));
     assert.equal(reply.safety.level, 'crisis');
     assert.equal(dark.db.openrouterCalls.length, 0);
   } finally { dark.restore(); }
+});
+
+test('an account whose mark support cleared is coached again in a new session', async () => {
+  const h = approved({ saidMinor: true });
+  try {
+    assert.equal((await call(keyed, { message: 'help me plan my week' })).reply.step, 'adults_only');
+    h.db.marked = false;
+    h.db.session = null;
+    const { reply } = await call(keyed, { message: 'help me plan my week', sessionId: undefined });
+    assert.notEqual(reply.step, 'adults_only');
+    assert.equal(reply.adultsOnly, undefined);
+    assert.equal(h.db.openrouterCalls.length, 1, 'coached by the model again');
+  } finally { h.restore(); }
 });
 
 test('a flag that cannot be read ends the turn, never in coaching; one that cannot be saved still stops', async () => {

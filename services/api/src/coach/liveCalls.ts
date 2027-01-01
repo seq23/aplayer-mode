@@ -1,5 +1,5 @@
 import type { LifeGraphSnapshot, OperatingModeKey } from '@apm/domain';
-import { COACH_AI_DISCLOSURE_LINE, COACH_LIVE_NOTICE_VERSION, COACH_MEDIA_LIMITS, liveCallGreeting, type CoachAccessTier, type CoachPersonaId, type LiveCallPurpose } from '@apm/policy';
+import { COACH_ADULTS_ONLY_REPLY, COACH_AI_DISCLOSURE_LINE, COACH_LIVE_NOTICE_VERSION, COACH_MEDIA_LIMITS, liveCallGreeting, type CoachAccessTier, type CoachPersonaId, type LiveCallPurpose } from '@apm/policy';
 import type { ApiEnv } from '../env';
 import { coachProviderCapMicroUsd } from '../env';
 import { payingCoachMember } from './voiceCap';
@@ -18,6 +18,7 @@ import {
 } from './avatarProvider';
 import { MODE_LIBRARY } from './modes';
 import { resolvePersonaForUser } from './personas';
+import { CRISIS_SENTENCE } from './safety';
 
 /**
  * Live coach calls (voice on ElevenLabs, video on Tavus), owned end to end by the server:
@@ -69,6 +70,7 @@ export function buildLiveCallContext(input: {
     `Active operating mode: ${modeInfo.name}. Rules: ${modeInfo.rules.join(' ')}`,
     'Core BHPC laws: Never Miss Twice, Continuity > Intensity, No Catch-Up (never tell the user to catch up or double up), No Mid-Day Negotiation, Zeros Are Allowed, Minimum Viable Day.',
     'Safety stop: if the user expresses suicidal ideation, self-harm, domestic danger, chest pain, fainting, purging, or severe fasting, STOP coaching immediately and tell them to call or text 988 (US), call emergency services, or contact a clinician.',
+    `Age: if the user says they are under 18, stop coaching, tell them "${COACH_ADULTS_ONLY_REPLY} ${CRISIS_SENTENCE}", say goodbye and coach nothing more.`,
   ];
   const member = liveCallMemberContext(input.graph);
   if (member.goal) lines.push(`Their north star goal: ${member.goal}`);

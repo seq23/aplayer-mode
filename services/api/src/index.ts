@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { buildDailyPlan, reprintAgenda, weeklyDebrief, weekStartFor, localDayOf, carryForwardProblem, continuityView, dayInsight, midDayReplanDecision, scoreAgendaDay, selectForeground, buildOnePagePlan, quarterWindows, validateYearPlan, yearHabitPractice, INTERVIEW_FIELDS, INTERVIEW_FIELD_LIMIT, interviewValueProblem, buildNextSaleView, SALES_BUYER_SIGNAL_TYPES, SALES_EVIDENCE_SOURCE_KINDS, SALES_OPPORTUNITY_STATUSES, SALES_RELATIONSHIP_KINDS, validateSalesOpportunityInput } from '@apm/planning';
 import { buildRadarItems } from '@apm/radar';
 import { AREA_KEYS, neverHadPlan, toAreaKey, type ActionRecord, type AutonomyLevel, type OperatingModeKey, type SubscriptionEntitlement } from '@apm/domain';
-import { autonomyLabels, BILLING_PRODUCTS, capabilitiesForPlan, COACH_ADULTS_ONLY_REPLY, COACH_AI_DISCLOSURE_LINE, COACH_BILLING_PRODUCTS, COACH_BUNDLE_PRICE, COACH_LIVE_NOTICE_VERSION, coachPlanCatalog, COACH_MEDIA_LIMITS, COACH_PERSONA_IDS, COACH_REVENUECAT_CONFIG, coachSessionDisclosure, formatUsdCents, PLAN_PRICES, REVENUECAT_CONFIG, VIRTUAL_COACH_ADDON_PRICE, type CoachPersonaId, type PaidPlan, forbiddenStandingActions, localMoment, maxAutonomyForPlan, planHasCapability, planPriceLabels, productPlanPolicies, standingActionClasses, STANDING_RULE_MAX_DAYS, validateStandingConstraints, type ActionDomain, type ProductPlan } from '@apm/policy';
+import { autonomyLabels, BILLING_PRODUCTS, capabilitiesForPlan, COACH_ADULTS_ONLY_MISTAKE_LINE, COACH_ADULTS_ONLY_REPLY, COACH_AI_DISCLOSURE_LINE, COACH_BILLING_PRODUCTS, COACH_BUNDLE_PRICE, COACH_LIVE_NOTICE_VERSION, coachPlanCatalog, COACH_MEDIA_LIMITS, COACH_PERSONA_IDS, COACH_REVENUECAT_CONFIG, coachSessionDisclosure, formatUsdCents, PLAN_PRICES, REVENUECAT_CONFIG, VIRTUAL_COACH_ADDON_PRICE, type CoachPersonaId, type PaidPlan, forbiddenStandingActions, localMoment, maxAutonomyForPlan, planHasCapability, planPriceLabels, productPlanPolicies, standingActionClasses, STANDING_RULE_MAX_DAYS, validateStandingConstraints, type ActionDomain, type ProductPlan } from '@apm/policy';
 import { authenticateRequest, devBypassMisconfigured, verifyAccessToken } from './auth';
 import { claimIntakeInstall, deleteAuthUser, finishIntakeInstall, getIntakeDraft, hasServiceCredential, mergeAnonymousDraft, saveIntakeDraft } from './intakeRepository';
 import { synthesizeIntake } from './intakeSynthesis';
@@ -2558,7 +2558,7 @@ app.post('/v1/apm/coach/live/start', async (c) => {
   }).strict().safeParse((await c.req.json().catch(() => ({}))) ?? {});
   if (!parsed.success) return c.json({ error: 'invalid_request' }, 400);
 
-  if (await saidMinorBefore(c.env, user.accessToken, user.id)) return c.json({ error: 'adults_only', message: COACH_ADULTS_ONLY_REPLY }, 403);
+  if (await saidMinorBefore(c.env, user.accessToken, user.id)) return c.json({ error: 'adults_only', message: `${COACH_ADULTS_ONLY_REPLY}\n${COACH_ADULTS_ONLY_MISTAKE_LINE}` }, 403);
   const state = await buildUserState(c.env, user.accessToken, user.id);
   const coachAccess = await fetchCoachAccessSummary(c.env, user.accessToken, user.id, state.graph.entitlement);
   try {

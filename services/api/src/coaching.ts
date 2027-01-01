@@ -22,7 +22,7 @@ import {
 } from './coach/machine';
 import { MODE_LIBRARY, type ModeState } from './coach/modes';
 import { COACH_PERSONA_PROFILES } from './coach/personas';
-import { readSafety } from './coach/safetyReader';
+import { NOT_SENT, readSafety } from './coach/safetyReader';
 import { trackRulesForCoaching } from './coach/tracks';
 
 interface CoachingTurnRow { id: string; role: 'user' | 'assistant'; content: string; created_at: string }
@@ -367,9 +367,15 @@ export async function coach(input: {
   const now = input.now ?? new Date();
   const session = await loadSession(input.env, input.accessToken, input.userId, input.sessionId, mode);
   // The AI safety reader, beside the reads the turn needs anyway. It never throws; off, it does nothing.
-  const reading = readSafety(input.env, {
+  // The under-18 mark is read before anything could send these words to a model: a marked
+  // account's words go to none. A failed read is held until the turn is known to be a safety stop or not.
+  const mark = saidMinorBefore(input.env, input.accessToken, input.userId).then(
+    (flagged) => ({ flagged, unread: undefined }),
+    (error: unknown) => ({ flagged: false, unread: error ?? new Error('under-18 mark not read') }),
+  );
+  const reading = mark.then(({ flagged }) => flagged ? NOT_SENT : readSafety(input.env, {
     accessToken: input.accessToken, userId: input.userId, text: session.phase === 'safety_stop' ? '' : input.message?.trim().slice(0, 8000) ?? '',
-  });
+  }));
   const prior = await priorUserMessages(input.env, input.accessToken, input.userId, session.id);
   const message = input.message?.trim() ? input.message.trim().slice(0, 8000) : undefined;
 
@@ -387,8 +393,10 @@ export async function coach(input: {
     closingStep: session.closure_directive ?? undefined,
     readerSafety: reader.found,
   });
-  const flagged = await saidMinorBefore(input.env, input.accessToken, input.userId);
-  const { turn: scriptedOrEnhanced, engine, modelSaw, saidMinor } = flagged
+  const { flagged, unread } = await mark;
+  // Help still shows when the mark cannot be read. Anything else ends here, never in coaching.
+  if (unread && decided.session.phase !== 'safety_stop') throw unread;
+  const { turn: scriptedOrEnhanced, engine, modelSaw, saidMinor } = flagged || unread
     ? { turn: decided, engine: 'scripted' as const, modelSaw: false, saidMinor: undefined }
     : await enhanceWithModel({
       env: input.env, accessToken: input.accessToken, userId: input.userId, graph: input.graph, plan: input.plan,

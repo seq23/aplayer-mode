@@ -91,7 +91,7 @@ select extract(year from a.created_at at time zone 'UTC')::integer, private.help
  group by 1, 2, 3;
 
 -- Under 18, said in chat: the account and the time, never the words. Kept until the account
--- is deleted. The person can read their own row; only the Worker writes it.
+-- is deleted, or support clears a mistake (RUNBOOK.md). The person can read their own row; only the Worker writes it.
 create table public.coach_said_minor (
   user_id uuid primary key references auth.users(id) on delete cascade,
   said_at timestamptz not null default now()

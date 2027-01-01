@@ -95,7 +95,7 @@ export interface ReaderResult {
   found: SafetyAssessment | null;
 }
 
-const NOT_SENT: ReaderResult = { sent: false, found: null };
+export const NOT_SENT: ReaderResult = { sent: false, found: null };
 
 function miss(code: string) {
   console.warn(JSON.stringify({ event: 'safety_reader_miss', code }));

@@ -597,6 +597,9 @@ test('live-call context sends exactly the goal and focus, nothing else from the 
   };
   assert.deepEqual(live.liveCallMemberContext(graph), { goal: 'Run my own studio by 2028', focus: 'Ship the spring line' });
   const ctx = live.buildLiveCallContext({ promptOverlay: 'PERSONA', mode: 'standard', graph });
+  // Someone who says their age in the call is not coached on.
+  assert.ok(ctx.includes(`under 18, stop coaching, tell them "${policy.COACH_ADULTS_ONLY_REPLY} `), 'the call instructions carry the age stop');
+  assert.match(ctx, /Age: .*988.*coach nothing more/);
   assert.doesNotMatch(ctx, /SECRET-/, 'no other member field reaches the vendor');
   const memberLines = ctx.split('\n').filter((l) => /^Their /.test(l));
   assert.deepEqual(memberLines, ['Their north star goal: Run my own studio by 2028', 'Their current focus: Ship the spring line']);
@@ -785,7 +788,7 @@ test('no live call for an account that said it is under 18, or when that cannot 
         const res = await start({ mode, clientRequestId: `tap-minor-${flag}-${mode}` });
         if (flag === 'flagged') {
           assert.equal(res.status, 403);
-          assert.deepEqual(await res.json(), { error: 'adults_only', message: policy.COACH_ADULTS_ONLY_REPLY });
+          assert.deepEqual(await res.json(), { error: 'adults_only', message: `${policy.COACH_ADULTS_ONLY_REPLY}\nIf you are 18 or older and this is a mistake, write to support@aplayermode.com.` });
         } else assert.ok(res.status >= 500);
       }
       assert.equal(m.calls.open.length, 0);

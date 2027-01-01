@@ -300,3 +300,8 @@ export const COACH_MEDIA_LIMITS = {
  * says in chat that they are under 18; AI chat laws decision 3, 1 Jan 2027).
  */
 export const COACH_ADULTS_ONLY_REPLY = 'Sorry, you need to be 18 or older to use A Player Mode. You can delete this account and everything in it now.';
+/**
+ * The way back for an adult marked by mistake (RUNBOOK.md clears it). Said by the server after the
+ * age words in chat and on a refused live call. Not on the sign-up age screen: nothing is marked there.
+ */
+export const COACH_ADULTS_ONLY_MISTAKE_LINE = 'If you are 18 or older and this is a mistake, write to support@aplayermode.com.';
