@@ -487,12 +487,18 @@ test('seven starts with every call running as long as ElevenLabs lets it never p
   }
 });
 
-test('only a running call counts as open: one the member has ended does not double the next', async () => {
+test('only a running call counts as open: one beside it is held double, one after it is ended is not', async () => {
   await member({ addon: true });
-  assert.equal((await startVoice(fake({ vendor: elevenLabs(900, true).vendor }))).ok, true);
-  assert.equal((await budget()).openCalls, 1);
-  await h.admin(`update private.coach_live_calls set status = 'closing'`);
-  assert.equal((await budget()).openCalls, 0);
+  const newest = async () => Number((await h.admin('select reserve_microusd from private.coach_live_calls order by created_at desc, reserve_microusd desc limit 1')).rows[0].reserve_microusd);
+  const f = fake({ vendor: elevenLabs(900, true).vendor });
+  const opened = async () => assert.equal((await startVoice(f)).ok, true);
+  await opened();
+  assert.equal(await newest(), 900 * 2000);
+  await opened();
+  assert.equal(await newest(), 900 * 4000);
+  await h.admin(`update private.coach_live_calls set status = 'closing', created_at = now() - interval '1 minute'`);
+  await opened();
+  assert.equal(await newest(), 900 * 2000);
 });
 
 test('an agent that would let a call run past 15 minutes gets no call at all', async () => {

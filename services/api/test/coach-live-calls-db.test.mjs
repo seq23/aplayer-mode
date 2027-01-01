@@ -268,6 +268,38 @@ test('0115: video holds its worst case on the ElevenLabs cap, leaves one voice c
   await settle(call(166), 0, 0, 0);
 });
 
+test('0136: a voice call beside an open one is held at the burst price, decided under the lock; alone, or with no burst, at the single price', async () => {
+  const [J, K] = [U(83), U(84)];
+  await h.admin(`insert into auth.users (id, email) values ($1, 'j@example.test'), ($2, 'k@example.test')`, [J, K]);
+  for (const u of [J, K]) await h.service(`select public.apm_service_coach_ensure_monthly_grant($1, to_char(now() at time zone 'UTC', 'YYYY-MM'), 3600)`, [u]);
+  await h.admin(`update private.coach_live_calls set status = 'settled' where status <> 'settled'`);
+  await h.admin(`delete from private.coach_provider_spend where provider = 'elevenlabs'`);
+  const sql = `select public.apm_service_coach_open_live_call_burst($1, $2, 'elevenlabs', 'voice', 'cindy_mercer', $3, 900, 2000, 0, 100000000, 31, 50, null, null, null, null, $4) as r`;
+  const held = async (id) => Number((await h.admin('select reserve_microusd from private.coach_live_calls where call_id = $1', [call(id)])).rows[0].reserve_microusd);
+  const openBurst = async (id, user, multiplier) => (await h.service(sql, [call(id), user, `req-burst-${id}`, multiplier])).rows[0].r;
+
+  assert.equal((await openBurst(180, J, 2)).opened, true);
+  assert.equal(await held(180), 900 * 2000, 'alone');
+  assert.equal((await openBurst(181, K, 2)).opened, true);
+  assert.equal(await held(181), 900 * 4000, 'beside the first call');
+  await h.admin(`update private.coach_live_calls set status = 'settled' where call_id = $1`, [call(181)]);
+  assert.equal((await openBurst(182, K, 1)).opened, true);
+  assert.equal(await held(182), 900 * 2000, 'bursting off');
+  // A call the member has ended no longer counts as open.
+  await h.admin(`update private.coach_live_calls set status = 'closing' where status <> 'settled'`);
+  assert.equal((await openBurst(186, J, 2)).opened, true);
+  assert.equal(await held(186), 900 * 2000, 'beside a closing call only');
+
+  // The lock is taken before the open calls are counted: that order is what closes the same-instant gap.
+  const source = (await h.admin(`select prosrc from pg_proc where proname = 'apm_coach_open_live_call_burst' and pronamespace = 'private'::regnamespace`)).rows[0].prosrc;
+  assert.ok(source.indexOf('pg_advisory_xact_lock') > 0 && source.indexOf('pg_advisory_xact_lock') < source.indexOf('status in'));
+
+  await rejects(openBurst(183, J, 0), /coach_invalid_request/);
+  await rejects(h.as(J, sql, [call(184), J, 'req-burst-184', 2]), /permission denied/);
+  await rejects(h.asRole('anon', null, sql, [call(185), J, 'req-burst-185', 2]), /permission denied/);
+  await h.admin(`update private.coach_live_calls set status = 'settled' where status <> 'settled'`);
+});
+
 test('0115: a bad draw is refused, and only the service role reaches it', async () => {
   await rejects(openDrawing(call(170), G, 'req-g-bad-1', { draw: 'tavus' }), /coach_invalid_request/);
   await rejects(openDrawing(call(171), G, 'req-g-bad-2', { drawRate: 0 }), /coach_invalid_request/);

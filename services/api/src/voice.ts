@@ -25,7 +25,7 @@ import { claimCoachMediaCall, holdVoiceNote, recordCoachMediaUsage, settleVoiceN
  */
 
 export const ELEVENLABS_FLASH_MODEL = 'eleven_flash_v2_5';
-/** Conservative Flash v2.5 cost estimate: $0.015 per 1,000 chars = 15 micro-USD/char. */
+/** What a voice note holds and books per character: ElevenLabs' price, set in paidCalls.ts. */
 export { VOICE_NOTE_MICROUSD_PER_CHAR };
 
 export function utcPeriodKey(now: Date = new Date()): string {
