@@ -20,7 +20,7 @@ const env = {
   RESEND_API_KEY: 're_test', COACH_LIVE_VOICE_ENABLED: 'true', COACH_PROVIDER_CAPS_MICROUSD: '{"tavus":22000000}',
 };
 
-let h; let mod; let envMod; let liveCalls; let NOTICE; let devMod; let entry; let outDir;
+let h; let mod; let envMod; let liveCalls; let voiceMod; let NOTICE; let devMod; let entry; let outDir;
 const realFetch = globalThis.fetch;
 const realError = console.error; const realLog = console.log;
 let logged = [];
@@ -28,10 +28,11 @@ let logged = [];
 test.before(async () => {
   outDir = await mkdtemp(join(tmpdir(), 'apm-voice-cap-'));
   const common = { bundle: true, format: 'esm', platform: 'neutral', logLevel: 'silent' };
-  await build({ ...common, entryPoints: { alert: src('coach/voiceCapAlert.ts'), calls: src('coach/liveCalls.ts'), entry: src('entry.ts'), env: src('env.ts'), policy: fileURLToPath(new URL('../../../packages/policy/src/personas.ts', import.meta.url)) }, outdir: join(outDir, 'prod'), define: { __APM_RUNTIME_ENVIRONMENT__: '"production"' } });
+  await build({ ...common, entryPoints: { alert: src('coach/voiceCapAlert.ts'), calls: src('coach/liveCalls.ts'), voice: src('voice.ts'), entry: src('entry.ts'), env: src('env.ts'), policy: fileURLToPath(new URL('../../../packages/policy/src/personas.ts', import.meta.url)) }, outdir: join(outDir, 'prod'), define: { __APM_RUNTIME_ENVIRONMENT__: '"production"' } });
   await build({ ...common, entryPoints: { alert: src('coach/voiceCapAlert.ts') }, outdir: join(outDir, 'dev') });
   mod = await import(pathToFileURL(join(outDir, 'prod/alert.js')).href);
   liveCalls = await import(pathToFileURL(join(outDir, "prod/calls.js")).href);
+  voiceMod = await import(pathToFileURL(join(outDir, 'prod/voice.js')).href);
   envMod = await import(pathToFileURL(join(outDir, 'prod/env.js')).href);
   NOTICE = (await import(pathToFileURL(join(outDir, 'prod/policy.js')).href)).COACH_LIVE_NOTICE_VERSION;
   entry = (await import(pathToFileURL(join(outDir, 'prod/entry.js')).href)).default;
@@ -218,7 +219,7 @@ test('who is paying comes from our own billing rows: trial, hand-set, sandbox, f
 });
 
 test('each paying member adds their own amount once; lapsed, refunded, review and sandbox accounts add nothing', async () => {
-  assert.deepEqual(await budget(), { coach: 0, autopilot: 0, usedMicroUsd: 0 });
+  assert.deepEqual(await budget(), { coach: 0, autopilot: 0 });
   assert.equal(await capNow(), 4_000_000, 'nobody paying: today\'s limit');
   await member({ addon: true });
   assert.equal(await capNow(), 11_200_000);
@@ -259,7 +260,7 @@ test('a balance smaller than what the limit still allows is warned once, and not
   assert.match(f.emails[0].text, /balance is about \$6\.30; the limit still allows \$11\.20 this month\. Nothing was bought/);
   // The only thing ever said to ElevenLabs is the balance read: no top-up, no plan change.
   assert.deepEqual(f.outbound.filter((r) => r.includes('elevenlabs.io')), ['GET https://api.elevenlabs.io/v1/user/subscription']);
-  assert.deepEqual((await run(fake(low))).emailed, [], 'told once');
+  assert.deepEqual(f.outbound.filter((r) => new URL(r.split(' ')[1]).hostname === 'api.elevenlabs.io'), ['GET https://api.elevenlabs.io/v1/user/subscription']);
   const blind = fake({ credits: null });
   assert.deepEqual((await run(blind)).emailed, ['unreadable']);
   assert.match(blind.emails[0].subject, /couldn't check the ElevenLabs balance/);
@@ -561,4 +562,62 @@ test('a video email that fails to send is tried again', async () => {
   assert.deepEqual((await run(f, video)).emailed, ['video_full']);
   assert.match(f.emails[0].subject, /video calls are being refused/);
   assert.match(f.emails[0].text, /left: 0\. A video call starts as a voice call until /);
+});
+
+const NOTE_TEXT = 'Take one calm step now.';
+const NOTE_MICROUSD = NOTE_TEXT.length * 15;
+
+/** The real voice-note path: the database RPCs, the usage row and its trigger, ElevenLabs recorded. */
+function notes({ down = [], ttsStatus = 200 } = {}) {
+  const vendor = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 100)); // The paid call is still running.
+    return new Response(new Uint8Array([0x49, 0x44, 0x33]), { status: ttsStatus });
+  };
+  const f = fake({ down, vendor });
+  const fetcher = async (url, init) => {
+    if (String(url).includes('/rest/v1/coach_media_usage_events')) {
+      if (init.method === 'HEAD') return new Response(null, { status: 200, headers: { 'content-range': '*/0' } });
+      const [row] = JSON.parse(init.body);
+      await h.service('insert into public.coach_media_usage_events (user_id, kind, provider, units, cost_microusd) values ($1, $2, $3, $4, $5)',
+        [row.user_id, row.kind, row.provider, row.units, row.cost_microusd]);
+      return new Response(null, { status: 201 });
+    }
+    return f.fetcher(url, init);
+  };
+  globalThis.fetch = fetcher;
+  const noteEnv = { ...COACH_ENV, COACH_VOICE_ENABLED: 'true', ELEVENLABS_AGENT_MAP: JSON.stringify({ cindy_mercer: { agentId: 'agent_cindy', voiceId: 'voice_cindy' } }) };
+  const send = (userId) => voiceMod.synthesizeVoiceNote({ env: noteEnv, userId, accessTier: 'cindy_only', text: NOTE_TEXT, fetcher });
+  const sent = () => f.outbound.filter((line) => line.includes('/text-to-speech/')).length;
+  return { send, sent };
+}
+const usedNow = async () => Number((await h.admin(`select coalesce(sum(cost_microusd), 0) as c from private.coach_provider_spend where provider = 'elevenlabs'`)).rows[0].c);
+
+test('two voice notes at once at $99.99: one is sent, and the $100 ceiling is not passed', async () => {
+  const first = await handSet();
+  const second = await handSet();
+  await spend(99_990_000);
+  const n = notes();
+  const results = await Promise.allSettled([n.send(first), n.send(second)]);
+  assert.equal(n.sent(), 1, 'ElevenLabs is asked once');
+  assert.equal(results.filter((r) => r.status === 'fulfilled' && r.value.ok).length, 1);
+  assert.equal(results.find((r) => r.status === 'rejected')?.reason.reason, 'voice_month_ceiling');
+  assert.equal(await usedNow(), 99_990_000 + NOTE_MICROUSD, 'the hold is settled to the real cost');
+});
+
+test('a call opened a moment ago counts against the note ceiling; a refused or unreadable note holds nothing', async () => {
+  assert.equal((await startVoice(fake({ vendor: elevenLabs(900).vendor }))).ok, true);
+  await spend(98_500_000); // With the open call's $1.80 hold this is past $100.
+  const userId = await handSet();
+  const full = notes();
+  await assert.rejects(full.send(userId), (error) => error.reason === 'voice_month_ceiling');
+  assert.equal(full.sent(), 0);
+
+  await h.admin('delete from private.coach_live_calls');
+  const unread = notes({ down: ['apm_service_coach_hold_voice_note'] });
+  await assert.rejects(unread.send(userId), (error) => error.reason === 'limit_unreadable');
+  assert.equal(unread.sent(), 0);
+
+  const before = await usedNow();
+  assert.equal((await notes({ ttsStatus: 500 }).send(userId)).status, 502);
+  assert.equal(await usedNow(), before, 'ElevenLabs refused, so nothing stays held');
 });

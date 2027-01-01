@@ -1,9 +1,8 @@
 -- 0135: the numbers behind the voice limit that grows with each paying member (her ruling 1 Jan
 -- 2027). The Worker asks how many members are PAYING for a Virtual AI Coach and how many for
--- Autopilot, and how much of this month's ElevenLabs allowance is recorded as used. It replaces the
--- yes/no of 0125 (apm_coach_paying_member_exists stays for the Worker still running during a
--- deploy; nothing new calls it). Counts and amounts only: no name, address or user id leaves the
--- database. Additive.
+-- Autopilot. It replaces the yes/no of 0125 (apm_coach_paying_member_exists stays for the Worker still running during a
+-- deploy; nothing new calls it). Counts only: no name, address or user id leaves the database.
+-- Also the hold a voice note takes under the ceiling before ElevenLabs is asked. Additive.
 
 -- "Paying" as 0125 defines it: store or web billing, production, active, no failed renewal, paid
 -- period not over, not a trial or free grant. A refund ends the row (status 'expired'). The store
@@ -45,16 +44,7 @@ as $$
   select jsonb_build_object(
     'coach', (select count(*) from coach x where x.user_id not in (select id from review)),
     'autopilot', (select count(*) from autopilot x
-                   where x.user_id not in (select user_id from coach) and x.user_id not in (select id from review)),
-    -- The same "used" the warning reads (0128): this UTC month's recorded ElevenLabs spend, calls and
-    -- voice notes, plus the hold of any call that never closed.
-    'usedMicroUsd',
-      coalesce((select sum(s.cost_microusd) from private.coach_provider_spend s
-                 where s.provider = 'elevenlabs' and s.created_at >= private.apm_coach_cap_since('elevenlabs', 31)), 0)
-      + coalesce((select sum(c.reserve_microusd) from private.coach_live_calls c
-                   where c.provider = 'elevenlabs' and c.status <> 'settled' and c.created_at < now() - interval '30 minutes'), 0)
-      + coalesce((select sum(c.draw_reserve_microusd) from private.coach_live_calls c
-                   where c.draw_provider = 'elevenlabs' and c.status <> 'settled' and c.created_at < now() - interval '30 minutes'), 0)
+                   where x.user_id not in (select user_id from coach) and x.user_id not in (select id from review))
   );
 $$;
 
@@ -90,3 +80,73 @@ revoke all on function private.apm_coach_voice_budget() from public, anon, authe
 revoke all on function public.apm_service_coach_voice_budget() from public, anon, authenticated;
 grant execute on function private.apm_coach_voice_budget() to service_role;
 grant execute on function public.apm_service_coach_voice_budget() to service_role;
+
+-- A voice note is held at the largest it can cost BEFORE ElevenLabs is asked, under the same lock
+-- calls open under, so two requests at once can never both take the last of the ceiling. "Used"
+-- counts every open hold, however new. The hold is a coach_provider_spend row, so a call opening
+-- and the warnings count it too, until it is settled.
+create or replace function private.apm_coach_hold_voice_note(p_hold_id uuid, p_microusd bigint, p_ceiling_microusd bigint)
+returns boolean
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $$
+declare
+  v_used bigint;
+begin
+  if p_hold_id is null or p_microusd is null or p_microusd <= 0 or p_ceiling_microusd is null then
+    raise exception 'a voice note hold needs an id, an amount and a ceiling';
+  end if;
+  perform pg_catalog.pg_advisory_xact_lock(hashtext('coach_live_provider:elevenlabs'));
+  select coalesce((select sum(s.cost_microusd) from private.coach_provider_spend s
+                    where s.provider = 'elevenlabs' and s.created_at >= private.apm_coach_cap_since('elevenlabs', 31)), 0)
+       + coalesce((select sum(c.reserve_microusd) from private.coach_live_calls c
+                    where c.provider = 'elevenlabs' and c.status <> 'settled'), 0)
+       + coalesce((select sum(c.draw_reserve_microusd) from private.coach_live_calls c
+                    where c.draw_provider = 'elevenlabs' and c.status <> 'settled'), 0)
+    into v_used;
+  if v_used + p_microusd > p_ceiling_microusd then
+    return false;
+  end if;
+  insert into private.coach_provider_spend (provider, cost_microusd, reference_id)
+    values ('elevenlabs', p_microusd, 'note_hold:' || p_hold_id);
+  return true;
+end;
+$$;
+
+-- Settled: the real cost is recorded (or nothing was billed), so the hold counts for nothing.
+create or replace function private.apm_coach_settle_voice_note_hold(p_hold_id uuid)
+returns void
+language sql
+volatile
+security definer
+set search_path = ''
+as $$
+  update private.coach_provider_spend set cost_microusd = 0 where reference_id = 'note_hold:' || p_hold_id;
+$$;
+
+create or replace function public.apm_service_coach_hold_voice_note(p_hold_id uuid, p_microusd bigint, p_ceiling_microusd bigint)
+returns boolean
+language sql
+volatile
+security invoker
+set search_path = ''
+as $$ select private.apm_coach_hold_voice_note(p_hold_id, p_microusd, p_ceiling_microusd); $$;
+
+create or replace function public.apm_service_coach_settle_voice_note_hold(p_hold_id uuid)
+returns void
+language sql
+volatile
+security invoker
+set search_path = ''
+as $$ select private.apm_coach_settle_voice_note_hold(p_hold_id); $$;
+
+revoke all on function private.apm_coach_hold_voice_note(uuid, bigint, bigint) from public, anon, authenticated;
+revoke all on function public.apm_service_coach_hold_voice_note(uuid, bigint, bigint) from public, anon, authenticated;
+revoke all on function private.apm_coach_settle_voice_note_hold(uuid) from public, anon, authenticated;
+revoke all on function public.apm_service_coach_settle_voice_note_hold(uuid) from public, anon, authenticated;
+grant execute on function private.apm_coach_hold_voice_note(uuid, bigint, bigint) to service_role;
+grant execute on function public.apm_service_coach_hold_voice_note(uuid, bigint, bigint) to service_role;
+grant execute on function private.apm_coach_settle_voice_note_hold(uuid) to service_role;
+grant execute on function public.apm_service_coach_settle_voice_note_hold(uuid) to service_role;

@@ -7,14 +7,12 @@
 import { requireSupabaseConfig, type ApiEnv, type PayingMembers } from '../env';
 
 export interface VoiceBudgetRead extends PayingMembers {
-  /** This month's recorded ElevenLabs use, or null when it could not be read. */
-  usedMicroUsd: number | null;
   checked: boolean;
 }
 
 const count = (value: unknown): value is number => Number.isInteger(value) && (value as number) >= 0;
 
-async function readBudget(env: ApiEnv, fetcher: typeof fetch): Promise<{ coach?: unknown; autopilot?: unknown; usedMicroUsd?: unknown } | null> {
+async function readBudget(env: ApiEnv, fetcher: typeof fetch): Promise<{ coach?: unknown; autopilot?: unknown } | null> {
   const { url } = requireSupabaseConfig(env);
   const secret = env.SUPABASE_SECRET_KEY;
   if (!secret) throw new Error('no service credential');
@@ -28,12 +26,12 @@ async function readBudget(env: ApiEnv, fetcher: typeof fetch): Promise<{ coach?:
 export async function payingVoiceMembers(env: ApiEnv, fetcher: typeof fetch = fetch): Promise<VoiceBudgetRead> {
   try {
     const answer = await readBudget(env, fetcher);
-    if (answer && count(answer.coach) && count(answer.autopilot) && count(answer.usedMicroUsd)) {
-      return { coach: answer.coach, autopilot: answer.autopilot, usedMicroUsd: answer.usedMicroUsd, checked: true };
+    if (answer && count(answer.coach) && count(answer.autopilot)) {
+      return { coach: answer.coach, autopilot: answer.autopilot, checked: true };
     }
   } catch {
     // Falls through to "couldn't check".
   }
   console.warn("coach voice limit: couldn't check who is paying; the base limit applies");
-  return { coach: 0, autopilot: 0, usedMicroUsd: null, checked: false };
+  return { coach: 0, autopilot: 0, checked: false };
 }

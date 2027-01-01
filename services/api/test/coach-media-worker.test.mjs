@@ -141,7 +141,7 @@ function mockBackend({
   heygenStatus = 200,
   storedClips = [],
 } = {}) {
-  const calls = { elevenlabsTts: [], elevenlabsConvai: [], did: [], heygen: [], usageWrites: [], clipsInserted: [], clipsPatched: [], ledgerRpcs: [], audits: [], prefSaves: [] };
+  const calls = { elevenlabsTts: [], elevenlabsConvai: [], did: [], heygen: [], usageWrites: [], holds: [], settled: [], clipsInserted: [], clipsPatched: [], ledgerRpcs: [], audits: [], prefSaves: [] };
   const clips = [...storedClips];
   const futureIso = new Date(Date.now() + 30 * 86_400_000).toISOString();
   const original = globalThis.fetch;
@@ -188,7 +188,18 @@ function mockBackend({
     }
     if (href.includes('/rest/v1/rpc/apm_service_coach_voice_budget')) {
       if (budgetStatus !== 200) return json({ message: 'db down' }, budgetStatus);
-      return json({ coach: 0, autopilot: 0, usedMicroUsd: voiceUsedMicroUsd });
+      return json({ coach: 0, autopilot: 0 });
+    }
+    if (href.includes('/rest/v1/rpc/apm_service_coach_hold_voice_note')) {
+      if (budgetStatus !== 200) return json({ message: 'db down' }, budgetStatus);
+      const body = JSON.parse(init.body);
+      const held = voiceUsedMicroUsd + body.p_microusd <= body.p_ceiling_microusd;
+      calls.holds.push({ held, id: body.p_hold_id });
+      return json(held);
+    }
+    if (href.includes('/rest/v1/rpc/apm_service_coach_settle_voice_note_hold')) {
+      calls.settled.push(JSON.parse(init.body).p_hold_id);
+      return new Response(null, { status: 204 });
     }
     if (href.includes('/rest/v1/rpc/apm_service_coach_ensure_monthly_grant')) {
       calls.ledgerRpcs.push({ fn: 'ensure', body: JSON.parse(init.body) });
@@ -442,6 +453,7 @@ test('Layer 2 voice notes: Flash v2.5 ZDR synthesis, <=600 char truncation, and 
     assert.ok(m.calls.elevenlabsTts[0].body.text.length <= 600);
     assert.equal(m.calls.usageWrites.length, 1);
     assert.equal(m.calls.usageWrites[0][0].kind, 'voice_note');
+    assert.deepEqual(m.calls.settled, [m.calls.holds[0].id], 'held, then settled');
   } finally { m.restore(); }
 
   // A note that still fits under the ceiling plays.
