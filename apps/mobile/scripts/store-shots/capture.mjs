@@ -2,7 +2,8 @@
 // EXPO_PUBLIC_APM_PREVIEW=1: sample data, no real sign-in, no purchase, no production API call). Each screen is saved at
 // the device's size (phone 440 x 956 points at 3x = 1320 x 2868, the App Store's 6.9" iPhone size; 7" tablet 1080 x 1920;
 // 10" tablet 576 x 1024 at 2.5x = 1440 x 2560) as <name>.png plus <name>.txt (what the screen says), for compose.mjs. The clock is held at
-// Monday 30 Nov 2026, 7:40 a.m. so Today greets the morning, and no date may be in a picture (shot-guard.mjs).
+// Monday 30 Nov 2026, 7:40 a.m. so Today greets the morning, and no date may be in a picture (shot-guard.mjs), except
+// the quarter days on the finished year plan, whose clock is held at 1 January.
 // NO RETOUCHING (22 Dec 2026): never cover, repaint or edit anything inside the app's screen. A store picture is a real
 // capture of the app; a frame, background or caption outside the screen is fine. If a real screen shows wording we do
 // not want in the store, use another real screen or state, and report the wording so it is fixed in the app. This script
@@ -24,9 +25,9 @@ if (!out || !device) { console.error('usage: capture.mjs <out dir> [preview url]
 fs.mkdirSync(out, { recursive: true });
 const b = await chromium.launch({ channel: 'chrome' });
 const got = [], missed = [];
-async function fresh() {
+async function fresh(time = '2026-11-30T07:40:00') {
   const ctx = await b.newContext({ ...device, isMobile: true, hasTouch: true, colorScheme: 'light' });
-  await ctx.clock.install({ time: new Date('2026-11-30T07:40:00') });
+  await ctx.clock.install({ time: new Date(time) });
   await ctx.addInitScript(() => localStorage.setItem('apm.preview.shots.v1', '1'));
   const p = await ctx.newPage(); await p.goto(U);
   await p.getByText('I already have an account').first().waitFor({ timeout: 60_000 });
@@ -88,13 +89,17 @@ await step('intake-carry', async () => {
 });
 
 // The sample account (Sam): the preview takes any email and any 6 digits.
-p = await fresh();
-await p.getByText('I already have an account').first().click();
-await p.getByText('Email me a 6-digit code').first().click();
-await p.getByLabel('Email address').fill('sam@example.com');
-await p.getByRole('button', { name: /Email me/ }).last().click();
-await p.getByLabel(/code/i).last().fill('123456');
-await p.getByText('Verify and continue').first().click(); await p.waitForTimeout(4000);
+async function sam(time) {
+  const p = await fresh(time);
+  await p.getByText('I already have an account').first().click();
+  await p.getByText('Email me a 6-digit code').first().click();
+  await p.getByLabel('Email address').fill('sam@example.com');
+  await p.getByRole('button', { name: /Email me/ }).last().click();
+  await p.getByLabel(/code/i).last().fill('123456');
+  await p.getByText('Verify and continue').first().click(); await p.waitForTimeout(4000);
+  return p;
+}
+p = await sam();
 // Today is shot at "Do this first": the one thing and the next, not the day's heading.
 await step('today', async () => { await p.getByText('Show my plan for today').first().click(); await p.waitForTimeout(1500); await scrollTo(p, 'DO THIS FIRST', 16); await shot(p, 'today'); });
 const page = (name, route, then) => step(name, async () => { await p.goto(U + route); await p.waitForTimeout(2500); if (then) await then(); await shot(p, name); });
@@ -110,11 +115,47 @@ await page('coach-session', '/apm', async () => {
   await p.getByText('Here’s the move').first().waitFor({ timeout: 15_000 });
   await scrollTo(p, 'Time. Work runs late', 120);
 });
+// The hard talk the day before it: the member's own words, the real engine's questions and its summary.
+p = await sam();
+await page('hard-talk', '/apm', async () => {
+  await p.getByText('Start coaching').first().click(); await p.waitForTimeout(1500);
+  for (const reply of ['I have to tell my co-founder the launch is moving.', 'Saying the new date out loud, without ten reasons first.', 'That she will think I stopped caring.']) {
+    await p.getByLabel('Your reply to APM').fill(reply);
+    await p.getByRole('button', { name: 'Send' }).first().click(); await p.waitForTimeout(1500);
+  }
+  await p.getByText('Here’s the move').first().waitFor({ timeout: 15_000 });
+  await scrollTo(p, 'I have to tell my co-founder', 120);
+});
 // The weekly debrief from its counted days down; the dated line above it stays out of the picture.
 await page('weekly-review', '/review', async () => { await p.getByText('days counted').first().waitFor({ timeout: 15_000 }); await scrollTo(p, 'days counted', 8); });
 // Goals and Life areas are not photographed: the app prints calendar dates all over both screens.
 // The finished run and its Undo (autopilotRun.json) must be on the screen: an empty "Done today" is no picture.
 await page('autopilot', '/settings/autopilot', async () => { await p.getByRole('button', { name: 'Undo', exact: true }).first().waitFor({ timeout: 15_000 }); });
+
+// The finished year plan: a real walk through every step of the session, on New Year's Day, then the one page the
+// app builds from those answers, shown from the first goal down (its four quarters, the daily habit, the weekly blocks).
+p = await sam('2027-01-01T07:40:00');
+await step('year-plan', async () => {
+  await p.goto(U + '/plan-year'); await p.waitForTimeout(2500);
+  const press = async (name) => { await p.getByRole('button', { name, exact: true }).last().click(); await p.waitForTimeout(700); };
+  const write = async (answers) => {
+    const fields = p.locator('input:visible, textarea:visible');
+    for (const [i, answer] of answers.entries()) await fields.nth(i).fill(answer);
+    await p.waitForTimeout(400);
+  };
+  await press('Start the session'); await press('Begin');
+  for (const answer of ['We shipped, and I kept my Saturday long run.', 'Evenings slipped into email.', 'Saying yes to every meeting.', 'A team that runs the week without me, and a half marathon.']) { await write([answer]); await press('Next'); }
+  for (const label of ['Urgent work crowded out the important work', 'I said yes to too much']) await p.getByText(label, { exact: true }).last().click();
+  await press('Next');
+  await write(['Hand the weekly operations to my team', 'So I can do the work only I can do']); await press('Next');
+  await write(['Write down how the week runs', 'A lead owns the Monday meeting', 'I am out of approvals under a day', 'The team runs a full month without me']); await press('Next');
+  await write(['Write down one thing only I know']); await press('Next');
+  await press('Next'); await press('No, that is my plan'); await press('Next'); await press('Next');
+  await press('Save my plan');
+  await p.getByText('Your one page.').first().waitFor({ timeout: 15_000 });
+  await scrollTo(p, /^Goal 1 ·/, 16);
+  await shot(p, 'year-plan', { planDates: true });
+});
 
 // The App Review account (Autopilot + Virtual AI Coach in the preview): the live voice call with Cindy Mercer. The
 // preview's call is a silent sample (no vendor, no audio); the screen is the app's.
