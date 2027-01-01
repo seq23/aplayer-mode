@@ -72,6 +72,7 @@ export type CoachStep =
   | 'offer_closure'
   | 'launch_sequence'
   | 'redirect_to_sequence'
+  | 'adults_only'
   | 'sequence_complete'
   | 'executive_review'
   | 'deferred_deep_work'
@@ -89,6 +90,8 @@ export interface CoachTurn {
   review?: ExecutiveReview;
   safety?: { level: SafetyLevel; signals: string[]; resources: SafetyResource[] };
   boundaryNote?: string;
+  /** The person said in chat they are under 18: the app shows the age words, and coaching is over. */
+  adultsOnly?: true;
   trackChallenges: string[];
   closeSession: boolean;
   modeRequest?: ModeRequest;

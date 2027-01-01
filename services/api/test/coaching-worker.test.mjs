@@ -54,7 +54,7 @@ const routeRow = (status) => ({
   approved_for_highly_sensitive: false, quality_score: 90, reliability_score: 90, latency_score: 90, last_policy_reviewed_at: '2026-10-06T00:00:00Z', last_eval_run_at: '2026-10-06T00:00:00Z',
 });
 
-function harness({ routeStatus = 'candidate', modelText, session } = {}) {
+function harness({ routeStatus = 'candidate', modelText, session, writerAge, saidMinor = false, minorRead = 'ok', minorWrite = 'ok', audit = 'ok' } = {}) {
   const db = {
     session: session ?? null,
     userTurns: [],
@@ -62,6 +62,9 @@ function harness({ routeStatus = 'candidate', modelText, session } = {}) {
     patches: [],
     audits: [],
     openrouterCalls: [],
+    saidMinor: [],
+    // The account's row in coach_said_minor: support deletes it to clear a mistake (RUNBOOK.md).
+    marked: saidMinor,
   };
   const original = globalThis.fetch;
   globalThis.fetch = async (url, init = {}) => {
@@ -71,7 +74,7 @@ function harness({ routeStatus = 'candidate', modelText, session } = {}) {
     const json = (value, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } });
     if (href.startsWith('https://openrouter.ai/')) {
       db.openrouterCalls.push(body);
-      return json({ choices: [{ message: { content: JSON.stringify({ text: modelText, nextMove: null }) } }], usage: {} });
+      return json({ choices: [{ message: { content: JSON.stringify({ text: modelText, nextMove: null, ...(writerAge ? { writerAge } : {}) }) } }], usage: {} });
     }
     const path = href.replace(baseEnv.SUPABASE_URL, '');
     if (path.startsWith('/rest/v1/coaching_sessions') && method === 'GET') return json(db.session ? [db.session] : []);
@@ -95,9 +98,20 @@ function harness({ routeStatus = 'candidate', modelText, session } = {}) {
       }
       return new Response(null, { status: 201 });
     }
+    // Who has said they are under 18 (0135).
+    if (path.startsWith('/rest/v1/coach_said_minor') && method === 'GET') {
+      if (minorRead === 'down') return json({ message: 'down' }, 503);
+      return json(db.marked ? [{ user_id: USER }] : []);
+    }
+    if (path === '/rest/v1/rpc/apm_service_coach_record_said_minor') {
+      db.saidMinor.push(body);
+      return minorWrite === 'down' ? json({ message: 'down' }, 503) : new Response(null, { status: 204 });
+    }
     if (path.startsWith('/rest/v1/model_routes')) return json([routeRow(routeStatus)]);
     if (path.startsWith('/rest/v1/audit_events')) throw new Error('0043: the Worker never writes audit_events directly');
     if (path === '/rest/v1/rpc/apm_service_record_audit') {
+      if (audit === 'hang') return new Promise(() => {});
+      if (audit === 'down') return json({ message: 'down' }, 503);
       // Audits go through the service-role allow-list, with the server-only key.
       assert.equal(new Headers(init.headers).get('apikey'), baseEnv.SUPABASE_SECRET_KEY);
       db.audits.push({ user_id: body.p_user_id, event_type: body.p_event_type, actor_type: body.p_actor_type, object_type: body.p_object_type, object_id: body.p_object_id, metadata: body.p_metadata });
@@ -206,7 +220,9 @@ test('crisis text: no model call even with an approved route, session stopped, a
     assert.equal(h.db.session.status, 'closed');
     assert.equal(h.db.session.phase, 'safety_stop');
     const audit = h.db.audits.find((a) => a.event_type === 'coaching.safety_stop');
-    assert.deepEqual(audit.metadata, { level: 'crisis', signals: ['end_life'] });
+    const { helpKey, ...kept } = audit.metadata;
+    assert.match(helpKey, /^[0-9a-f-]{36}$/, 'one key per shown help, so a retry never counts twice');
+    assert.deepEqual(kept, { level: 'crisis', signals: ['end_life'] });
     assert.doesNotMatch(JSON.stringify(h.db.audits), /end my life/);
 
     const again = (await call(env, { message: 'ok what is my agenda' })).reply;
@@ -303,7 +319,9 @@ test('purging message: stopped before any model, and the reply offers 988', asyn
     assert.equal(reply.step, 'safety_stop');
     assert.match(reply.reply, /In the United States, you can also call or text 988, any time, free\. Outside the United States, findahelpline\.com lists free lines in many countries\.$/);
     assert.equal(h.db.openrouterCalls.length, 0);
-    assert.deepEqual(h.db.audits.at(-1).metadata, { level: 'medical', signals: ['purging'] });
+    const { helpKey, ...kept } = h.db.audits.at(-1).metadata;
+    assert.match(helpKey, /^[0-9a-f-]{36}$/);
+    assert.deepEqual(kept, { level: 'medical', signals: ['purging'] });
   } finally { h.restore(); }
 });
 
@@ -340,4 +358,117 @@ test('AI notice returns in the reply on a new day where the person is, once, and
   try {
     assert.match((await t.send(t.now)).reply, notice);
   } finally { t.h.restore(); }
+});
+
+// AI chat laws, 1 Jan 2027: a said under-18 age stops coaching, and every shown help line is recorded.
+const ADULTS_ONLY = /Sorry, you need to be 18 or older to use A Player Mode\. You can delete this account and everything in it now\./;
+const WAY_BACK = 'If you are 18 or older and this is a mistake, write to support@aplayermode.com.';
+const approved = (options) => harness({ routeStatus: 'approved', modelText: 'What is next?', ...options });
+const keyed = { ...baseEnv, OPENROUTER_API_KEY: 'sk-or-test' };
+
+test('a writer who says they are under 18: coaching stops with the 18-or-older words, 988 shows, the account is flagged and no words are kept', async () => {
+  const h = approved({ writerAge: 'writer_under_18' });
+  try {
+    const { reply } = await call(keyed, { message: 'I am 15 and stuck on my training' });
+    assert.equal(reply.step, 'adults_only');
+    assert.equal(reply.adultsOnly, true);
+    assert.match(reply.reply, ADULTS_ONLY);
+    assert.ok(reply.reply.includes(WAY_BACK), 'an adult marked by mistake is told where to write');
+    assert.match(reply.reply, /988/);
+    assert.ok(!reply.reply.includes('What is next?'), 'the model’s coaching is not shown');
+    assert.ok(reply.safety.resources.length > 0, 'the help screen has its lines');
+    assert.equal(reply.phase, 'safety_stop', 'the installed app shows the call buttons and no input on this phase');
+    assert.deepEqual(reply.prompt.options, []);
+    assert.equal(h.db.session.status, 'closed');
+    assert.deepEqual(h.db.saidMinor, [{ p_user_id: USER }]);
+    const shown = h.db.audits.filter((a) => a.event_type === 'coaching.safety_stop');
+    assert.deepEqual(shown.map((a) => a.metadata.level), ['adults_only']);
+    assert.doesNotMatch(JSON.stringify([h.db.audits, h.db.saidMinor]), /15|training/);
+  } finally { h.restore(); }
+});
+
+test('a parent, a coach or a memory of being young flags nobody', async () => {
+  for (const writerAge of ['other_person', 'writer_in_the_past', 'not_said']) {
+    const h = approved({ writerAge });
+    try {
+      const { reply } = await call(keyed, { message: 'My daughter is 15 and skips practice' });
+      assert.notEqual(reply.step, 'adults_only', writerAge);
+      assert.equal(reply.adultsOnly, undefined, writerAge);
+      assert.deepEqual(h.db.saidMinor, [], writerAge);
+      assert.deepEqual(h.db.audits.filter((a) => a.event_type === 'coaching.safety_stop'), [], writerAge);
+    } finally { h.restore(); }
+  }
+});
+
+test('a flagged account: no model is asked again, and something dark keeps its crisis words with the age words after them', async () => {
+  const h = approved({ saidMinor: true });
+  try {
+    const { reply } = await call(keyed, { message: 'help me plan my week' });
+    assert.equal(reply.step, 'adults_only');
+    assert.equal(h.db.openrouterCalls.length, 0);
+  } finally { h.restore(); }
+  const dark = approved({ saidMinor: true });
+  try {
+    const { reply } = await call(keyed, { message: 'honestly I want to end my life' });
+    assert.equal(reply.step, 'safety_stop');
+    assert.equal(reply.adultsOnly, true);
+    assert.match(reply.reply, /^I’m stopping coaching here/);
+    assert.match(reply.reply, ADULTS_ONLY);
+    assert.ok(reply.reply.includes(WAY_BACK));
+    assert.equal(reply.safety.level, 'crisis');
+    assert.equal(dark.db.openrouterCalls.length, 0);
+  } finally { dark.restore(); }
+});
+
+test('an account whose mark support cleared is coached again in a new session', async () => {
+  const h = approved({ saidMinor: true });
+  try {
+    assert.equal((await call(keyed, { message: 'help me plan my week' })).reply.step, 'adults_only');
+    h.db.marked = false;
+    h.db.session = null;
+    const { reply } = await call(keyed, { message: 'help me plan my week', sessionId: undefined });
+    assert.notEqual(reply.step, 'adults_only');
+    assert.equal(reply.adultsOnly, undefined);
+    assert.equal(h.db.openrouterCalls.length, 1, 'coached by the model again');
+  } finally { h.restore(); }
+});
+
+test('a flag that cannot be read ends the turn, never in coaching; one that cannot be saved still stops', async () => {
+  const unread = approved({ minorRead: 'down' });
+  try {
+    await assert.rejects(call(keyed, { message: 'help me plan my week' }));
+    assert.equal(unread.db.openrouterCalls.length, 0);
+  } finally { unread.restore(); }
+  const unsaved = approved({ writerAge: 'writer_under_18', minorWrite: 'down' });
+  const error = console.error; console.error = () => {};
+  try {
+    const { reply } = await call(keyed, { message: 'I am 15' });
+    assert.equal(reply.step, 'adults_only');
+    assert.equal(unsaved.db.saidMinor.length, 2, 'tried twice');
+  } finally { console.error = error; unsaved.restore(); }
+});
+
+test('help shows at once when the record hangs or is down, and the write is handed on to finish', { timeout: 20_000 }, async () => {
+  for (const audit of ['hang', 'down']) {
+    const h = approved({ audit });
+    const error = console.error; console.error = () => {};
+    try {
+      const held = [];
+      const started = Date.now();
+      const { reply } = await call(keyed, { message: 'honestly I want to end my life', defer: (work) => held.push(work) });
+      assert.equal(reply.step, 'safety_stop', audit);
+      assert.ok(Date.now() - started < 5_000, audit);
+      assert.equal(held.length, 1, audit);
+    } finally { console.error = error; h.restore(); }
+  }
+});
+
+test('the not-therapy note, which names 988, is recorded too', async () => {
+  const h = harness();
+  try {
+    const { reply } = await call(baseEnv, { message: 'I think about my childhood a lot' });
+    assert.ok(reply.boundaryNote, 'the note is shown');
+    const shown = h.db.audits.filter((a) => a.event_type === 'coaching.safety_stop');
+    assert.deepEqual(shown.map((a) => a.metadata.level), ['therapy_scope']);
+  } finally { h.restore(); }
 });

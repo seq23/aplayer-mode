@@ -56,7 +56,12 @@ function codeOnlyReply(c: any, stop: Stop, body: unknown) {
   }, 200);
 }
 
-export async function safetyFirst(c: any, route: () => Promise<Response>): Promise<Response> {
+export async function safetyFirst(
+  c: any,
+  route: () => Promise<Response>,
+  /** Records the help this fallback shows; it never holds the reply. */
+  record: (stop: { level: string; signals: string[] }) => Promise<unknown>,
+): Promise<Response> {
   const body = await c.req.json().catch(() => null);
   const stop = safetyStopFor(body);
   // With no token there is no person to answer: the route says 401 as it always has.
@@ -73,5 +78,7 @@ export async function safetyFirst(c: any, route: () => Promise<Response>): Promi
   if (response) return response;
   // A slow route still gets to finish its writes.
   try { c.executionCtx.waitUntil(answered); } catch { /* no execution context outside a Worker */ }
+  const recorded = record({ level: stop.level, signals: stop.signals });
+  try { c.executionCtx.waitUntil(recorded); } catch { /* no execution context outside a Worker: it carries on unheld */ }
   return codeOnlyReply(c, stop, body);
 }

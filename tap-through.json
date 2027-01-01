@@ -94,6 +94,10 @@
           "id": "settings"
         },
         {
+          "see": "How we handle a crisis",
+          "id": "settings-crisis"
+        },
+        {
           "sweep": true
         }
       ]

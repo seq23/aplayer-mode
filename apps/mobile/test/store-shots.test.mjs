@@ -142,6 +142,17 @@ test('a picture with a date, a price or a demo mark on the screen is refused, an
   for (const text of ['Run a 10K in 12 weeks', '6 of 7 days counted (86%)', 'You may 1 day skip', 'Call or text 988', '7:40 AM', 'Dec 3:00', 'Carpool swap is due tomorrow', 'march 5 miles']) assert.equal(code(text), null, text);
 });
 
+test('only the finished year plan may show its quarter days, and it still may not show a price or a demo mark', async () => {
+  const { shotProblem } = await import('../scripts/store-shots/shot-guard.mjs');
+  const plan = ['Goal 1 · Career', 'Quarter 1 · to Apr 1'];
+  assert.equal(shotProblem(plan)?.code, 'DATE');
+  assert.equal(shotProblem(plan, { planDates: true }), null);
+  assert.equal(shotProblem([...plan, '$40k a month'], { planDates: true })?.code, 'PRICE');
+  assert.equal(shotProblem([...plan, 'Dentist (sample)'], { planDates: true })?.code, 'DEMO_TEXT');
+  const script = await readFile(new URL('../scripts/store-shots/capture.mjs', import.meta.url), 'utf8');
+  assert.deepEqual([...script.matchAll(/shot\(p, '([a-z-]+)', \{ planDates: true \}\)/g)].map((m) => m[1]), ['year-plan']);
+});
+
 test('the easy-start picture is refused while the crisis card is on the screen, and it is taken on a later question', async () => {
   const { shotProblem } = await import('../scripts/store-shots/shot-guard.mjs');
   assert.equal(shotProblem(['Easy taps', 'Call 988'], { noCrisisCard: true })?.code, 'CRISIS_CARD');

@@ -55,6 +55,7 @@ import { coachAccessTier } from '../../src/billing/access';
 import { useLifeGraph } from '../../src/state/lifeGraph';
 import { useSession } from '../../src/state/session';
 import { useDraft } from '../../src/state/useDraft';
+import { AGE_GATE } from '../../src/content/consent';
 import { coachEngineLine } from '../../src/content/coachEngine';
 import { AI_REMINDER_LINE, useAiReminders } from '../../src/state/aiReminder';
 
@@ -416,6 +417,10 @@ export default function ApmScreen() {
               <Label tone="danger">Support right now</Label>
               <SafetyResources level={safety.level} resources={safety.resources} />
             </Card>
+          ) : null}
+
+          {last?.adultsOnly ? (
+            <Button label={AGE_GATE.deleteAccount} variant="danger" onPress={() => router.push('/settings/privacy/export-delete')} />
           ) : null}
 
           {awaitingOptions ? (

@@ -1,3 +1,4 @@
+import { COACH_ADULTS_ONLY_REPLY } from '@apm/policy';
 // Copy for the 18+ confirmation and the consumer health data consent (owner, 8 Oct 2026).
 // Plain words, accurate to what the app collects (packages/planning/src/intake/healthData.ts),
 // no medical claims. The full text is public/privacy/consumer-health/index.html.
@@ -10,7 +11,7 @@ export const AGE_GATE = {
   under: "I'm under 18",
   underTitle: 'A Player Mode is for adults',
   underBody: 'Sorry, you need to be 18 or older to use A Player Mode, so we cannot set up an account for you.',
-  underAccountBody: 'Sorry, you need to be 18 or older to use A Player Mode. You can delete this account and everything in it now.',
+  underAccountBody: COACH_ADULTS_ONLY_REPLY,
   deleteAccount: 'Delete my account',
   back: 'I made a mistake, go back',
 } as const;

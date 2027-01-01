@@ -340,14 +340,14 @@ test('the coach listing check fails on a wrong coach price, a yearly bundle and 
   assert.deepEqual(await coachListingProblems(bad), ['Virtual AI Coach: price missing or wrong', 'bundle: price missing or wrong', 'a yearly bundle is sold', 'says "annual" (the app says "yearly")']);
   assert.match('Coach like BetterUp', RIVALS);
 });
-test('the store shots lead with the idea, then the AI coach and a live call, on both stores', async () => {
+test('the store shots lead with the idea, then a live call, the year plan and the AI coach, on both stores', async () => {
   const board = JSON.parse(await readFile(new URL('../scripts/store-shots/storyboard.json', import.meta.url), 'utf8'));
   for (const set of [board.appstore, board.play]) {
     assert.match(set[0].head, /executive team/);
-    // The first picture shows today's one thing, the second the coaching itself, the third the live call.
-    assert.deepEqual(set.slice(0, 3).map((s) => s.screen), ['today', 'coach-session', 'live-call']);
+    // Her approved order (1 Jan 2027): today's one thing, the live call, the year plan, then the text coach.
+    assert.deepEqual(set.slice(0, 4).map((s) => s.screen), ['today', 'live-call', 'year-plan', 'coach-session']);
   }
-  assert.deepEqual(listing.screenshots.slice(1, 3).map((s) => s.scene), ['coach-session', 'live-call']);
+  assert.deepEqual(listing.screenshots.slice(1, 4).map((s) => s.scene), ['live-call', 'year-plan', 'coach-session']);
 });
 
 // The paste gate (scripts/store-listing-ready.mjs): the listings sell live calls only while production serves them.

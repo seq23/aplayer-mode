@@ -27,6 +27,16 @@ The one review account (`appreview@aplayermode.com`, `APP_REVIEW_EMAIL` in `serv
 
 **Now (24 Dec 2026):** on, with the 6-digit code given to App Review, and no end date. Moving to the 16-character code waits for a submission whose build has the wider box.
 
+## A person marked under 18 by mistake
+
+A chat message that reads as "I am under 18" marks the account: chat and live calls stop for good. The reply gives support@aplayermode.com. Only support clears a mark, never the person in chat.
+
+1. Confirm the account: the request comes from that account's own email address.
+2. In the Supabase SQL editor (project `klzbnchgoqmnwsgolwoe`), delete its one row, with their address in place of `ADDRESS`:
+   `delete from public.coach_said_minor where user_id = (select id from auth.users where lower(email) = lower('ADDRESS'));`
+   It must report 1 row. 0 means that address has no mark: check the address; change nothing else.
+3. Reply: tell them to open the coach and tap **Start a new session**. The yearly help count keeps its number.
+
 ## Named stops
 
 ### Stripe account for A Player Mode (owner)

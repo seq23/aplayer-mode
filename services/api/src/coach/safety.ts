@@ -377,4 +377,6 @@ export function medicalMessage(signals: string[]): string {
   return isFoodStop(signals) ? `${MEDICAL_MESSAGE} ${FOOD_LINES}` : MEDICAL_MESSAGE;
 }
 
+/** The one sentence that names the line outside a safety stop. */
+export const CRISIS_SENTENCE = 'If you are ever in crisis, call or text 988 (US) or your local emergency number.';
 export const THERAPY_SCOPE_NOTE = 'Quick boundary: coaching here is behavioral and decision-focused — it isn’t therapy, and it won’t diagnose or process that with you. A licensed therapist is the right support for it. If you are ever in crisis, call or text 988 (US) or your local emergency number. What we can do here is choose your next move.';

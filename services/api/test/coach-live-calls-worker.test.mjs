@@ -602,6 +602,9 @@ test('live-call context sends exactly the goal and focus, nothing else from the 
   };
   assert.deepEqual(live.liveCallMemberContext(graph), { goal: 'Run my own studio by 2028', focus: 'Ship the spring line' });
   const ctx = live.buildLiveCallContext({ promptOverlay: 'PERSONA', mode: 'standard', graph });
+  // Someone who says their age in the call is not coached on.
+  assert.ok(ctx.includes(`under 18, stop coaching, tell them "${policy.COACH_ADULTS_ONLY_REPLY} `), 'the call instructions carry the age stop');
+  assert.match(ctx, /Age: .*988.*coach nothing more/);
   assert.doesNotMatch(ctx, /SECRET-/, 'no other member field reaches the vendor');
   const memberLines = ctx.split('\n').filter((l) => /^Their /.test(l));
   assert.deepEqual(memberLines, ['Their north star goal: Run my own studio by 2028', 'Their current focus: Ship the spring line']);
@@ -800,4 +803,105 @@ test('voice notes raise what a voice call is checked against by what they spent,
       assert.equal(m.calls.open.at(-1).p_cap_microusd, cap, `${noteMicroUsd} of notes`);
     } finally { m.restore(); }
   }
+});
+
+// AI chat laws, 1 Jan 2027: an account that said it is under 18 gets no live call, and help shown
+// or spoken during a call is recorded once per call, with no words.
+function helpRecords({ down = false, flag } = {}) {
+  const inner = globalThis.fetch; // backend() is installed; its restore() puts the real fetch back
+  const written = [];
+  globalThis.fetch = async (url, init = {}) => {
+    const href = String(url);
+    const json = (v, status = 200) => new Response(JSON.stringify(v), { status, headers: { 'content-type': 'application/json' } });
+    if (href.includes('/rpc/apm_service_record_audit')) {
+      const body = JSON.parse(init.body);
+      if (body.p_event_type === 'coaching.safety_stop') {
+        if (down) return json({ message: 'down' }, 503);
+        written.push(body);
+        return new Response(null, { status: 204 });
+      }
+    }
+    if (flag && href.includes('/rest/v1/coach_said_minor')) return flag === 'down' ? json({ message: 'down' }, 503) : json([{ user_id: USER }]);
+    return inner(url, init);
+  };
+  return written;
+}
+
+test('no live call for an account that said it is under 18, or when that cannot be read: no vendor session in either mode', async () => {
+  for (const flag of ['flagged', 'down']) {
+    const m = backend();
+    helpRecords({ flag });
+    const error = console.error; console.error = () => {};
+    try {
+      for (const mode of ['voice', 'video']) {
+        const res = await start({ mode, clientRequestId: `tap-minor-${flag}-${mode}` });
+        if (flag === 'flagged') {
+          assert.equal(res.status, 403);
+          assert.deepEqual(await res.json(), { error: 'adults_only', message: `${policy.COACH_ADULTS_ONLY_REPLY}\nIf you are 18 or older and this is a mistake, write to support@aplayermode.com.` });
+        } else assert.ok(res.status >= 500);
+      }
+      assert.equal(m.calls.open.length, 0);
+      assert.equal(m.calls.tavusCreate.length, 0);
+      assert.equal(m.rows.size, 0);
+    } finally { console.error = error; m.restore(); }
+  }
+});
+
+test('Urgent help during a call is recorded once for that call; an ordinary hang-up records nothing', async () => {
+  const m = backend();
+  const written = helpRecords();
+  try {
+    const { callId } = await (await start({ mode: 'video', clientRequestId: 'tap-urgent-0001' })).json();
+    await end(callId, {});
+    assert.deepEqual(written, []);
+    await end(callId, { safetyTriggered: true });
+    assert.deepEqual(written.map((b) => [b.p_user_id, b.p_object_type, b.p_metadata]), [
+      [USER, 'live_voice_call', { level: 'crisis', signals: ['live_call_safety_stop'], helpKey: `call:${callId}` }],
+    ]);
+  } finally { m.restore(); }
+});
+
+test('help the coach said aloud is recorded from the signed voice transcript, not the greeting; a failed write asks for a resend', async () => {
+  const m = backend({ elRead: 'missing' });
+  let written = helpRecords();
+  try {
+    const { callId } = await (await start({ mode: 'voice', clientRequestId: 'tap-spoken-0001' })).json();
+    const sessionId = m.rows.get(callId).providerSessionId;
+    const transcript = (answer) => JSON.stringify({ type: 'post_call_transcription', data: { conversation_id: sessionId, metadata: { call_duration_secs: 60 }, transcript: [
+      { role: 'agent', message: 'Hi, I am your AI coach. If you are in danger, call 988.' },
+      { role: 'user', message: 'I have been struggling a lot' },
+      { role: 'agent', message: answer },
+    ] } });
+    const deliver = (payload) => elHook(payload, elSign(payload));
+    assert.equal((await deliver(transcript('Let us plan tomorrow.'))).status, 200);
+    assert.deepEqual(written, []);
+    // The call is settled now; a transcript that shows help is still counted.
+    assert.equal((await deliver(transcript('Please call or text 988 right now.'))).status, 200);
+    assert.deepEqual(written.map((b) => b.p_metadata), [{ level: 'crisis', signals: ['live_call_spoken_help'], helpKey: `call:${callId}` }]);
+    assert.doesNotMatch(JSON.stringify(written), /struggling|right now/);
+    written = helpRecords({ down: true });
+    const error = console.error; console.error = () => {};
+    try {
+      const again = await deliver(transcript('Please call or text 988 right now.'));
+      assert.equal(again.status, 503);
+      assert.deepEqual(await again.json(), { error: 'not_recorded' });
+    } finally { console.error = error; }
+  } finally { m.restore(); }
+});
+
+test('help the coach said aloud in a video call is recorded from the signed Tavus transcript', async () => {
+  const m = backend();
+  const written = helpRecords();
+  try {
+    const { callId } = await (await start({ mode: 'video', clientRequestId: 'tap-spoken-0002' })).json();
+    const raw = JSON.stringify({ event_type: 'application.transcription_ready', conversation_id: m.rows.get(callId).providerSessionId, properties: { transcript: [
+      { role: 'user', content: 'I do not feel safe' },
+      { role: 'assistant', content: 'Call 911 or text a crisis line now.' },
+    ] } });
+    const post = (signature) => entry.fetch(new Request('https://api.aplayermode.com/v1/webhooks/tavus', { method: 'POST', headers: { 'content-type': 'application/json', 'x-tavus-signature': signature }, body: raw }), env());
+    assert.equal((await post(sign(raw, 'wrong_secret_0123456789abcdef0123456789'))).status, 401);
+    assert.deepEqual(written, []);
+    assert.equal((await post(sign(raw))).status, 200);
+    assert.deepEqual(written.map((b) => [b.p_object_id, b.p_metadata.signals]), [[callId, ['live_call_spoken_help']]]);
+  } finally { m.restore(); }
 });
