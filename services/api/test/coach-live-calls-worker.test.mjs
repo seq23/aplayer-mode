@@ -57,11 +57,11 @@ const env = (over = {}) => ({
 });
 
 /** In-memory stand-in for the 0112 RPCs (their SQL is proven in coach-live-calls-db.test.mjs) plus the vendors. */
-function backend({ coachingInterview, notice = true, entitled = true, tavusCreate = 200, tavusCreateMessage = '', tavusRead = 'ended', elRead = 'done', spentMicroUsd = 0, drawSpentMicroUsd = 0, balance = 3600, otherOpen = [], paying = false, agentBursting, isBurst = false } = {}) {
+function backend({ coachingInterview, notice = true, entitled = true, tavusCreate = 200, tavusCreateMessage = '', tavusRead = 'ended', elRead = 'done', spentMicroUsd = 0, drawSpentMicroUsd = 0, balance = 3600, otherOpen = [], paying = false, agentBursting, agentSeconds = 600, isBurst = false } = {}) {
   const calls = { notice: [], noticeAccept: [], reserve: [], closing: [], tavusCreate: [], tavusEnd: [], tavusGet: [], elSigned: [], elGet: [], open: [], settle: [], attach: [] };
   const rows = new Map();
   // Another member's call already open on a vendor (0114's account-wide limit counts it).
-  for (const [i, o] of otherOpen.entries()) rows.set(`other-${i}`, { callId: `other-${i}`, userId: `00000000-0000-4000-8000-0000000000b${i}`, provider: o.provider, mode: o.provider === 'tavus' ? 'video' : 'voice', status: o.status ?? 'active', reserve: 0, clientRequestId: `other-req-${i}` });
+  for (const [i, o] of otherOpen.entries()) rows.set(`other-${i}`, { callId: `other-${i}`, userId: `00000000-0000-4000-8000-0000000000b${i}`, provider: o.provider, mode: o.provider === 'tavus' ? 'video' : 'voice', status: o.status ?? 'active', reserve: o.reserve ?? 0, clientRequestId: `other-req-${i}` });
   let convSeq = 0;
   const original = globalThis.fetch;
   globalThis.fetch = async (url, init = {}) => {
@@ -89,7 +89,7 @@ function backend({ coachingInterview, notice = true, entitled = true, tavusCreat
         ] });
     }
     // ---- ElevenLabs
-    if (href.startsWith('https://api.elevenlabs.io/v1/convai/agents/')) return json({ conversation_config: { conversation: { max_duration_seconds: 600 } }, ...(agentBursting === undefined ? {} : { platform_settings: { call_limits: { bursting_enabled: agentBursting } } }) });
+    if (href.startsWith('https://api.elevenlabs.io/v1/convai/agents/')) return json({ conversation_config: { conversation: { max_duration_seconds: agentSeconds } }, ...(agentBursting === undefined ? {} : { platform_settings: { call_limits: { bursting_enabled: agentBursting } } }) });
     if (href.startsWith('https://api.elevenlabs.io/v1/convai/conversation/token')) {
       calls.elSigned.push(href);
       convSeq += 1;
@@ -139,7 +139,7 @@ function backend({ coachingInterview, notice = true, entitled = true, tavusCreat
       const drawHold = body.p_draw_provider ? body.p_max_seconds * body.p_draw_microusd_per_second : 0;
       if (body.p_draw_provider) {
         const drawInFlight = [...rows.values()].filter((r) => r.status !== 'settled').reduce((a, r) => a + (r.provider === body.p_draw_provider ? r.reserve : 0) + (r.drawProvider === body.p_draw_provider ? r.drawHold : 0), 0);
-        if (drawSpentMicroUsd + drawInFlight + drawHold + body.p_draw_floor_microusd > body.p_draw_cap_microusd) return json({ opened: false, replayed: false, reason: 'provider_cap', capProvider: body.p_draw_provider, spentMicroUsd: drawSpentMicroUsd });
+        if (drawSpentMicroUsd + drawInFlight + drawHold + body.p_draw_floor_microusd > body.p_draw_cap_microusd) return json({ opened: false, replayed: false, reason: 'provider_cap', capProvider: body.p_draw_provider, spentMicroUsd: drawSpentMicroUsd, inFlightMicroUsd: drawInFlight });
       }
       const heldHere = [...rows.values()].filter((r) => r.status !== 'settled' && r.drawProvider === body.p_provider).reduce((a, r) => a + r.drawHold, 0);
       const inFlight = [...rows.values()].filter((r) => r.provider === body.p_provider && r.status !== 'settled').reduce((a, r) => a + r.reserve, 0);
@@ -535,19 +535,37 @@ test('a month that is used up says when calls reopen; money only held by open ca
   body = await refused({ spentMicroUsd: 4_000_000, paying: 'down' }, 'voice');
   assert.match(body.message, /^Live calls are full right now\./);
 
-  // Video's ElevenLabs voice is used up for the month, and a voice call still fits.
-  body = await refused({ drawSpentMicroUsd: 4_000_000 - floor }, 'video');
-  assert.equal(body.message, `Video calls are full for this month and ${reopens} No minutes were used. Try a voice call, or use text coaching.`);
+  // Video: no date, ever. Voice is offered while a voice call's own hold (900 s here) still fits.
+  const now = 'Video calls are full right now, and no minutes were used.';
+  const offered = `${now} Try a voice call, or use text coaching.`;
+  const textOnly = `${now} Text coaching keeps working.`;
+  body = await refused({ drawSpentMicroUsd: 4_000_000 - oneCall }, 'video');
+  assert.equal(body.message, offered);
   assert.equal(body.fallback, 'voice');
 
   // Not even one voice call is left: none is offered.
-  body = await refused({ drawSpentMicroUsd: 4_000_000 - floor + 1 }, 'video');
-  assert.equal(body.message, `Video calls are full for this month and ${reopens} No minutes were used. Text coaching keeps working.`);
+  body = await refused({ drawSpentMicroUsd: 4_000_000 - oneCall + 1 }, 'video');
+  assert.equal(body.message, textOnly);
   assert.equal(body.fallback, undefined);
 
-  // Tavus's own limit runs over a rolling 31 days: no calendar date for it.
+  // The money is there but an open call holds it: a voice call would be refused, so none is offered.
+  body = await refused({ drawSpentMicroUsd: 4_000_000 - oneCall, otherOpen: [{ provider: 'elevenlabs', reserve: 1 }] }, 'video');
+  assert.equal(body.message, textOnly);
+  assert.equal(body.fallback, undefined);
+
+  // An agent allowed to run longer than any call can be held for takes no voice call at all.
+  body = await refused({ drawSpentMicroUsd: 4_000_000 - oneCall - 50_000, agentSeconds: 901 }, 'video');
+  assert.equal(body.fallback, undefined);
+
+  // Both video limits full: the database names only ElevenLabs, and Tavus's runs over 31 rolling
+  // days, so no date is promised.
+  body = await refused({ drawSpentMicroUsd: 4_000_000, spentMicroUsd: 6_000_000 }, 'video');
+  assert.equal(body.message, textOnly);
+
+  // Tavus's own limit alone: ElevenLabs had room, so voice is offered, with no date.
   body = await refused({ spentMicroUsd: 6_000_000 }, 'video');
-  assert.match(body.message, /^Video calls are full right now/);
+  assert.equal(body.message, offered);
+  assert.equal(body.fallback, 'voice');
 });
 
 test('Tavus Starter runs one stream: a second member tapping video gets voice, and no vendor session is made', async () => {

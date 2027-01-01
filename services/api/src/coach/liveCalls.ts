@@ -130,9 +130,10 @@ interface OpenResult {
   capProvider?: LiveCallProvider['id'];
   /** What that vendor's limit has already spent this window. */
   spentMicroUsd?: number;
-  /** Set by openCall when the month is used up: the day calls reopen, and whether voice still fits. */
+  /** Set by openCall: the day voice calls reopen when the month is used up; for a refused video call, the ElevenLabs money left for a voice call. */
   reopens?: string;
-  voiceFits?: boolean;
+  inFlightMicroUsd?: number;
+  voiceRoomMicroUsd?: number;
 }
 
 export type FinishOutcome =
@@ -247,6 +248,14 @@ export function voiceFallbackFloorMicroUsd(): number {
   return (longest + (liveCallProviderById('tavus')?.unseenSessionWorstSeconds ?? 0)) * (voice?.microUsdPerSecond ?? 0);
 }
 
+/** Whether a voice call's own hold (its length, or the agent's if longer) fits in the money left. */
+async function voiceCallFits(env: ApiEnv, personaId: CoachPersonaId, maxSeconds: number, roomMicroUsd: number, fetcher: typeof fetch): Promise<boolean> {
+  const voice = liveCallProviderById('elevenlabs');
+  if (!voice?.vendorSettings) return false;
+  const seconds = (await voice.vendorSettings(env, personaId, fetcher)).maxSeconds ?? LIVE_CALL_VENDOR_MAX_SECONDS;
+  return seconds <= LIVE_CALL_VENDOR_MAX_SECONDS && Math.max(maxSeconds, seconds) * voice.microUsdPerSecond <= roomMicroUsd;
+}
+
 async function openCall(env: ApiEnv, args: { callId: string; userId: string; provider: LiveCallProvider; personaId: CoachPersonaId; clientRequestId: string; maxSeconds: number; vendorSeconds: number; bursting: boolean }): Promise<OpenResult> {
   // 0114: the account-wide open-call limit (Tavus Starter: one video stream) under the vendor lock.
   // 0115: a call that also spends on a second vendor (video speaks through ElevenLabs) is held on
@@ -281,13 +290,15 @@ async function openCall(env: ApiEnv, args: { callId: string; userId: string; pro
   // Calls are full for the rest of the month only when what is already SPENT leaves no room for this
   // call at its single price; money merely held by open calls comes back. Unread payers claim nothing.
   const limited = opened.capProvider ?? args.provider.id;
-  if (opened.reason !== 'provider_cap' || limited !== 'elevenlabs' || !budget?.checked) return opened;
-  const need = opened.capProvider && draws
-    ? args.maxSeconds * draws.microUsdPerSecond + voiceFallbackFloorMicroUsd()
-    : Math.max(args.maxSeconds, args.provider.minBilledSeconds, args.vendorSeconds) * args.provider.microUsdPerSecond;
+  if (opened.reason !== 'provider_cap' || limited !== 'elevenlabs') return opened;
   const left = cap('elevenlabs') - Number(opened.spentMicroUsd);
+  // Video gets no date: the database names only the first full limit, so Tavus's own may be full too.
+  // What is left after open calls' holds decides whether a voice call can be offered instead.
+  if (draws) return { ...opened, voiceRoomMicroUsd: left - Number(opened.inFlightMicroUsd ?? 0) };
+  if (!budget?.checked) return opened;
+  const need = Math.max(args.maxSeconds, args.provider.minBilledSeconds, args.vendorSeconds) * args.provider.microUsdPerSecond;
   if (!(need > left)) return opened;
-  return { ...opened, reopens: nextMonthFirst(new Date()), voiceFits: voiceFallbackFloorMicroUsd() <= left };
+  return { ...opened, reopens: nextMonthFirst(new Date()) };
 }
 
 /** "February 1": the ElevenLabs limit is a UTC calendar month (0128). */
@@ -423,23 +434,23 @@ export async function startLiveCall(input: {
     // (provider_busy): no vendor session was created, nothing is reserved, voice is offered.
     if (opened.reason === 'provider_cap' || opened.reason === 'provider_busy') {
       if (opened.reopens) {
-        const video = input.callMode === 'video';
         return {
           ok: false,
           status: 429,
-          error: video ? 'live_video_capacity' : 'live_voice_capacity',
-          message: video
-            ? `Video calls are full for this month and reopen on ${opened.reopens}. No minutes were used. ${opened.voiceFits ? 'Try a voice call, or use text coaching.' : 'Text coaching keeps working.'}`
-            : `Live calls are full for this month and reopen on ${opened.reopens}. Text coaching keeps working, and no minutes were used.`,
-          ...(video && opened.voiceFits ? { fallback: 'voice' as const } : {}),
+          error: 'live_voice_capacity',
+          message: `Live calls are full for this month and reopen on ${opened.reopens}. Text coaching keeps working, and no minutes were used.`,
         };
       }
+      const video = input.callMode === 'video';
+      const offerVoice = video && (opened.voiceRoomMicroUsd === undefined || await voiceCallFits(env, persona, maxSeconds, opened.voiceRoomMicroUsd, fetcher));
       return {
         ok: false,
         status: 429,
-        error: input.callMode === 'video' ? 'live_video_capacity' : 'live_voice_capacity',
-        message: input.callMode === 'video' ? 'Video calls are full right now, and no minutes were used. Try a voice call, or use text coaching.' : 'Live calls are full right now. Text coaching keeps working, and no minutes were used.',
-        ...(input.callMode === 'video' ? { fallback: 'voice' as const } : {}),
+        error: video ? 'live_video_capacity' : 'live_voice_capacity',
+        message: video
+          ? `Video calls are full right now, and no minutes were used. ${offerVoice ? 'Try a voice call, or use text coaching.' : 'Text coaching keeps working.'}`
+          : 'Live calls are full right now. Text coaching keeps working, and no minutes were used.',
+        ...(offerVoice ? { fallback: 'voice' as const } : {}),
       };
     }
     return { ok: false, status: 409, error: 'call_in_progress', message: 'Your last call is still closing. Try again in a few seconds.' };
