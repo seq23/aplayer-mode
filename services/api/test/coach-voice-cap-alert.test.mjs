@@ -143,8 +143,7 @@ test('the shorter call warns too, with the reopen date read from the records and
   assert.ok(mail.text.includes(`Refused now. They reopen on ${NEXT_MONTH} (UTC).`), mail.text);
   assert.ok(mail.text.includes(`This month's recorded use drops off on ${NEXT_MONTH} (UTC).`), mail.text);
   assert.match(mail.text, /Buying ElevenLabs credit does not reopen these calls; this is the app's own limit\./);
-  assert.match(mail.text, /The limit stays as you set it\./);
-  assert.match(mail.text, /No coach voice notes are on record this month\.\nThe real ElevenLabs balance is not read\./);
+  assert.match(mail.text, /No coach voice notes are on record this month\.\nElevenLabs balance: about \$[0-9.]+\./);
   assert.doesNotMatch(mail.text, /31 days/);
   assert.doesNotMatch(mail.text, NO_ADVICE);
   assert.doesNotMatch(mail.text, /\$9|couldn't check|@example\.test|00000000-0000/i);
