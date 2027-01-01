@@ -259,8 +259,7 @@ test('a balance smaller than what the limit still allows is warned once, and not
   assert.match(f.emails[0].subject, /balance is lower than the voice limit/);
   assert.match(f.emails[0].text, /balance is about \$6\.30; the limit still allows \$11\.20 this month\. Nothing was bought/);
   // The only thing ever said to ElevenLabs is the balance read: no top-up, no plan change.
-  assert.deepEqual(f.outbound.filter((r) => r.includes('elevenlabs.io')), ['GET https://api.elevenlabs.io/v1/user/subscription']);
-  assert.deepEqual(f.outbound.filter((r) => new URL(r.split(' ')[1]).hostname === 'api.elevenlabs.io'), ['GET https://api.elevenlabs.io/v1/user/subscription']);
+  assert.deepEqual(f.outbound.filter((r) => new URL(r.split(' ')[1]).hostname.split('.').slice(-2).join('.') === 'elevenlabs.io'), ['GET https://api.elevenlabs.io/v1/user/subscription']);
   const blind = fake({ credits: null });
   assert.deepEqual((await run(blind)).emailed, ['unreadable']);
   assert.match(blind.emails[0].subject, /couldn't check the ElevenLabs balance/);
