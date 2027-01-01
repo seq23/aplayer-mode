@@ -598,8 +598,8 @@ test('live-call context sends exactly the goal and focus, nothing else from the 
   assert.deepEqual(live.liveCallMemberContext(graph), { goal: 'Run my own studio by 2028', focus: 'Ship the spring line' });
   const ctx = live.buildLiveCallContext({ promptOverlay: 'PERSONA', mode: 'standard', graph });
   // Someone who says their age in the call is not coached on.
-  assert.ok(ctx.includes(`under 18, stop coaching, tell them "${policy.COACH_ADULTS_ONLY_REPLY} `), 'the call instructions carry the age stop');
-  assert.match(ctx, /Age: .*988.*coach nothing more/);
+  assert.ok(ctx.includes(`under 18, stop coaching and tell them "${policy.COACH_ADULTS_ONLY_REPLY}"`), 'the call instructions carry the age stop');
+  assert.match(ctx, /Age: .*safety stop above.*coach nothing more/);
   assert.doesNotMatch(ctx, /SECRET-/, 'no other member field reaches the vendor');
   const memberLines = ctx.split('\n').filter((l) => /^Their /.test(l));
   assert.deepEqual(memberLines, ['Their north star goal: Run my own studio by 2028', 'Their current focus: Ship the spring line']);
@@ -837,6 +837,22 @@ test('help the coach said aloud is recorded from the signed voice transcript, no
       assert.equal(again.status, 503);
       assert.deepEqual(await again.json(), { error: 'not_recorded' });
     } finally { console.error = error; }
+  } finally { m.restore(); }
+});
+
+test('a coach who says the age words it was told to say is not counted as crisis help', async () => {
+  const m = backend({ elRead: 'missing' });
+  const written = helpRecords();
+  try {
+    const { callId } = await (await start({ mode: 'voice', clientRequestId: 'tap-spoken-0003' })).json();
+    const ageLine = live.buildLiveCallContext({ promptOverlay: 'PERSONA', mode: 'standard', graph: {} }).split('\n').find((line) => line.startsWith('Age: '));
+    const told = ageLine.match(/tell them "([^"]+)"/)[1];
+    const payload = JSON.stringify({ type: 'post_call_transcription', data: { conversation_id: m.rows.get(callId).providerSessionId, metadata: { call_duration_secs: 30 }, transcript: [
+      { role: 'user', message: 'I am fifteen' },
+      { role: 'agent', message: `${told} Goodbye.` },
+    ] } });
+    assert.equal((await elHook(payload, elSign(payload))).status, 200);
+    assert.deepEqual(written, []);
   } finally { m.restore(); }
 });
 
