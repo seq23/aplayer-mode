@@ -609,6 +609,14 @@ test('worker: tool preview creates zero records/media/LLM calls, enforces mode l
     assert.equal(h.state.audits[0].p_event_type, 'coaching.safety_stop');
     assert.equal(JSON.stringify(h.state.audits[0]).includes('tonight'), false, 'safety audit never stores user words');
 
+    // The not-therapy note names 988, so showing it is recorded too.
+    const scoped = await (await h.req('/v1/apm/coach/executive-review/tool', {
+      tool: 'first_principles', assumption: 'My childhood taught me every pilot has to be perfect',
+    })).json();
+    assert.ok(scoped.boundaryNote);
+    assert.equal(h.state.audits.length, 2);
+    assert.equal(h.state.audits[1].p_metadata.level, 'therapy_scope');
+
     // Cross-account reference -> 404
     const foreignRes = await h.req('/v1/apm/coach/executive-review/tool', {
       tool: 'expert_panel',

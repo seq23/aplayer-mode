@@ -154,6 +154,8 @@ export interface CoachReplyView {
   sessionId: string;
   mode: OperatingModeKey;
   phase: 'exploring' | 'closure_offered' | 'morning_sequence' | 'closed' | 'safety_stop';
+  /** The account said it is under 18: coaching has stopped; only help, the age words and deletion remain. */
+  adultsOnly?: boolean;
   step: string;
   engine: 'scripted' | 'model';
   /** A model was asked, even if its answer was not used: the scripted label then never says no model saw the words. */

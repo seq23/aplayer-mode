@@ -34,7 +34,7 @@ const stubs = {
     ${fns('fetchTodayState fetchProductPlan requestDeletion exportMyData completeLifeOsItem createLifeOsItem createLifeRelationship persistActionCompletion installIntake persistOperatingMode updateLifeOsItem updateLifeRelationship')}`,
   partnerRef: `export const forgetPartnerRef = () => {};`,
   theme: `export const useTheme = () => ({ colors: {}, preference: 'system', setPreference: () => {} });`,
-  '@apm/policy': `export const CINDY_CHARACTER_NOTICE = ''; export const PLAN_PRICES = {};`,
+  '@apm/policy': `export const CINDY_CHARACTER_NOTICE = ''; export const PLAN_PRICES = {}; export const CRISIS_PAGE_URL = '';`,
   words: `export const planWaitingWords = () => '';`,
   planSummary: `export const planSummary = () => undefined;`,
   errors: `export const plainError = (cause, words) => words;`,

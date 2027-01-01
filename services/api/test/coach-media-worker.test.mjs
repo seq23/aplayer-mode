@@ -403,6 +403,19 @@ test('Standalone Virtual AI Coach runs cleanly with an empty Life Graph; safety 
     assert.equal(crisisBody.voiceNoteUrl, null, 'safety stop never returns a voice-note synthesis URL');
   } finally { m.restore(); }
 
+  // An account that said it is under 18 gets the age words, never a voice note.
+  const minor = mockBackend({ coachAddon: { status: 'active', provider: 'app_store', billing_period: 'monthly' } });
+  const inner = globalThis.fetch;
+  globalThis.fetch = async (url, init) => (String(url).includes('/rest/v1/coach_said_minor')
+    ? new Response('[{"user_id":"flagged"}]', { headers: { 'content-type': 'application/json' } }) : inner(url, init));
+  try {
+    const body = await (await entry.fetch(new Request('https://api.example.com/v1/apm/coach', {
+      method: 'POST', headers: authHeaders, body: JSON.stringify({ message: 'Help me focus', voiceNote: true }),
+    }), baseEnv())).json();
+    assert.equal(body.step, 'adults_only');
+    assert.equal(body.voiceNoteUrl, null);
+  } finally { minor.restore(); }
+
   // Direct GET /audio on a turn with crisis text is ALSO blocked before ElevenLabs is touched.
   const m2 = mockBackend({
     coachAddon: { status: 'active', provider: 'app_store', billing_period: 'monthly' },

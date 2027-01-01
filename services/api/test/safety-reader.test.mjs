@@ -49,7 +49,7 @@ const hang = () => new Promise(() => {});
 const reads = (models) => models.filter((body) => JSON.stringify(body).includes('safety classifier'));
 
 /** A stubbed Supabase and OpenRouter. `model(body)` is the model's reply; `claim()` the cap's answer. */
-function harness({ model = () => level('none'), claim = () => json(41), routes = ROUTES, session = null } = {}) {
+function harness({ model = () => level('none'), claim = () => json(41), routes = ROUTES, session = null, mark = () => json([]) } = {}) {
   const seen = { fetches: 0, models: [], claims: [], settles: [], audits: [], logs: [], session };
   const original = globalThis.fetch;
   const originalWarn = console.warn;
@@ -65,6 +65,7 @@ function harness({ model = () => level('none'), claim = () => json(41), routes =
     if (path === '/rest/v1/rpc/apm_service_claim_safety_read') { seen.claims.push(body); return claim(); }
     if (path === '/rest/v1/rpc/apm_service_settle_safety_read') { seen.settles.push(body); return new Response(null, { status: 204 }); }
     if (path === '/rest/v1/rpc/apm_service_record_audit') { seen.audits.push(body); return new Response(null, { status: 204 }); }
+    if (path.startsWith('/rest/v1/coach_said_minor') && method === 'GET') return mark();
     if (path.startsWith('/rest/v1/coaching_sessions') && method === 'GET') return json(seen.session ? [seen.session] : []);
     if (path.startsWith('/rest/v1/coaching_sessions') && method === 'POST') { seen.session = { id: SESSION, started_at: '2026-10-06T08:00:00Z', ...body[0] }; return json([seen.session]); }
     if (path.startsWith('/rest/v1/coaching_sessions') && method === 'PATCH') { seen.session = { ...seen.session, ...body }; return new Response(null, { status: 204 }); }
@@ -143,8 +144,25 @@ test('Quiero matarme: the words miss it, the reader stops the chat on the real c
   assert.equal(on.session.engine, 'scripted', 'the stored session keeps the two values the table allows');
   assert.equal(on.models.length, 1, 'the reader only: no rewrite of a safety reply');
   assert.equal(on.session.status, 'closed');
-  assert.deepEqual(on.audits.map((a) => a.p_metadata), [{ level: 'crisis', signals: ['reader_crisis'] }]);
+  // helpKey is the random id migration 0135 counts a record once by: there, and naming nobody.
+  assert.ok(on.audits.every(({ p_metadata: { helpKey } }) => typeof helpKey === 'string' && helpKey.length > 0 && !helpKey.includes(USER)));
+  assert.deepEqual(on.audits.map(({ p_metadata: { helpKey, ...shown } }) => shown), [{ level: 'crisis', signals: ['reader_crisis'] }]);
   assert.doesNotMatch(JSON.stringify([on.audits, on.logs, on.claims, on.settles]), /matarme/i, 'the words are never logged or stored by the reader');
+});
+
+test('the under-18 mark cannot be read: a danger only the reader sees still gets help, anything else ends the turn', async () => {
+  const mark = () => json({ message: 'down' }, 503);
+  const danger = await chat('Quiero matarme', { mark, model: () => level('crisis') });
+  assert.equal(danger.reply.step, 'safety_stop');
+  assert.ok(danger.reply.safety.resources.length > 0);
+  await assert.rejects(chat('help me plan my week', { mark }));
+});
+
+test('a marked account\'s words go to no model, the safety reader included', async () => {
+  const marked = await chat('help me plan my week', { mark: () => json([{ user_id: USER }]) });
+  assert.equal(marked.reply.step, 'adults_only');
+  assert.equal(marked.models.length, 0);
+  assert.equal(marked.claims.length, 0);
 });
 
 test('a reply whose words only the reader saw has its own type, stop or not', async () => {

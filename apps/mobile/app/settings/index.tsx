@@ -4,7 +4,7 @@ import { Body, Button, Card, CardTitle, ChoiceRow, ErrorState, KeyValue, ListRow
 import { useTheme, type SchemePreference } from '../../src/theme';
 import { useSession } from '../../src/state/session';
 import { useLifeGraph } from '../../src/state/lifeGraph';
-import { CINDY_CHARACTER_NOTICE, PLAN_PRICES } from '@apm/policy';
+import { CINDY_CHARACTER_NOTICE, CRISIS_PAGE_URL, PLAN_PRICES } from '@apm/policy';
 import { planWaitingWords } from '../../src/content/words';
 import { fetchProductPlan, requestDeletion, type ProductPlanResponse } from '../../src/api/apmApi';
 import { planSummary } from '../../src/billing/planSummary';
@@ -141,6 +141,7 @@ export default function SettingsScreen() {
       <SectionTitle>Trust & control</SectionTitle>
       <ListRow icon="shield" title="Privacy & AI" detail="What APM knows, how AI is used, export or delete." onPress={() => router.push('/settings/privacy')} />
       <ListRow icon="bell" title="Notifications" detail="Your morning plan, approvals and urgent heads-ups. Nothing else." onPress={() => router.push('/settings/notifications')} />
+      <ListRow icon="life-buoy" title="How we handle a crisis" detail="If you are in crisis, call or text 988 (US)." onPress={() => void openExternal({ kind: 'web', url: CRISIS_PAGE_URL })} />
       <TrustLine />
 
       <SectionTitle>Legal</SectionTitle>
