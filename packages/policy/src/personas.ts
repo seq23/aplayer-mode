@@ -91,6 +91,8 @@ export function liveCallGreeting(displayName: string, input: { mode: string; pur
  * only the fields named here (services/api/src/coach/liveCalls.ts buildLiveCallContext).
  */
 export const COACH_LIVE_NOTICE_VERSION = '2027-01-02.1';
+/** The notice installed store build 1.0.4 carries. It stays true while no model reads a call, so the server takes it until then. */
+export const COACH_LIVE_NOTICE_OLD_VERSION = '2026-12-04.1';
 export const COACH_LIVE_NOTICE = {
   title: 'Before your live call',
   lines: [

@@ -157,7 +157,7 @@ export interface CoachReplyView {
   /** The account said it is under 18: coaching has stopped; only help, the age words and deletion remain. */
   adultsOnly?: boolean;
   step: string;
-  engine: 'scripted' | 'model' | 'safety_check';
+  engine: 'scripted' | 'model';
   /** A model was asked, even if its answer was not used: the scripted label then never says no model saw the words. */
   modelSaw?: boolean;
   reply: string;
@@ -1004,7 +1004,7 @@ export function coachClipMediaUrl(clipId: string): string | undefined {
   return `${baseUrl}/v1/apm/coach/clips/${encodeURIComponent(clipId)}/media`;
 }
 export async function startLiveCall(
-  input: { personaId?: CoachPersonaId; mode: 'voice' | 'video'; clientRequestId: string; purpose?: LiveCallPurpose },
+  input: { personaId?: CoachPersonaId; mode: 'voice' | 'video'; clientRequestId: string; purpose?: LiveCallPurpose; noticeVersion?: string },
   accessToken: string,
 ): Promise<LiveCallStartResponse> {
   return request<LiveCallStartResponse>('/v1/apm/coach/live/start', accessToken, { method: 'POST', body: JSON.stringify(input) });
