@@ -124,6 +124,8 @@ export interface ApiEnv {
    * and the call notice say so (RUNBOOK).
    */
   COACH_CALL_AGE_READER?: string;
+  /** Reads a health or money chat message for the writer's age (coach/spokenAge.ts). Off unless 'true'. */
+  COACH_CHAT_AGE_READER?: string;
   /** Independent kill switch for Layer 2 ElevenLabs voice notes. Off unless 'true'. */
   COACH_VOICE_ENABLED?: string;
   /** Independent kill switch for Layer 3 async dynamic talking-photo clips. Off unless 'true'. */
@@ -197,6 +199,11 @@ export function coachMediaGlobalDailyCapMicroUsd(env: ApiEnv): number {
  */
 export function coachCallAgeReaderOn(env: ApiEnv): boolean {
   return env.COACH_CALL_AGE_READER === 'true';
+}
+
+/** Off until her legal yes: a chat whose words kept every route out is then read for age. */
+export function coachChatAgeReaderOn(env: ApiEnv): boolean {
+  return env.COACH_CHAT_AGE_READER === 'true';
 }
 
 export function coachLiveVideoEnabled(env: ApiEnv): boolean {
