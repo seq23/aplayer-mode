@@ -68,6 +68,8 @@
         // Age said on a live call (coach/spokenAge.ts): off until the public privacy page and the call
         // notice say the words are read. "true" turns it on (RUNBOOK).
         "COACH_CALL_AGE_READER": "false",
+        // Off until Sequoia's legal yes, and it goes on together with COACH_CALL_AGE_READER (RUNBOOK).
+        "COACH_CHAT_AGE_READER": "false",
         "COACH_VOICE_ENABLED": "true",
         // Async talking-photo clips stay off: no clip vendor is funded (her ruling 4 Dec 2026).
         "COACH_DYNAMIC_CLIPS_ENABLED": "false",

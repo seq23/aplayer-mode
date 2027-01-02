@@ -122,6 +122,8 @@ export async function runUserInference<T>(input: {
   accessToken: string;
   userId: string;
   task: InferenceTask;
+  /** Called as the words are about to leave: a refusal before this sent nothing. */
+  onDispatch?: () => void;
   /** The Suite mail jobs: only SUITE_MAIL_ROUTE, under its own two ceilings. */
   suiteMail?: boolean;
 }): Promise<T> {
@@ -133,8 +135,10 @@ export async function runUserInference<T>(input: {
   const started = Date.now();
   let result: Awaited<ReturnType<typeof runOpenRouterInference<T>>>;
   try {
+    const apiKey = requireOpenRouterKey(input.env);
+    input.onDispatch?.();
     result = await runOpenRouterInference<T>({
-      apiKey: requireOpenRouterKey(input.env),
+      apiKey,
       routes,
       task: input.task,
       appName: 'A Player Mode',
