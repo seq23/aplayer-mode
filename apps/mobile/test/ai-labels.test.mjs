@@ -68,6 +68,7 @@ const react = {
   useRef: (initial) => react.slot(() => ({ current: initial })),
   useMemo: (fn) => fn(),
   useCallback: (fn) => fn,
+  createContext: (value) => ({ Provider: 'Provider', value }),
   useContext: () => anything,
   useEffect(fn, deps) {
     const owner = current;

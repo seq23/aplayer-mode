@@ -13,7 +13,8 @@ const names = (list) => list.split(' ').map((n) => `export const ${n} = '${n}';`
 const src = (path) => readFile(join(appDir, path), 'utf8');
 
 const stubs = {
-  react: `export const useState = (initial) => globalThis.__react.state(initial);
+  react: `export const createContext = (value) => ({ value, Provider: 'Provider' }); export const useContext = (context) => context.value;
+    export const useState = (initial) => globalThis.__react.state(initial);
     export const useRef = (initial) => globalThis.__react.slot(() => ({ current: initial }));
     export const useEffect = (fn, deps) => globalThis.__react.effect(fn, deps);`,
   'react/jsx-runtime': `export const jsx = (type, props) => ({ type, props }); export const jsxs = jsx; export const Fragment = 'Fragment';`,

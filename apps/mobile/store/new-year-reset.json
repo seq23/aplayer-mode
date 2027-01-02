@@ -1,0 +1,84 @@
+{
+  "_source": "Expert panel, New Year page for Apple and Google (1 Jan 2027). Pictures and captions are the committed store pictures.",
+  "_status": "Prepared only: nothing is entered, saved or submitted in either store, and no new picture goes to a store before the owner has seen it. The two live-minute allowance lines of the main Google text are left out until the voice budget is read back. Take down on 1 Feb: the main Apple promo text goes back to the standing A Player Mode text; the page itself can stay.",
+  "apple": {
+    "internalName": "New Year reset",
+    "promotionalText": "New Year reset: plan your next 12 months in one sitting. One step at a time, one page at the end. Then talk it through out loud with AI coach Cindy Mercer.",
+    "keywords": [
+      "goals",
+      "planner",
+      "accountability",
+      "mindset",
+      "mentor"
+    ],
+    "deepLink": "",
+    "pictures": [
+      {
+        "file": "app-store/screenshots/a-player-mode-03.png",
+        "caption": "Your next 12 months, on one page."
+      },
+      {
+        "file": "app-store/screenshots/a-player-mode-02.png",
+        "caption": "Think out loud. She answers."
+      },
+      {
+        "file": "app-store/screenshots/a-player-mode-07.png",
+        "caption": "Easy taps to a working plan. No essays."
+      },
+      {
+        "file": "app-store/screenshots/a-player-mode-05.png",
+        "caption": "Your week, reviewed in five minutes."
+      },
+      {
+        "file": "app-store/screenshots/a-player-mode-01.png",
+        "caption": "Billionaires have an executive team. Now you do too."
+      },
+      {
+        "file": "app-store/screenshots/a-player-mode-04.png",
+        "caption": "Stuck? Talk it through, one question at a time."
+      },
+      {
+        "file": "app-store/screenshots/a-player-mode-06.png",
+        "caption": "It remembers what you promised."
+      }
+    ]
+  },
+  "google": {
+    "listingUrlParam": "new-year-reset",
+    "icon": "google-play/icon-512.png",
+    "featureGraphic": "google-play/feature-graphic.png",
+    "title": "A Player Mode: AI Exec Coach",
+    "shortDescription": "Plan your next 12 months in one sitting, then talk it out with an AI coach.",
+    "opening": "Plan your next 12 months in one sitting.\nOne step at a time. About 25 minutes. One page at the end, in your own words, and your first quarter starts in your day as soon as you save it.\nThen keep it alive: say what is stuck out loud on a live call with AI coach Cindy Mercer, and review your week in five minutes.\n\nLive calls come with Autopilot, Virtual AI Coach, or both together.",
+    "fullDescription": "Plan your next 12 months in one sitting.\nOne step at a time. About 25 minutes. One page at the end, in your own words, and your first quarter starts in your day as soon as you save it.\nThen keep it alive: say what is stuck out loud on a live call with AI coach Cindy Mercer, and review your week in five minutes.\n\nLive calls come with Autopilot, Virtual AI Coach, or both together.\n\nSay what is stuck out loud. Your AI coach answers, live.\nThen plan your next 12 months on one page and wake up to one clear priority a day.\nBillionaires have an executive team. Now you do too.\n\nTALK IT THROUGH, LIVE\nHard talk tomorrow? Big decision tonight? Call AI coach Cindy Mercer by voice, or by video when a video line is open. Bring the thing you keep putting off and work out your next step. Prefer to type? Text coaching takes it one question at a time.\n• No booking needed\n\nPLAN YOUR YEAR IN ONE SITTING\nStart any month. Look back honestly, pick up to three goals, break them into quarters and choose one small daily habit for each goal. About 25 minutes, one step per screen. You finish with one page in your own words, and the first quarter starts in your day as soon as you save it.\n\nWAKE UP TO ONE CLEAR PRIORITY\nYour plan is ready every morning: one thing that matters most, a short start, then the rest of the day. Bad day? It shrinks. No catch-up and no guilt.\n\nKEEP YOUR WORD\nRadar remembers what you promised and brings it back before it slips. Your weekly debrief takes about five minutes: what got done, what is still open, what is next.\n\nYOUR EXECUTIVE TEAM\n• Executive Coach: one clear next move under pressure\n• Chief of Staff: projects, priorities and long-term goals in line\n• Executive Assistant: your morning agenda, built for you\n• Accountability Partner: dropped promises, caught\n• Cognitive Mindset Coach: a reset after an off day. Not therapy\n\nEASY TO START\nTap through setup in about 4 minutes. No essays.\n\nCHOOSE YOUR PLAN\n• Executive Roundtable: all five roles, morning agenda, Radar and resets\n• Executive Suite: adds relationships, birthdays, appointments, travel, bills, meals and life admin, and acts on your calendar when you tap yes\n• Autopilot: adds moving and booking calendar time inside rules you set, plus live coach calls. It never spends money\n• Virtual AI Coach: live calls and text coaching, on its own or with any plan\n• Autopilot + Virtual AI Coach: everything together\nYou switch on each permission yourself. Fair use: up to 300 AI requests a day per member. After that, coaching and planning keep working without AI.\n\nPRIVATE\nWe never sell your data or use it for ads. Before your first call, one screen shows what the call services receive.\n\nSUBSCRIPTIONS\nExecutive Roundtable $24.99/month or $249.99/year (new members pay $9.99/month for the first 3 months; the first 100 members keep $9.99/month while they stay subscribed). Executive Suite $39.99/month or $399.99/year. Autopilot $79.99/month or $799.99/year. Virtual AI Coach $99.99/month or $899.99/year. Autopilot + Virtual AI Coach $149.99/month or $749.99 every 6 months. Yearly and 6-month plans are paid up front. US prices; Google Play shows your local price before you confirm. Payment is charged to your Google Play account. Subscriptions renew automatically until cancelled; cancel any time in Google Play > Payments & subscriptions, and access continues to the end of the paid period.\n\nTerms of Use: https://app.aplayermode.com/terms\nPrivacy Policy: https://app.aplayermode.com/privacy\n\nCindy Mercer is an AI coach, not a human coach, therapist or licensed advisor. Not for emergencies: in the US, call or text 988. No medical, psychological, legal or financial advice. Results are examples, not guarantees.\n\nCindy Mercer is a fictional, AI-generated character. Any resemblance to any real person, or to any character in film or television, is coincidental.",
+    "pictures": {
+      "phone": [
+        "google-play/screenshots/03-year-plan.png",
+        "google-play/screenshots/02-live-call.png",
+        "google-play/screenshots/07-easy-start.png",
+        "google-play/screenshots/05-weekly-debrief.png",
+        "google-play/screenshots/01-executive-team.png",
+        "google-play/screenshots/04-ai-coach.png",
+        "google-play/screenshots/06-radar.png"
+      ],
+      "tablet7": [
+        "google-play/tablet-7/03-year-plan.png",
+        "google-play/tablet-7/02-live-call.png",
+        "google-play/tablet-7/07-easy-start.png",
+        "google-play/tablet-7/05-weekly-debrief.png",
+        "google-play/tablet-7/01-executive-team.png",
+        "google-play/tablet-7/04-ai-coach.png",
+        "google-play/tablet-7/06-radar.png"
+      ],
+      "tablet10": [
+        "google-play/tablet-10/03-year-plan.png",
+        "google-play/tablet-10/02-live-call.png",
+        "google-play/tablet-10/07-easy-start.png",
+        "google-play/tablet-10/05-weekly-debrief.png",
+        "google-play/tablet-10/01-executive-team.png",
+        "google-play/tablet-10/04-ai-coach.png",
+        "google-play/tablet-10/06-radar.png"
+      ]
+    }
+  }
+}
