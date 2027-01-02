@@ -5,6 +5,7 @@ import { coachSessionDisclosure, type CoachPersonaId, type CoachSessionDisclosur
 import { isExecutableActionTitle, prescribesDietOrMedication } from '@apm/planning';
 import type { ApiEnv } from './env';
 import { supabaseRest, serviceRpc } from './db';
+import { noteAgeFollowUp } from './ageFollowUp';
 import { recordHelpShown, type Defer } from './coach/helpRecord';
 import { adultsOnlyTurn } from './coach/adultsOnly';
 import { hasEligibleRoute, runUserInference } from './aiGateway';
@@ -322,14 +323,16 @@ async function saidMinorBefore(env: ApiEnv, accessToken: string, userId: string)
 
 /** Kept with the account and time, never the words. This reply stops either way. */
 export async function rememberSaidMinor(env: ApiEnv, userId: string): Promise<boolean> {
-  for (let attempt = 1; attempt <= 2; attempt += 1) {
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
     try {
       await serviceRpc(env, 'apm_service_coach_record_said_minor', { p_user_id: userId });
       return true;
     } catch (error) {
-      if (attempt === 2) console.error('APM under-18 flag not saved', { message: error instanceof Error ? error.message : String(error) });
+      if (attempt === 3) console.error('APM under-18 flag not saved', { message: error instanceof Error ? error.message : String(error) });
+      else await new Promise((resolve) => setTimeout(resolve, attempt * 200));
     }
   }
+  await noteAgeFollowUp(env, userId, 'mark_unsaved');
   return false;
 }
 

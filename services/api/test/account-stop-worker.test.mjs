@@ -43,7 +43,7 @@ const env = () => ({
 });
 
 /** `row` is what the stop read answers; `down` names the calls that fail. */
-function backend({ row = OPEN_ROW, down = [], openCalls = [] } = {}) {
+function backend({ row = OPEN_ROW, down = [], openCalls = [], userId = USER, ageConfirmedAt = '2026-10-08T00:00:00Z' } = {}) {
   const seen = [];
   const original = globalThis.fetch;
   globalThis.fetch = async (url, init = {}) => {
@@ -55,7 +55,7 @@ function backend({ row = OPEN_ROW, down = [], openCalls = [] } = {}) {
     if (down.some((part) => href.includes(part))) return json({ message: 'down' }, 503);
     if (href.endsWith('/auth/v1/user')) {
       const anonymous = new Headers(init.headers).get('authorization') === `Bearer ${ANON_TOKEN}`;
-      return json(anonymous ? { id: ANON, is_anonymous: true } : { id: USER, email: 'member@example.com', is_anonymous: false });
+      return json(anonymous ? { id: ANON, is_anonymous: true } : { id: userId, email: 'member@example.com', is_anonymous: false });
     }
     if (href.endsWith('/rpc/apm_my_account_stop') || href.endsWith('/rpc/apm_service_account_stop')) return json([row]);
     if (href.endsWith('/rpc/apm_service_age_signal') || href.endsWith('/rpc/apm_service_parent_off')) {
@@ -65,7 +65,7 @@ function backend({ row = OPEN_ROW, down = [], openCalls = [] } = {}) {
     if (href.includes('/rest/v1/coach_said_minor?')) return json(row.chat_said_minor ? [{ user_id: USER }] : []);
     if (method === 'HEAD') return new Response(null, { status: 206, headers: { 'content-range': '0-0/0' } });
     // The 18+ gate on the coach routes: this account confirmed its age before it said otherwise.
-    if (href.endsWith('/rpc/apm_my_consents')) return json({ ageConfirmedAt: '2026-10-08T00:00:00Z', healthData: null });
+    if (href.endsWith('/rpc/apm_my_consents')) return json({ ageConfirmedAt, healthData: null });
     if (method === 'POST' && href.includes('/rest/v1/coaching_sessions')) {
       return json([{ id: '00000000-0000-4000-8000-0000000000d4', user_id: USER, mode: 'normal', status: 'open', phase: 'exploring', turn_count: 0, questions_asked: 0, deeper_rounds: 0, engine: 'scripted' }]);
     }
@@ -211,4 +211,53 @@ test('signing in to an account carries the stop first; a carry that fails merges
     assert.deepEqual(JSON.parse(carry.body), { p_from: ANON, p_to: USER });
     assert.equal(m.seen.at(-1), carry, 'nothing runs after the failed carry');
   } finally { m.restore(); }
+});
+
+const UNCONFIRMED = '00000000-0000-4000-8000-0000000000e5'; // never seen by the 18+ cache
+const notBlocked = async (res, name) => {
+  const body = await res.clone().json().catch(() => null);
+  assert.ok(!['account_stopped', 'age_confirmation_required', 'account_check_unavailable'].includes(body?.error), `${name}: ${body?.error}`);
+};
+
+test('a stopped web payer with no 18+ on file can still reach the page that cancels', async () => {
+  for (const [reason, row] of Object.entries(REASONS)) {
+    const m = backend({ row, userId: UNCONFIRMED, ageConfirmedAt: null });
+    try {
+      await notBlocked(await quiet(() => send('GET', '/v1/billing/web/portal')), reason);
+      assert.equal((await quiet(() => send('POST', '/v1/apm/coach'))).status, 403, 'a tool stays shut');
+    } finally { m.restore(); }
+  }
+});
+
+test('a stopped account can still disconnect mail and calendars', async () => {
+  const id = '00000000-0000-4000-8000-0000000000c3';
+  for (const [reason, row] of Object.entries(REASONS)) {
+    for (const [method, path] of [['DELETE', '/v1/mail-forwarding'], ['POST', `/v1/connections/${id}/disconnect`], ['POST', '/v1/calendar/device/clear']]) {
+      const m = backend({ row });
+      try { await notBlocked(await quiet(() => send(method, path)), `${reason} ${method} ${path}`); } finally { m.restore(); }
+    }
+  }
+});
+
+test('a stopped account may withdraw health consent, never grant it', async () => {
+  const recorded = (m) => m.seen.filter((call) => call.href.endsWith('/rpc/apm_record_consent')).length;
+  for (const [reason, row] of Object.entries(REASONS)) {
+    const grant = backend({ row });
+    try {
+      const res = await quiet(() => send('POST', '/v1/consents/health-data', { decision: 'granted', policyVersion: '2026-10-08' }));
+      assert.equal(res.status, 403, reason);
+      assert.equal((await res.json()).error, 'account_stopped', reason);
+      assert.equal(recorded(grant), 0, reason);
+    } finally { grant.restore(); }
+    const withdraw = backend({ row });
+    try {
+      await notBlocked(await quiet(() => send('POST', '/v1/consents/health-data', { decision: 'withdrawn' })), reason);
+      assert.equal(recorded(withdraw), 1, reason);
+    } finally { withdraw.restore(); }
+  }
+  const open = backend();
+  try {
+    await quiet(() => send('POST', '/v1/consents/health-data', { decision: 'granted', policyVersion: '2026-10-08' }));
+    assert.equal(recorded(open), 1, 'an account that is not stopped can still agree');
+  } finally { open.restore(); }
 });

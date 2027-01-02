@@ -118,6 +118,12 @@ export interface ApiEnv {
   COACH_MEDIA_GLOBAL_DAILY_MICROUSD?: string;
   /** The AI safety reader on typed coach messages and intake free text (coach/safetyReader.ts). Off unless 'true'; the word lists stand alone when off. */
   COACH_SAFETY_READER?: string;
+  /**
+   * Reads a live call's transcript for the caller's own age (coach/spokenAge.ts). Off unless 'true':
+   * no call words reach a model and no age mark comes from a call. On only after the privacy page
+   * and the call notice say so (RUNBOOK).
+   */
+  COACH_CALL_AGE_READER?: string;
   /** Independent kill switch for Layer 2 ElevenLabs voice notes. Off unless 'true'. */
   COACH_VOICE_ENABLED?: string;
   /** Independent kill switch for Layer 3 async dynamic talking-photo clips. Off unless 'true'. */
@@ -189,6 +195,10 @@ export function coachMediaGlobalDailyCapMicroUsd(env: ApiEnv): number {
  * Video is on only while voice is on too: every video refusal (Tavus out of minutes, its one
  * stream taken, Tavus down) falls back to a voice call, so video never runs without that fallback.
  */
+export function coachCallAgeReaderOn(env: ApiEnv): boolean {
+  return env.COACH_CALL_AGE_READER === 'true';
+}
+
 export function coachLiveVideoEnabled(env: ApiEnv): boolean {
   return env.COACH_LIVE_VIDEO_ENABLED === 'true' && coachLiveVoiceEnabled(env);
 }

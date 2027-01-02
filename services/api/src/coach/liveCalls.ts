@@ -1,11 +1,12 @@
 import type { LifeGraphSnapshot, OperatingModeKey } from '@apm/domain';
 import { COACH_ADULTS_ONLY_REPLY, COACH_AI_DISCLOSURE_LINE, COACH_LIVE_NOTICE_VERSION, COACH_MEDIA_LIMITS, liveCallGreeting, type CoachAccessTier, type CoachPersonaId, type LiveCallPurpose } from '@apm/policy';
 import type { ApiEnv } from '../env';
-import { coachCallOpenCapMicroUsd, NOBODY_PAYING } from '../env';
+import { coachCallAgeReaderOn, coachCallOpenCapMicroUsd, NOBODY_PAYING } from '../env';
 import { payingVoiceMembers } from './voiceCap';
 import { serviceRpc } from '../db';
 import { coachSpokeHelp, recordHelpShown } from './helpRecord';
 import { readSpokenAge } from './spokenAge';
+import { clearCallAgeFollowUp, noteAgeFollowUp } from '../ageFollowUp';
 import { accountStopCalls } from '../accountStop';
 import { claimCoachMediaCall } from '../paidCalls';
 import { ensureMonthlyLiveAllowance } from '../voice';
@@ -513,12 +514,19 @@ async function recordSpokenHelp(env: ApiEnv, call: StoredLiveCall, transcript: u
 }
 
 /**
- * The age read on a call's transcript. Under 18 stops the account and ends any other call it has
- * open; this one is over and is settled by its own callback. False asks for a resend.
+ * The age read on a call's transcript, only while its switch is on. Under 18 stops the account and
+ * ends any other call it has open; this one is over and is settled by its own callback. Words that
+ * were not all read are kept as a follow-up, never counted as adult. False asks for a resend.
  */
 async function stopIfSpokenMinor(env: ApiEnv, call: StoredLiveCall, transcript: unknown, fetcher: typeof fetch): Promise<boolean> {
+  if (!coachCallAgeReaderOn(env)) return true;
   const age = await readSpokenAge(env, call.userId, transcript);
-  if (age !== 'under_18') return age === 'no';
+  if (typeof age === 'object') {
+    const saved = await noteAgeFollowUp(env, call.userId, 'call_unread', call.callId);
+    return saved && !age.retry;
+  }
+  await clearCallAgeFollowUp(env, call.userId, call.callId);
+  if (age !== 'under_18') return true;
   try {
     const { liveCallIds } = await accountStopCalls(env, call.userId);
     for (const callId of liveCallIds.filter((id) => id !== call.callId)) await endLiveCall({ env, userId: call.userId, callId, fetcher });

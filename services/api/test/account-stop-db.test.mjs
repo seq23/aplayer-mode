@@ -110,3 +110,26 @@ test('the row is in the data export and goes when the account is deleted', async
   await h.admin('delete from auth.users where id = $1', [id]);
   assert.equal((await h.admin('select 1 from private.account_age_stops where user_id = $1', [id])).rows.length, 0);
 });
+
+const followUp = (id, kind, call = '', done = false) => h.service('select public.apm_service_age_follow_up($1, $2, $3, $4)', [id, kind, call, done]);
+const followUps = async (id) => (await h.admin('select kind, call_id from private.age_follow_ups where user_id = $1 order by kind, call_id', [id])).rows;
+
+test('an unfinished age check is kept once, cleared when the call is read, and only the server may write it', async () => {
+  const { id } = await person();
+  await followUp(id, 'call_unread', 'call-a');
+  await followUp(id, 'call_unread', 'call-a');
+  await followUp(id, 'call_unread', 'call-b');
+  await followUp(id, 'mark_unsaved');
+  assert.equal((await followUps(id)).length, 3);
+  await followUp(id, 'call_unread', 'call-a', true);
+  assert.deepEqual(await followUps(id), [{ kind: 'call_unread', call_id: 'call-b' }, { kind: 'mark_unsaved', call_id: '' }]);
+  await rejects(followUp(id, 'minor', 'call-c'), /check constraint/);
+  for (const sql of [`select public.apm_service_age_follow_up('${id}', 'call_unread', '', true)`, 'select * from private.age_follow_ups']) {
+    await rejects(h.as(id, sql), /permission denied/);
+    await rejects(h.asRole('anon', null, sql), /permission denied/);
+  }
+  const listed = await h.admin(`select 1 from private.data_rights_tables where table_schema = 'private' and table_name = 'age_follow_ups'`);
+  assert.equal(listed.rows.length, 1, 'it is in the data export');
+  await h.admin('delete from auth.users where id = $1', [id]);
+  assert.deepEqual(await followUps(id), [], 'and goes with the account');
+});

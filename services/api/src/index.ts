@@ -794,6 +794,11 @@ app.post('/v1/consents/health-data', async (c) => {
   if (parsed.data.decision === 'granted' && parsed.data.policyVersion !== CONSUMER_HEALTH_POLICY_VERSION) {
     return c.json({ error: 'policy_version_outdated', message: 'The Consumer Health Data Privacy Policy has changed. Read the current version, then agree again.', healthPolicyVersion: CONSUMER_HEALTH_POLICY_VERSION }, 409);
   }
+  // A stopped account may withdraw, never grant (the route is open to it for the withdrawal).
+  if (parsed.data.decision === 'granted') {
+    const stop = await myAccountStop(c.env as ApiEnv, user.accessToken);
+    if (stop.stopped) throw new AccountStopped(stop);
+  }
   return c.json({ consents: await recordConsent(c.env, user, 'consumer_health_data', parsed.data.decision), healthPolicyVersion: CONSUMER_HEALTH_POLICY_VERSION });
 });
 

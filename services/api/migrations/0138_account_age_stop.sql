@@ -221,7 +221,38 @@ end;
 $$;
 revoke all on function public.apm_support_reopen_account(text, text) from public, anon, authenticated, service_role;
 
--- Export includes it; erasing the account removes it.
+-- Under-18 checks that did not finish (src/ageFollowUp.ts): a call not fully read, or a mark that
+-- did not save. Account, call and time only, never words. Read from the SQL editor (RUNBOOK).
+create table private.age_follow_ups (
+  user_id uuid not null references auth.users(id) on delete cascade,
+  kind text not null check (kind in ('call_unread', 'mark_unsaved')),
+  call_id text not null default '',
+  at timestamptz not null default now(),
+  primary key (user_id, kind, call_id)
+);
+alter table private.age_follow_ups enable row level security;
+revoke all on private.age_follow_ups from public, anon, authenticated;
+
+create function public.apm_service_age_follow_up(p_user_id uuid, p_kind text, p_call_id text, p_done boolean)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if p_done then
+    delete from private.age_follow_ups f where f.user_id = p_user_id and f.kind = p_kind and f.call_id = p_call_id;
+  else
+    insert into private.age_follow_ups (user_id, kind, call_id) values (p_user_id, p_kind, p_call_id)
+    on conflict (user_id, kind, call_id) do nothing;
+  end if;
+end;
+$$;
+revoke all on function public.apm_service_age_follow_up(uuid, text, text, boolean) from public, anon, authenticated;
+grant execute on function public.apm_service_age_follow_up(uuid, text, text, boolean) to service_role;
+
+-- Export includes them; erasing the account removes them.
 insert into private.data_rights_tables (table_schema, table_name, user_column, redact_columns)
-values ('private', 'account_age_stops', 'user_id', array[]::text[])
+values ('private', 'account_age_stops', 'user_id', array[]::text[]),
+       ('private', 'age_follow_ups', 'user_id', array[]::text[])
 on conflict do nothing;

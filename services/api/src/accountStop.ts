@@ -17,8 +17,8 @@ export interface AccountStop { stopped: boolean; reason: 'parent' | 'store' | 'c
 
 /**
  * What a stopped person can still do (method and route): read the stop, send the store's answer
- * to "Check again", see and withdraw consents, export, delete, stop notifications, cancel a web
- * plan, sign in (the merge carries the stop), and hang up a call. App store plans are cancelled
+ * to "Check again", see and withdraw consents, export, delete, stop notifications, disconnect mail
+ * and calendars, cancel a web plan, sign in (the merge carries the stop), and hang up a call. App store plans are cancelled
  * in the store itself. Crisis lines are answered before sign-in is checked (coach/safetyFirst.ts).
  */
 export const STOP_OPEN_ROUTES: ReadonlySet<string> = new Set([
@@ -30,6 +30,9 @@ export const STOP_OPEN_ROUTES: ReadonlySet<string> = new Set([
   'POST /v1/privacy/export',
   'POST /v1/privacy/delete',
   'POST /v1/push/unregister',
+  'DELETE /v1/mail-forwarding',
+  'POST /v1/connections/:id/disconnect',
+  'POST /v1/calendar/device/clear',
   'GET /v1/billing/web/portal',
   'POST /v1/intake/draft/merge',
   'POST /v1/apm/coach/live/:callId/end',
