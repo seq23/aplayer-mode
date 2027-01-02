@@ -8,6 +8,8 @@
  *  - calls_full / calls_cindy: at most one more full-length call of that kind fits, so the one
  *    after it would be refused.
  *  - oversold: members were promised more minutes per month than the limit covers.
+ *  - coach_near_ceiling: 12 paying coach members, so the $100 ceiling will soon not cover every
+ *    coach member's promised minutes. Said before it happens; the decision is the owner's.
  * Coach voice notes (the same vendor) are copied into the same spend record, so they are already in
  * the amount used (migration 0112). This limit refuses calls; a voice note is refused only at the $100
  * ceiling for all voice (0136).
@@ -37,7 +39,7 @@ import { payingVoiceMembers } from './voiceCap';
 /** The owner's developer address (her ruling, 14 Dec 2026: it may be in a repo). */
 export const VOICE_CAP_ALERT_TO = 'seq.taylor@gmail.com';
 
-export type VoiceCapLevel = 'calls_full' | 'calls_cindy' | 'oversold' | 'video_full' | 'balance_low' | 'video_plan_full' | 'overage_on';
+export type VoiceCapLevel = 'calls_full' | 'calls_cindy' | 'oversold' | 'video_full' | 'balance_low' | 'video_plan_full' | 'overage_on' | 'coach_near_ceiling';
 
 export interface VoiceCapStatus {
   usedMicroUsd: number;
@@ -128,6 +130,7 @@ export function voiceCapLevelsTrue(status: VoiceCapStatus, capMicroUsd: number, 
     ? KINDS.filter((kind) => callsThatFit(room.used, room.cap, callHold(kind, rate)) <= 1).map((kind) => kind.level)
     : [];
   if (status.promisedSeconds * rate > room.cap) low.push('oversold');
+  if (paying.coach >= COACH_MEDIA_LIMITS.liveVoiceBudget.warnAtPayingCoachMembers) low.push('coach_near_ceiling');
   if (status.members > 0 && videoCapMicroUsd !== null && callsThatFit(status.videoUsedMicroUsd, videoCapMicroUsd, VIDEO_HOLD) <= 1) low.push('video_full');
   if (balanceMicroUsd !== null && balanceMicroUsd < room.cap - room.used) low.push('balance_low');
   if (overageOn === true) low.push('overage_on');
@@ -171,11 +174,20 @@ export function voiceCapEmail(levels: VoiceCapLevel[], status: VoiceCapStatus, c
     : levels.includes('balance_low') ? 'A Player Mode: the ElevenLabs balance is lower than the voice limit'
       : levels.includes('overage_on') ? 'A Player Mode: ElevenLabs usage billing is on'
       : levels.includes('video_plan_full') ? 'A Player Mode: the video plan is full'
+      : levels.includes('coach_near_ceiling') && !levels.includes('oversold')
+        ? `A Player Mode: ${paying.coach} paying coach members, close to the ${ceiling} voice ceiling`
         : 'A Player Mode: members were promised more voice minutes than the limit covers';
+  // How many coach members' promised minutes the ceiling holds, with nobody else calling.
+  const perCoach = COACH_MEDIA_LIMITS.liveVoiceSecondsPerMonth.full_coach;
+  const ceilingSeconds = COACH_MEDIA_LIMITS.liveVoiceBudget.ceilingMicroUsd / rate;
+  const firstNotCovered = Math.floor(ceilingSeconds / perCoach) + 1;
   const text = [
     `The app's own limit for members' live voice calls (ElevenLabs) is ${dollars(capMicroUsd)} per calendar month (UTC), about ${minutes(capMicroUsd / rate)} minutes in total. Calls have used ${dollars(room.used)}.`,
     ...(checked ? [`Paying members: ${paying.coach} Virtual AI Coach, ${paying.autopilot} Autopilot. The limit grows with them, up to ${dollars(COACH_MEDIA_LIMITS.liveVoiceBudget.ceilingMicroUsd)} a month.`]
       : ["Couldn't check who is paying, so the base limit is the one in force."]),
+    ...(levels.includes('coach_near_ceiling')
+      ? [`${paying.coach} paying Virtual AI Coach members. Each is promised ${minutes(perCoach)} live voice minutes a month, and the ${ceiling} ceiling for all voice covers about ${minutes(ceilingSeconds)} minutes of calls, so with ${firstNotCovered} paying coach members not every promised minute can be covered (sooner with Autopilot calls or heavy voice-note use). What to change before then is your call; nothing was changed.`]
+      : []),
     ...(levels.includes('balance_low') && balanceMicroUsd !== null
       ? [`The ElevenLabs balance is about ${dollars(Math.round(balanceMicroUsd / 10_000) * 10_000)}; the limit still allows ${dollars(Math.max(0, room.cap - room.used))} of calls this month. Nothing was bought: ElevenLabs is not topped up without your yes.`]
       : []),
@@ -302,7 +314,7 @@ export async function runVoiceCapAlert(env: ApiEnv, now: Date, fetcher: typeof f
   };
   // Told before and no longer true: armed again for the next time.
   // A warning whose numbers could not be read is neither true nor over.
-  const unknown = [...(balance === null ? ['balance_low'] : []), ...(paying.checked ? [] : ['video_plan_full']), ...(overageOn === null ? ['overage_on'] : [])];
+  const unknown = [...(balance === null ? ['balance_low'] : []), ...(paying.checked ? [] : ['video_plan_full', 'coach_near_ceiling']), ...(overageOn === null ? ['overage_on'] : [])];
   const fallen = status.sent.filter((level) => !(low as string[]).includes(level) && !unknown.includes(level));
   if (fallen.length) await mark(fallen, true);
 

@@ -106,9 +106,9 @@ export const TAVUS_STARTER_METERED_MINUTES = 120;
  * ElevenLabs voice through our key (scripts/tavus-cindy-pal.mjs, model eleven_flash_v2_5, which
  * ElevenLabs prices at half a standard model's per-character rate: 0.5 credit a character).
  * Worst case, the coach talks the whole call at 18 characters a second (fast speech): 9 credits a
- * second, at the ElevenLabs cap's own credit price ($4.00 cap for the 23,736-credit balance of
- * 4 Dec 2026 = 168.6 micro-USD a credit) = 1,517, booked at 1,520. A test pins the PAL's model so
- * a dearer model cannot silently undercount.
+ * second, which is 720 at today's credit price (ELEVENLABS_MICROUSD_PER_CREDIT below). Booked at
+ * 1,520, set when a credit was counted at 168.6 micro-USD, and kept: it only books video high.
+ * A test pins the PAL's model so a dearer model cannot silently undercount.
  */
 export const TAVUS_ELEVENLABS_DRAW_MICROUSD_PER_SECOND = 1_520;
 export const TAVUS_ELEVENLABS_TTS_MODEL = 'eleven_flash_v2_5';
