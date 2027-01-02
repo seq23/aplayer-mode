@@ -169,7 +169,7 @@ function mapStartRefusal(mode: LiveCallMode, error: 'provider_not_configured' | 
   const fallback = mode === 'video' && offerVoice ? { fallback: 'voice' as const } : {};
   const instead = (words: string) => (offerVoice ? words : 'Text coaching keeps working.');
   if (error === 'provider_not_configured') {
-    return { ok: false, status: 503, error: mode === 'video' ? 'live_video_not_configured' : 'live_voice_not_configured', message: mode === 'video' ? `Video calls are not switched on yet. ${instead('Try a voice call.')}` : 'Live voice coaching is not configured yet. Text coaching keeps working.', ...fallback };
+    return { ok: false, status: 503, error: mode === 'video' ? 'live_video_not_configured' : 'live_voice_not_configured', message: mode === 'video' ? 'Video calls are not switched on yet. Text coaching keeps working.' : 'Live voice coaching is not configured yet. Text coaching keeps working.' };
   }
   if (error === 'provider_out_of_minutes') {
     return { ok: false, status: 503, error: 'live_video_capacity', message: `Video calls are full right now, and no minutes were used. ${instead('Try a voice call, or use text coaching.')}`, ...fallback };
@@ -266,15 +266,18 @@ function provenVoiceRoomMicroUsd(maxSeconds: number): number {
 }
 
 /**
- * Whether a voice call's own hold (its length, or the agent's if longer) fits in the money left, at the
+ * Whether a voice call can be offered: voice is set up, ElevenLabs answers for the agent, and the
+ * call's own hold (its length, or the agent's if longer) fits in the money left, at the
  * price 0137 would hold it: double beside another voice call, unless the agent says bursting is off.
  * An unread open-call count is treated as another call.
  */
 async function voiceCallFits(env: ApiEnv, personaId: CoachPersonaId, maxSeconds: number, roomMicroUsd: number, openCalls: number | null, fetcher: typeof fetch): Promise<boolean> {
   const voice = liveCallProviderById('elevenlabs');
-  if (!voice?.vendorSettings) return false;
+  if (!voice?.vendorSettings || !voice.configured(env, personaId)) return false;
   const settings = await voice.vendorSettings(env, personaId, fetcher);
-  const seconds = settings.maxSeconds ?? LIVE_CALL_VENDOR_MAX_SECONDS;
+  // Settings that cannot be read mean ElevenLabs may be down: never point a member at it.
+  const seconds = settings.maxSeconds;
+  if (seconds === null) return false;
   const rate = voice.microUsdPerSecond * (settings.bursting && openCalls !== 0 ? ELEVENLABS_BURST_MULTIPLIER : 1);
   return seconds <= LIVE_CALL_VENDOR_MAX_SECONDS && Math.max(maxSeconds, seconds) * rate <= roomMicroUsd;
 }

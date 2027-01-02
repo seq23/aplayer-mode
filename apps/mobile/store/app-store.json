@@ -11,7 +11,7 @@
   "_eula": "App Store Connect keeps Apple's standard EULA (App Information > License Agreement); Guideline 3.1.2 needs the Terms of Use link in the metadata, so it is in the description above. Paste the description as written.",
   "screenshots": [
     { "order": 1, "file": "app-store/screenshots/a-player-mode-01.png", "caption": "Billionaires have an executive team. Now you do too.", "scene": "today" },
-    { "order": 2, "file": "app-store/screenshots/a-player-mode-02.png", "caption": "Think out loud. She answers.", "note": "AI coach · voice calls, video when open", "scene": "live-call" },
+    { "order": 2, "file": "app-store/screenshots/a-player-mode-02.png", "caption": "Think out loud. She answers.", "note": "AI coach · with Autopilot or Virtual AI Coach", "scene": "live-call" },
     { "order": 3, "file": "app-store/screenshots/a-player-mode-03.png", "caption": "Your next 12 months, on one page.", "scene": "year-plan" },
     { "order": 4, "file": "app-store/screenshots/a-player-mode-04.png", "caption": "Stuck? Talk it through, one question at a time.", "note": "With Autopilot or Virtual AI Coach", "scene": "coach-session" },
     { "order": 5, "file": "app-store/screenshots/a-player-mode-05.png", "caption": "Your week, reviewed in five minutes.", "scene": "weekly-review" },

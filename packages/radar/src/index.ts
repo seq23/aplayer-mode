@@ -77,13 +77,15 @@ function commitmentItem(commitment: Commitment, graph: LifeGraphSnapshot, now: D
   const overdue = days < 0 || (days === 0 && timeHasPassed(commitment.dueAt, now, timezone));
   const soon = days <= 1;
   const ownedByUser = commitment.owner === 'user';
+  // A title is the member's own words and often starts with a verb ("Send the signed slip"), so the
+  // state goes first and the title follows: never "<title> is overdue".
   const headline = overdue
-    ? `${commitment.title} is overdue`
+    ? `Overdue: ${commitment.title}`
     : days === 0
-      ? `${commitment.title} is due today`
+      ? `Due today: ${commitment.title}`
       : days === 1
-        ? `${commitment.title} is due tomorrow`
-        : `${commitment.title} is due in ${days} days`;
+        ? `Due tomorrow: ${commitment.title}`
+        : `Due in ${days} days: ${commitment.title}`;
   const label = commitment.provenance.sourceType === 'gmail' ? 'Gmail' : commitment.provenance.sourceType === 'outlook' ? 'Outlook' : 'Life Graph';
   return {
     id: `radar:commitment:${commitment.id}`, userId: commitment.userId,
@@ -124,12 +126,12 @@ function lifeAdminItemRadar(item: LifeAdminItem, now: Date, timezone?: string): 
   const dueTomorrow = days === 1;
   const kindLabel = item.kind.replaceAll('_', ' ');
   const headline = overdue
-    ? `${item.title} is overdue`
+    ? `Overdue: ${item.title}`
     : dueNow
-      ? `${item.title} needs attention today`
+      ? `Today: ${item.title}`
       : dueTomorrow
-        ? `${item.title} is coming up tomorrow`
-        : `${item.title} is coming up in ${days} days`;
+        ? `Tomorrow: ${item.title}`
+        : `In ${days} days: ${item.title}`;
 
   const recurring = Boolean(item.recurrence?.frequency);
   return {
@@ -366,10 +368,10 @@ export function buildRadarItems(graph: LifeGraphSnapshot, options: RadarBuildOpt
       const overdue = remainingDays < 0;
       const dueNow = remainingDays <= 1;
       const severity: RadarItem['severity'] = overdue ? 'critical' : dueNow ? 'high' : remainingDays <= 3 ? 'high' : 'medium';
-      const deadlineText = overdue ? 'past its target date' : remainingDays === 0 ? 'due today' : remainingDays === 1 ? 'due tomorrow' : `due in ${remainingDays} days`;
+      const deadlineText = overdue ? 'Past its target date' : remainingDays === 0 ? 'Due today' : remainingDays === 1 ? 'Due tomorrow' : `Due in ${remainingDays} days`;
       items.push(makeGoalItem(goal, now, {
         rule: overdue ? 'goal.deadline_overdue' : 'goal.deadline_near', extraReasons: actionable ? [] : ['goal.no_open_next_action'],
-        type: dueNow || overdue ? 'urgent' : 'upcoming', headline: `${goal.title} is ${deadlineText}`,
+        type: dueNow || overdue ? 'urgent' : 'upcoming', headline: `${deadlineText}: ${goal.title}`,
         summary: actionable ? `The target date is close. Your current next action is “${actionable.title}.”` : 'The target date is close and APM cannot find an open next action for this goal.',
         severity, urgency: overdue || dueNow ? 1 : remainingDays <= 3 ? 0.9 : 0.7, consequence: goal.health === 'stalled' || goal.health === 'at_risk' ? 0.9 : 0.7,
       }));
@@ -377,7 +379,7 @@ export function buildRadarItems(graph: LifeGraphSnapshot, options: RadarBuildOpt
     }
     if (!actionable) {
       items.push(makeGoalItem(goal, now, {
-        rule: 'goal.no_open_next_action', type: 'slipping', headline: `${goal.title} needs a next move`,
+        rule: 'goal.no_open_next_action', type: 'slipping', headline: `Needs a next move: ${goal.title}`,
         summary: 'APM cannot find an open next action for this active goal. Without one, the goal has no executable path forward.',
         severity: goal.health === 'stalled' || goal.health === 'at_risk' ? 'high' : 'medium', urgency: goal.health === 'stalled' ? 0.85 : 0.65, consequence: goal.health === 'stalled' || goal.health === 'at_risk' ? 0.85 : 0.65,
       }));
@@ -385,7 +387,7 @@ export function buildRadarItems(graph: LifeGraphSnapshot, options: RadarBuildOpt
     }
     if (goal.health === 'stalled' || goal.health === 'at_risk') {
       items.push(makeGoalItem(goal, now, {
-        rule: `goal.health_${goal.health}`, type: 'slipping', headline: `${goal.title} is ${goal.health === 'stalled' ? 'stalled' : 'at risk'}`,
+        rule: `goal.health_${goal.health}`, type: 'slipping', headline: `${goal.health === 'stalled' ? 'Stalled' : 'At risk'}: ${goal.title}`,
         summary: `APM has an executable next action, but the goal health is marked ${goal.health.replace('_', ' ')}.`,
         severity: goal.health === 'stalled' ? 'high' : 'medium', urgency: goal.health === 'stalled' ? 0.8 : 0.65, consequence: 0.8,
       }));
@@ -402,7 +404,7 @@ export function buildRadarItems(graph: LifeGraphSnapshot, options: RadarBuildOpt
     if (days !== undefined && days <= 3) {
       items.push({
         id: `radar:project_gate:${project.id}`, userId: project.userId, type: 'upcoming',
-        headline: days < 0 ? `${project.title} review gate is overdue` : `${project.title} reaches its review gate ${days === 0 ? 'today' : days === 1 ? 'tomorrow' : `in ${days} days`}`,
+        headline: `${days < 0 ? 'Review overdue' : `Review gate ${days === 0 ? 'today' : days === 1 ? 'tomorrow' : `in ${days} days`}`}: ${project.title}`,
         summary: 'Use evidence to Promote, Maintain, or Park. Do not pivot because of mood or short-term volatility.', status: 'open',
         severity: days < 0 ? 'high' : 'medium', confidence: 1, importance: project.foreground ? 1 : 0.65,
         urgency: days <= 0 ? 0.9 : 0.7, goalAlignment: project.foreground ? 1 : 0.7, consequence: 0.7,

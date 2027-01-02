@@ -653,7 +653,7 @@ export default function NextSaleScreen() {
                   <AnswerCard
                     key={ri.id}
                     role="radio"
-                    label={`Radar: ${ri.headline}`}
+                    label={`Radar · ${ri.headline}`}
                     detail={ri.sourceLabel}
                     selected={draft.sourceKind === 'radar_confirmed' && draft.linkedRadarItemId === ri.id}
                     onPress={() => typeOpp({ sourceKind: 'radar_confirmed', linkedRadarItemId: ri.id, linkedCommitmentId: undefined, sourceLabel: `Confirmed from Radar · ${ri.sourceLabel}` })}

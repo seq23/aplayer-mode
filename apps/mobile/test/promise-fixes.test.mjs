@@ -68,6 +68,15 @@ test('coaching: a scripted reply says "no AI model saw your words" only when no 
   assert.equal(coachEngineLine({ engine: 'model', modelSaw: true }), null);
 });
 
+test('coaching: a reply whose message only the under-18 check read says so under the reply', async () => {
+  const line = coachEngineLine({ engine: 'safety_check', modelSaw: true });
+  assert.match(line, /built-in coaching steps/);
+  assert.match(line, /may have read your message to check whether you said you are under 18/);
+  assert.doesNotMatch(line, /no AI model saw/);
+  // The screen must show it: a line only for 'scripted' left these replies saying nothing.
+  assert.match(await read('apps/mobile/app/(tabs)/apm.tsx'), /\{last && coachEngineLine\(last\) \? <Muted>/);
+});
+
 // The production switches decide what the plan copy may promise (services/api/wrangler.jsonc).
 async function productionVars() {
   const text = await read('services/api/wrangler.jsonc');

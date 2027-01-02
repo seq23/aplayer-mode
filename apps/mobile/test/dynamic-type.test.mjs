@@ -34,7 +34,7 @@ async function primitives() {
   const outdir = await mkdtemp(join(tmpdir(), 'apm-type-'));
   const names = (list) => list.split(' ').map((name) => `export const ${name} = '${name}';`).join('\n');
   const stubs = {
-    react: `export const useEffect = () => {}; export const useRef = (current) => ({ current }); export const useState = (initial) => [initial, () => {}];`,
+    react: `export const createContext = (value) => ({ value, Provider: 'Provider' }); export const useContext = (context) => context.value; export const useEffect = () => {}; export const useRef = (current) => ({ current }); export const useState = (initial) => [initial, () => {}];`,
     'react/jsx-runtime': `export const Fragment = 'Fragment'; export const jsx = (type, props) => ({ type, props }); export const jsxs = jsx;`,
     'react-native': `${names('AccessibilityInfo ActivityIndicator Animated KeyboardAvoidingView Pressable ScrollView Text TextInput View')}
       export const Platform = { OS: 'ios', select: (of) => of.ios }; export const StyleSheet = { create: (of) => of, hairlineWidth: 1, absoluteFill: {} };
