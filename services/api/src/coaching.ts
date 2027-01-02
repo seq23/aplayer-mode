@@ -5,6 +5,7 @@ import { coachSessionDisclosure, type CoachPersonaId, type CoachSessionDisclosur
 import { isExecutableActionTitle, prescribesDietOrMedication } from '@apm/planning';
 import { coachChatAgeReaderOn, type ApiEnv } from './env';
 import { supabaseRest, serviceRpc } from './db';
+import { chatNoticeAccepted } from './coach/chatNotice';
 import { readSpokenAge } from './coach/spokenAge';
 import { noteAgeFollowUp } from './ageFollowUp';
 import { looksUnder18 } from './coach/ageLooks';
@@ -327,7 +328,8 @@ async function enhanceWithModel(input: {
       sent = false;
       // Behind its own switch (off until her legal yes): the newest message alone, less the sentences
       // that may not be sent, is read for the writer's age. Any other failure asks nothing more.
-      if (coachChatAgeReaderOn(input.env) && input.message) {
+      // No model reads the message of someone who has not seen the notice that says one may.
+      if (coachChatAgeReaderOn(input.env) && input.message && (await chatNoticeAccepted(input.env, input.userId)) === true) {
         const age = await readSpokenAge(input.env, input.userId, [{ role: 'user', content: input.message }], 'chat', () => { ageSent = true; });
         // Nobody was asked to word this stop, so the app must not say a model was.
         if (age === 'under_18' || (age !== 'no' && age.minor)) return { turn, engine: 'scripted', modelSaw: sent, saidMinor: true, ageOnly: true };

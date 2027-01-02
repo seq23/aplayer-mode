@@ -238,7 +238,7 @@ function backend({ coachingInterview, notice = true, entitled = true, tavusCreat
     if (href.includes('/rest/v1/')) return json([]);
     throw new Error(`unexpected ${method} ${href}`);
   };
-  return { calls, rows, restore: () => { globalThis.fetch = original; } };
+  return { calls, rows, setNotice: (value) => { notice = value; }, restore: () => { globalThis.fetch = original; } };
 }
 
 const auth = { authorization: 'Bearer user-jwt', 'content-type': 'application/json' };
@@ -809,16 +809,17 @@ test('one-tap notice: no vendor session and no reservation until the CURRENT not
 
 test('an installed app that carries the old notice still starts voice and video while no model reads a call', async () => {
   const m = backend({ notice: false });
+  const off = env({ COACH_CALL_AGE_READER: 'false' });
   try {
     // Build 1.0.4 sends no version on start and accepts the version it was built with.
-    const asked = await start({ mode: 'voice', clientRequestId: 'old-app-first' });
+    const asked = await start({ mode: 'voice', clientRequestId: 'old-app-first' }, off);
     assert.equal(asked.status, 403);
     assert.equal((await asked.json()).error, 'live_notice_required');
-    const tap = await notice('POST', { noticeVersion: OLD_NOTICE_VERSION });
+    const tap = await notice('POST', { noticeVersion: OLD_NOTICE_VERSION }, off);
     assert.equal(tap.status, 200, 'its tap is saved, so it never reads "check your connection"');
     assert.deepEqual(m.calls.noticeAccept, [{ p_user_id: USER, p_notice_version: OLD_NOTICE_VERSION }], 'recorded as the notice that was shown');
     for (const mode of ['voice', 'video']) {
-      assert.equal((await start({ mode, clientRequestId: `old-app-${mode}` })).status, 200, `${mode} starts as today`);
+      assert.equal((await start({ mode, clientRequestId: `old-app-${mode}` }, off)).status, 200, `${mode} starts as today`);
     }
   } finally { m.restore(); }
 });
@@ -833,6 +834,25 @@ test('a build that carries the new notice shows it again', async () => {
     }
     assert.equal((await notice('POST', { noticeVersion: policy.COACH_LIVE_NOTICE_VERSION })).status, 200);
     assert.equal((await start({ mode: 'voice', clientRequestId: 'new-app-after', noticeVersion: policy.COACH_LIVE_NOTICE_VERSION })).status, 200);
+  } finally { m.restore(); }
+});
+
+test('with the call reader on, an installed app that cannot show the new notice is asked to update', async () => {
+  const m = backend({ notice: 'old' });
+  const on = env({ COACH_CALL_AGE_READER: 'true' });
+  try {
+    for (const mode of ['voice', 'video']) {
+      const refused = await start({ mode, clientRequestId: `update-${mode}` }, on);
+      assert.equal(refused.status, 403);
+      const body = await refused.json();
+      assert.equal(body.error, 'app_update_required', 'never live_notice_required: the old build would show the old notice again');
+      assert.equal(body.message, policy.COACH_LIVE_UPDATE_MESSAGE, 'its app prints these words as they come');
+      assert.match(body.message, /update A Player Mode/i);
+    }
+    assert.equal(m.calls.tavusCreate.length + m.calls.elSigned.length + m.calls.open.length, 0, 'nothing created, nothing billed');
+    assert.equal((await start({ mode: 'voice', clientRequestId: 'new-build', noticeVersion: policy.COACH_LIVE_NOTICE_VERSION }, on)).status, 403);
+    assert.equal((await notice('POST', { noticeVersion: policy.COACH_LIVE_NOTICE_VERSION }, on)).status, 200);
+    assert.equal((await start({ mode: 'voice', clientRequestId: 'new-build-after', noticeVersion: policy.COACH_LIVE_NOTICE_VERSION }, on)).status, 200);
   } finally { m.restore(); }
 });
 
@@ -1294,6 +1314,24 @@ test('a transcript that cannot be read, or a mark that cannot be saved, asks for
       assert.equal(m.calls.alerts.length, kinds.length, 'the owner is told, not only the log');
     } finally { m.restore(); }
   }
+});
+
+test('with the call reader on, a member who has not accepted the new notice is never read', async () => {
+  const m = backend({ notice: 'old', spokenAge: 'writer_under_18' });
+  const off = env({ COACH_CALL_AGE_READER: 'false' });
+  try {
+    // The call was started under the old notice, before the reader came on; its transcript lands after.
+    const open = await (await start({ mode: 'voice', clientRequestId: 'tap-unread-1' }, off)).json();
+    assert.equal((await spoken(m, open.callId, [{ role: 'user', message: 'I am fifteen' }])).status, 200);
+    assert.deepEqual([m.calls.ageReads.length, m.calls.saidMinor, m.calls.followUps], [0, [], []]);
+    // A notice record that cannot be read is not a yes: nothing is read and it is kept for a person.
+    m.setNotice(true);
+    const next = await (await start({ mode: 'voice', clientRequestId: 'tap-unread-2' })).json();
+    m.setNotice('down');
+    await quiet(async () => { await spoken(m, next.callId, [{ role: 'user', message: 'I am fifteen' }]); });
+    assert.deepEqual([m.calls.ageReads.length, m.calls.saidMinor], [0, []]);
+    assert.deepEqual(m.calls.followUps.map((row) => row.p_kind), ['call_unread']);
+  } finally { m.restore(); }
 });
 
 test('both under-18 readers are on together in the shipped Worker config', () => {

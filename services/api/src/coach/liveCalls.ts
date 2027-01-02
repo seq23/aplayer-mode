@@ -1,5 +1,5 @@
 import type { LifeGraphSnapshot, OperatingModeKey } from '@apm/domain';
-import { COACH_ADULTS_ONLY_REPLY, COACH_AI_DISCLOSURE_LINE, COACH_LIVE_NOTICE_OLD_VERSION, COACH_LIVE_NOTICE_VERSION, COACH_MEDIA_LIMITS, liveCallGreeting, type CoachAccessTier, type CoachPersonaId, type LiveCallPurpose } from '@apm/policy';
+import { COACH_ADULTS_ONLY_REPLY, COACH_AI_DISCLOSURE_LINE, COACH_LIVE_NOTICE_OLD_VERSION, COACH_LIVE_NOTICE_VERSION, COACH_LIVE_UPDATE_MESSAGE, COACH_MEDIA_LIMITS, liveCallGreeting, type CoachAccessTier, type CoachPersonaId, type LiveCallPurpose } from '@apm/policy';
 import type { ApiEnv } from '../env';
 import { coachCallAgeReaderOn, coachCallOpenCapMicroUsd, NOBODY_PAYING } from '../env';
 import { payingVoiceMembers } from './voiceCap';
@@ -401,9 +401,11 @@ export async function startLiveCall(input: {
   // The one-tap notice (her ruling 4 Dec 2026): no vendor sees anything until the member has
   // accepted it. A failed read refuses; it never lets the call through. A build that carries the
   // current notice is asked to show it. An installed build that carries the old one keeps calling
-  // as before: no model reads a call yet (2 Jan 2027).
-  const currentOnly = input.noticeVersion === COACH_LIVE_NOTICE_VERSION;
-  const notice = await liveNoticeAccepted(env, input.userId, currentOnly ? [COACH_LIVE_NOTICE_VERSION] : [COACH_LIVE_NOTICE_VERSION, COACH_LIVE_NOTICE_OLD_VERSION]);
+  // as before, only while no model reads the call; once one does, it is told to update.
+  const current = input.noticeVersion === COACH_LIVE_NOTICE_VERSION;
+  const reading = coachCallAgeReaderOn(env);
+  const notice = await liveNoticeAccepted(env, input.userId, current || reading ? [COACH_LIVE_NOTICE_VERSION] : [COACH_LIVE_NOTICE_VERSION, COACH_LIVE_NOTICE_OLD_VERSION]);
+  if (notice === false && reading && !current) return { ok: false, status: 403, error: 'app_update_required', message: COACH_LIVE_UPDATE_MESSAGE };
   if (notice !== true) {
     return notice === 'unknown'
       ? { ok: false, status: 503, error: 'live_notice_unreadable', message: 'Live calls are unavailable for a moment. Text coaching keeps working.' }
@@ -568,6 +570,13 @@ async function recordSpokenHelp(env: ApiEnv, call: StoredLiveCall, transcript: u
  */
 async function stopIfSpokenMinor(env: ApiEnv, call: StoredLiveCall, transcript: unknown, fetcher: typeof fetch): Promise<boolean> {
   if (!coachCallAgeReaderOn(env)) return true;
+  // No model reads the call of someone who has not accepted the notice that says one will.
+  const told = await liveNoticeAccepted(env, call.userId);
+  if (told === false) return true;
+  if (told === 'unknown') {
+    await noteAgeFollowUp(env, call.userId, 'call_unread', call.callId);
+    return false;
+  }
   const age = await readSpokenAge(env, call.userId, transcript);
   if (typeof age === 'object') {
     const saved = await noteAgeFollowUp(env, call.userId, 'call_unread', call.callId);

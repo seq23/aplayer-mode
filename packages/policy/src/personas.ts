@@ -106,6 +106,20 @@ export const COACH_LIVE_NOTICE = {
   backLabel: 'Go back',
 } as const;
 
+/** Said to an installed app that cannot show the notice a call now needs. The app prints it as sent. */
+export const COACH_LIVE_UPDATE_MESSAGE = 'Please update A Player Mode to start a live call. There is a new notice to read first, and this version does not have it.';
+
+/**
+ * Seen once in the app before a model may read a typed coach message for age (privacy section 11:
+ * notice first). The body is the approved privacy sentence, word for word. Bump to ask again.
+ */
+export const COACH_CHAT_AGE_NOTICE_VERSION = '2027-01-02.1';
+export const COACH_CHAT_AGE_NOTICE = {
+  title: 'About your coach chat',
+  body: "We also use an AI model to check whether you have told your coach you are under 18: it may read a message you typed or, after a live call, the words you and your coach said, and sentences our software recognises as being about health, money, ID numbers or a child's care are left out before anything is sent.",
+  acceptLabel: 'Got it',
+} as const;
+
 export interface CoachPersonaDefinition {
   id: CoachPersonaId;
   displayName: string;

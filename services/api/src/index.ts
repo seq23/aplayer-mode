@@ -6,14 +6,14 @@ import { z } from 'zod';
 import { buildDailyPlan, reprintAgenda, weeklyDebrief, weekStartFor, localDayOf, carryForwardProblem, continuityView, dayInsight, midDayReplanDecision, scoreAgendaDay, selectForeground, buildOnePagePlan, quarterWindows, validateYearPlan, yearHabitPractice, INTERVIEW_FIELDS, INTERVIEW_FIELD_LIMIT, interviewValueProblem, buildNextSaleView, SALES_BUYER_SIGNAL_TYPES, SALES_EVIDENCE_SOURCE_KINDS, SALES_OPPORTUNITY_STATUSES, SALES_RELATIONSHIP_KINDS, validateSalesOpportunityInput } from '@apm/planning';
 import { buildRadarItems } from '@apm/radar';
 import { AREA_KEYS, neverHadPlan, toAreaKey, type ActionRecord, type AutonomyLevel, type OperatingModeKey, type SubscriptionEntitlement } from '@apm/domain';
-import { autonomyLabels, BILLING_PRODUCTS, capabilitiesForPlan, COACH_AI_DISCLOSURE_LINE, COACH_BILLING_PRODUCTS, COACH_BUNDLE_PRICE, COACH_LIVE_NOTICE_VERSION, coachPlanCatalog, COACH_MEDIA_LIMITS, COACH_PERSONA_IDS, COACH_REVENUECAT_CONFIG, coachSessionDisclosure, formatUsdCents, PLAN_PRICES, REVENUECAT_CONFIG, VIRTUAL_COACH_ADDON_PRICE, type CoachPersonaId, type PaidPlan, forbiddenStandingActions, localMoment, maxAutonomyForPlan, planHasCapability, planPriceLabels, productPlanPolicies, standingActionClasses, STANDING_RULE_MAX_DAYS, validateStandingConstraints, type ActionDomain, type ProductPlan } from '@apm/policy';
+import { autonomyLabels, BILLING_PRODUCTS, capabilitiesForPlan, COACH_AI_DISCLOSURE_LINE, COACH_BILLING_PRODUCTS, COACH_BUNDLE_PRICE, COACH_CHAT_AGE_NOTICE_VERSION, COACH_LIVE_NOTICE_VERSION, coachPlanCatalog, COACH_MEDIA_LIMITS, COACH_PERSONA_IDS, COACH_REVENUECAT_CONFIG, coachSessionDisclosure, formatUsdCents, PLAN_PRICES, REVENUECAT_CONFIG, VIRTUAL_COACH_ADDON_PRICE, type CoachPersonaId, type PaidPlan, forbiddenStandingActions, localMoment, maxAutonomyForPlan, planHasCapability, planPriceLabels, productPlanPolicies, standingActionClasses, STANDING_RULE_MAX_DAYS, validateStandingConstraints, type ActionDomain, type ProductPlan } from '@apm/policy';
 import { authenticateRequest, devBypassMisconfigured, verifyAccessToken } from './auth';
 import { AccountStopped, AccountStopUnknown, accountStopCalls, accountStoppedBody, accountStopView, carryAccountStop, myAccountStop, recordAgeSignal, recordParentOff, stopAllows, STOP_OPEN_ROUTES, STOP_UNKNOWN_BODY, type AccountStopWrite } from './accountStop';
 import { claimIntakeInstall, deleteAuthUser, finishIntakeInstall, getIntakeDraft, hasServiceCredential, mergeAnonymousDraft, saveIntakeDraft } from './intakeRepository';
 import { synthesizeIntake } from './intakeSynthesis';
 import { AGE_GATE_OPEN_ROUTES, AGE_REQUIRED_BODY, AgeConfirmationRequired, ageConfirmed, carryConsents, CONSUMER_HEALTH_POLICY_VERSION, getConsentState, HEALTH_REQUIRED_BODY, healthConsentActive, recordConsent, withoutHealthData } from './consent';
 import type { ApiEnv } from './env';
-import { coachDynamicClipsEnabled, coachLiveVideoEnabled, coachLiveVoiceEnabled } from './env';
+import { coachChatAgeReaderOn, coachDynamicClipsEnabled, coachLiveVideoEnabled, coachLiveVoiceEnabled } from './env';
 import { restErrorMessage, serviceRpc, SERVICE_ROLE_TOKEN, SupabaseRestError, supabaseRest } from './db';
 import { claimPrecheckout, attachPrecheckout, billingOfferingFor, fetchCoachAccessSummary, foundingPlaces, foundingPlacesFrom, handleRevenueCatWebhook, reconcileBillingFor, webCustomerPortalFor, type CoachAccessSummary } from './billing';
 import { recordPartnerEvent } from './partner';
@@ -57,6 +57,7 @@ import { emailActionsEnabled, mailReadEnabled } from './features';
 import { closeCoachingSession, coach, noteTypedAge } from './coaching';
 import { createDynamicClip, getDynamicClipForUser, handleAvatarWebhook, serializeDynamicClip } from './avatar';
 import { synthesizeVoiceNote } from './voice';
+import { acceptChatNotice, chatNoticeAccepted } from './coach/chatNotice';
 import { acceptLiveNotice, endLiveCall, handleElevenLabsWebhook, handleTavusWebhook, liveNoticeAccepted, startLiveCall } from './coach/liveCalls';
 import { reviewLogin } from './reviewLogin';
 import { CoachMediaRefused, coachMediaRefusalResponse, limiterAllows, PaidCallRefused, paidRefusal, paidRouteAllowed } from './paidCalls';
@@ -2673,6 +2674,23 @@ app.post('/v1/apm/coach/live/notice', async (c) => {
   const saved = await acceptLiveNotice(c.env, user.id, parsed.data.noticeVersion);
   if (!saved.ok) return c.json({ error: saved.error, noticeVersion: COACH_LIVE_NOTICE_VERSION }, saved.status);
   return c.json({ noticeVersion: parsed.data.noticeVersion, accepted: true, acceptedAt: saved.acceptedAt });
+});
+
+// The notice seen once before a model may read a typed coach message for age. GET says whether to
+// show it; POST stores the tap for the current version only.
+app.get('/v1/apm/coach/chat/notice', async (c) => {
+  const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
+  const accepted = await chatNoticeAccepted(c.env, user.id);
+  if (accepted === 'unknown') return c.json({ error: 'chat_notice_unreadable' }, 503);
+  return c.json({ noticeVersion: COACH_CHAT_AGE_NOTICE_VERSION, required: coachChatAgeReaderOn(c.env), accepted });
+});
+app.post('/v1/apm/coach/chat/notice', async (c) => {
+  const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
+  const parsed = z.object({ noticeVersion: z.string().max(40) }).strict().safeParse((await c.req.json().catch(() => ({}))) ?? {});
+  if (!parsed.success) return c.json({ error: 'invalid_request' }, 400);
+  const saved = await acceptChatNotice(c.env, user.id, parsed.data.noticeVersion);
+  if (!saved.ok) return c.json({ error: saved.error, noticeVersion: COACH_CHAT_AGE_NOTICE_VERSION }, saved.status);
+  return c.json({ noticeVersion: COACH_CHAT_AGE_NOTICE_VERSION, accepted: true, acceptedAt: saved.acceptedAt });
 });
 
 // Hang-up. The app sends no call length: the server ends the vendor session and reads the

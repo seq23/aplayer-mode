@@ -56,7 +56,9 @@ const routeRow = (status) => ({
   approved_for_highly_sensitive: false, quality_score: 90, reliability_score: 90, latency_score: 90, last_policy_reviewed_at: '2026-10-06T00:00:00Z', last_eval_run_at: '2026-10-06T00:00:00Z',
 });
 
-function harness({ routeStatus = 'candidate', modelText, session, writerAge, saidMinor = false, minorRead = 'ok', minorWrite = 'ok', audit = 'ok', ageAnswer = 'not_said', modelDown = false, usedToday = 0 } = {}) {
+const CHAT_NOTICE_VERSION = '2027-01-02.1';
+
+function harness({ routeStatus = 'candidate', modelText, session, writerAge, saidMinor = false, minorRead = 'ok', minorWrite = 'ok', audit = 'ok', ageAnswer = 'not_said', modelDown = false, usedToday = 0, chatNotice = 'accepted' } = {}) {
   const db = {
     session: session ?? null,
     userTurns: [],
@@ -105,6 +107,11 @@ function harness({ routeStatus = 'candidate', modelText, session, writerAge, sai
         return json([{ id: `00000000-0000-4000-8000-${String(db.assistantTurns).padStart(12, '0')}` }], 201);
       }
       return new Response(null, { status: 201 });
+    }
+    // Who has seen the notice that says a model may read a typed message (0139).
+    if (path === '/rest/v1/rpc/apm_service_coach_chat_notice_accepted') {
+      assert.equal(body.p_notice_version, CHAT_NOTICE_VERSION, 'only the current notice counts');
+      return chatNotice === 'down' ? json({ message: 'down' }, 503) : json(chatNotice === 'accepted');
     }
     // Who has said they are under 18 (0135).
     if (path.startsWith('/rest/v1/coach_said_minor') && method === 'GET') {
@@ -528,6 +535,15 @@ test('switch off: an age beside a health or money word is recorded, and nothing 
     assert.equal(reply.engine, 'scripted');
     assert.equal(reply.modelSaw, false, 'nothing was sent, so the app must not say a model was asked');
     assert.doesNotMatch(logged + JSON.stringify([db.followUps, db.audits]), /ADHD|diagnos/i);
+  }
+});
+
+test('switch on: no model reads the message of someone who has not seen the chat notice', async () => {
+  for (const chatNotice of ['not_accepted', 'down']) {
+    const { db, reply, followUps } = await chat({ ageAnswer: 'writer_under_18', chatNotice }, 'I am 16. I was diagnosed with ADHD.', reading);
+    assert.equal(db.openrouterCalls.length, 0, chatNotice);
+    assert.equal(reply.modelSaw, false, chatNotice);
+    assert.deepEqual(followUps, UNREAD, `${chatNotice}: the typed age is still kept for a person`);
   }
 });
 

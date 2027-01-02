@@ -157,7 +157,7 @@ export interface CoachReplyView {
   /** The account said it is under 18: coaching has stopped; only help, the age words and deletion remain. */
   adultsOnly?: boolean;
   step: string;
-  engine: 'scripted' | 'model';
+  engine: 'scripted' | 'model' | 'safety_check';
   /** A model was asked, even if its answer was not used: the scripted label then never says no model saw the words. */
   modelSaw?: boolean;
   reply: string;
@@ -1017,6 +1017,13 @@ export async function fetchLiveNotice(accessToken: string): Promise<{ noticeVers
 /** Stores the acceptance on the server; the server refuses any version but the current one. */
 export async function acceptLiveNotice(noticeVersion: string, accessToken: string): Promise<{ noticeVersion: string; accepted: true; acceptedAt: string }> {
   return request<{ noticeVersion: string; accepted: true; acceptedAt: string }>('/v1/apm/coach/live/notice', accessToken, { method: 'POST', body: JSON.stringify({ noticeVersion }) });
+}
+/** Whether to show the coach-chat age notice: required while a model may read, until the member taps it. */
+export async function fetchChatNotice(accessToken: string): Promise<{ noticeVersion: string; required: boolean; accepted: boolean }> {
+  return request<{ noticeVersion: string; required: boolean; accepted: boolean }>('/v1/apm/coach/chat/notice', accessToken);
+}
+export async function acceptChatNotice(noticeVersion: string, accessToken: string): Promise<{ noticeVersion: string; accepted: true; acceptedAt: string }> {
+  return request<{ noticeVersion: string; accepted: true; acceptedAt: string }>('/v1/apm/coach/chat/notice', accessToken, { method: 'POST', body: JSON.stringify({ noticeVersion }) });
 }
 export async function endLiveCall(
   callId: string,

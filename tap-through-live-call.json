@@ -87,6 +87,17 @@
           "wait": 1500
         },
         {
+          "see": "About your coach chat",
+          "id": "chat-age-notice"
+        },
+        {
+          "tap": {
+            "role": "button",
+            "name": "Got it"
+          },
+          "id": "chat-age-notice-accepted"
+        },
+        {
           "tap": {
             "role": "button",
             "name": "/^Live call \\(/"
