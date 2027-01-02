@@ -179,9 +179,9 @@ test('Life OS lead windows use local calendar days instead of elapsed hours', ()
 
   const deadline = state.lifeAdminItems[0];
   for (const [dueAt, at, headline] of [
-    ['2026-10-07T17:00:00.000Z', '2026-10-07T16:00:00.000Z', 'Pay local bill needs attention today'],
-    ['2026-10-07T17:00:00.000Z', '2026-10-07T20:00:00.000Z', 'Pay local bill is overdue'],
-    ['2026-10-07T12:00:00.000Z', '2026-10-07T20:00:00.000Z', 'Pay local bill needs attention today'],
+    ['2026-10-07T17:00:00.000Z', '2026-10-07T16:00:00.000Z', 'Today: Pay local bill'],
+    ['2026-10-07T17:00:00.000Z', '2026-10-07T20:00:00.000Z', 'Overdue: Pay local bill'],
+    ['2026-10-07T12:00:00.000Z', '2026-10-07T20:00:00.000Z', 'Today: Pay local bill'],
   ]) {
     state.lifeAdminItems = [{ ...deadline, dueAt }];
     const item = buildRadarItems(state, { now: new Date(at) }).find((candidate) => candidate.id === 'radar:life_os:life-local-radar');
@@ -263,42 +263,42 @@ function dueHeadline(dueAt, at, timezone = CHICAGO) {
 }
 
 test('due two hours from now is due today', () => {
-  assert.equal(dueHeadline('2026-12-25T11:00:00-06:00', '2026-12-25T09:00:00-06:00'), 'Send it is due today');
+  assert.equal(dueHeadline('2026-12-25T11:00:00-06:00', '2026-12-25T09:00:00-06:00'), 'Due today: Send it');
 });
 
 test('due at 00:30 the next day is due tomorrow, though more than 24 hours away', () => {
-  assert.equal(dueHeadline('2026-12-26T00:30:00-06:00', '2026-12-25T00:10:00-06:00'), 'Send it is due tomorrow');
+  assert.equal(dueHeadline('2026-12-26T00:30:00-06:00', '2026-12-25T00:10:00-06:00'), 'Due tomorrow: Send it');
 });
 
 test('overdue by one hour is overdue', () => {
-  assert.equal(dueHeadline('2026-12-25T14:00:00-06:00', '2026-12-25T15:00:00-06:00'), 'Send it is overdue');
+  assert.equal(dueHeadline('2026-12-25T14:00:00-06:00', '2026-12-25T15:00:00-06:00'), 'Overdue: Send it');
 });
 
 test('a day picked with no time is due today all that day, however it was stored', () => {
   const evening = '2026-12-25T20:00:00-06:00';
   for (const stored of ['2026-12-25', '2026-12-25T12:00:00.000Z', '2026-12-25T12:00:00-06:00']) {
-    assert.equal(dueHeadline(stored, evening), 'Send it is due today', stored);
+    assert.equal(dueHeadline(stored, evening), 'Due today: Send it', stored);
   }
 });
 
 test('6 PM in Chicago is stored as UTC midnight: due today until six, overdue after', () => {
   const sixPm = '2026-12-26T00:00:00.000Z';
-  assert.equal(dueHeadline(sixPm, '2026-12-25T17:00:00-06:00'), 'Send it is due today');
-  assert.equal(dueHeadline(sixPm, '2026-12-25T19:00:00-06:00'), 'Send it is overdue');
+  assert.equal(dueHeadline(sixPm, '2026-12-25T17:00:00-06:00'), 'Due today: Send it');
+  assert.equal(dueHeadline(sixPm, '2026-12-25T19:00:00-06:00'), 'Overdue: Send it');
 });
 
 test('a date-only email ask (saved at noon UTC) is due on its own day all day', () => {
   const stored = '2026-12-25T12:00:00.000Z';
   for (const [zone, offset] of [[CHICAGO, '-06:00'], ['America/New_York', '-05:00'], ['Pacific/Auckland', '+13:00']]) {
     for (const clock of ['00:30', '12:00', '23:30']) {
-      assert.equal(dueHeadline(stored, `2026-12-25T${clock}:00${offset}`, zone), 'Send it is due today', `${zone} ${clock}`);
+      assert.equal(dueHeadline(stored, `2026-12-25T${clock}:00${offset}`, zone), 'Due today: Send it', `${zone} ${clock}`);
     }
-    assert.equal(dueHeadline(stored, `2026-12-24T23:30:00${offset}`, zone), 'Send it is due tomorrow', zone);
+    assert.equal(dueHeadline(stored, `2026-12-24T23:30:00${offset}`, zone), 'Due tomorrow: Send it', zone);
   }
 });
 
 test('the day the clocks go back is one day, although it is 24 hours from 00:30 to 23:30', () => {
-  assert.equal(dueHeadline('2026-11-01T23:30:00-06:00', '2026-11-01T00:30:00-05:00'), 'Send it is due today');
+  assert.equal(dueHeadline('2026-11-01T23:30:00-06:00', '2026-11-01T00:30:00-05:00'), 'Due today: Send it');
 });
 
 test('a goal due today in Chicago is due today in the evening, when UTC is already on the next day', () => {
@@ -306,7 +306,7 @@ test('a goal due today in Chicago is due today in the evening, when UTC is alrea
     const state = graph([goal({ targetDate: '2026-12-25', health: 'on_track' })], [action()]);
     state.identity.timezone = CHICAGO;
     const [item] = buildRadarItems(state, { now: new Date(at) });
-    assert.equal(item.headline, 'Finish the launch is due today', at);
+    assert.equal(item.headline, 'Due today: Finish the launch', at);
   }
 });
 
@@ -317,8 +317,8 @@ test('a review gate and a reconnect date count calendar days and say tomorrow', 
     state.projects = [{ id: 'p-1', userId: 'user-1', title: 'Pilot', status: 'active', reviewGateAt, foreground: true }];
     return buildRadarItems(state, { now: new Date('2026-12-25T10:00:00-06:00') })[0]?.headline;
   };
-  assert.equal(gate('2026-12-26'), 'Pilot reaches its review gate tomorrow');
-  assert.equal(gate('2026-12-28'), 'Pilot reaches its review gate in 3 days');
+  assert.equal(gate('2026-12-26'), 'Review gate tomorrow: Pilot');
+  assert.equal(gate('2026-12-28'), 'Review gate in 3 days: Pilot');
 
   const state = graph([], []);
   state.identity.timezone = CHICAGO;
@@ -369,4 +369,31 @@ test('at a Chicago evening a forwarded ask due in eight days still shows, and in
   const ids = (dueAt) => forwardedReply({ ...evening, dueAt }).map((item) => item.id);
   assert.deepEqual(ids('2026-10-14T12:00:00.000Z'), ['radar:reply_owed:s-fwd']);
   assert.deepEqual(ids('2026-10-13T12:00:00.000Z'), ['radar:commitment:c-fwd']);
+});
+
+// A task is named in the member's own words, often starting with a verb. "<title> is overdue" then reads
+// as broken English, so every Radar line says the state first and quotes the title whole after it.
+test('no Radar line runs a task that starts with a verb into "is overdue" or "is due"', () => {
+  const title = 'Send the signed permission slip';
+  const now = new Date('2026-12-25T10:00:00-06:00');
+  const line = (dueAt, extra) => {
+    const state = graph([], []);
+    state.identity.timezone = 'America/Chicago';
+    state.commitments = [{ id: 'c-verb', userId: state.identity.userId, title, owner: 'user', status: 'understood', dueAt, provenance: { sourceType: 'user', sourceRef: 'x' }, createdAt: now.toISOString(), updatedAt: now.toISOString(), ...extra }];
+    return buildRadarItems(state, { now }).find((item) => item.relatedCommitmentId === 'c-verb').headline;
+  };
+  assert.equal(line('2026-12-23'), `Overdue: ${title}`);
+  assert.equal(line('2026-12-25'), `Due today: ${title}`);
+  assert.equal(line('2026-12-26'), `Due tomorrow: ${title}`);
+  assert.equal(line('2026-12-28'), `Due in 3 days: ${title}`);
+
+  const goalLine = (extra, actions) => {
+    const state = graph([goal({ title: 'Run a 10K', health: 'on_track', ...extra })], actions ?? []);
+    state.identity.timezone = 'America/Chicago';
+    return buildRadarItems(state, { now })[0].headline;
+  };
+  const action = [{ id: 'a1', userId: 'user-1', goalId: goal().id, title: 'Jog', status: 'open' }];
+  assert.equal(goalLine({ targetDate: '2026-12-20' }, action), 'Past its target date: Run a 10K');
+  assert.equal(goalLine({ targetDate: '2026-12-26' }, action), 'Due tomorrow: Run a 10K');
+  assert.equal(goalLine({ targetDate: undefined }), 'Needs a next move: Run a 10K');
 });
