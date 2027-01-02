@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   AccessibilityInfo,
   ActivityIndicator,
@@ -20,6 +20,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Feather from '@expo/vector-icons/Feather';
 import * as haptics from '../haptics';
+import { pillFill } from '../theme/pill';
 import { elevation, radius, spacing, tap, typeScale, useTheme, useThemedStyles, wordSafeScale, type Palette, type SpaceKey, type Theme, type TypeKey } from '../theme';
 
 /**
@@ -234,9 +235,11 @@ const frameStyles = ({ colors }: Theme) => ({
 // ---------------------------------------------------------------- cards
 
 type CardTone = 'default' | 'accent' | 'warning' | 'danger' | 'muted' | 'feature';
+/** The colour of the card a pill sits on, so the pill never vanishes into it. */
+const CardFill = createContext<string | undefined>(undefined);
 export function Card({ children, tone = 'default' }: { children: ReactNode; tone?: CardTone }) {
   const s = useThemedStyles(cardStyles);
-  return <View style={[s.card, s[tone]]}>{children}</View>;
+  return <CardFill.Provider value={s[tone].backgroundColor}><View style={[s.card, s[tone]]}>{children}</View></CardFill.Provider>;
 }
 const cardStyles = ({ colors }: Theme) => ({
   card: { borderRadius: radius.lg, padding: spacing.lg, gap: spacing.sm, borderWidth: 1, borderColor: 'transparent' },
@@ -512,8 +515,10 @@ const progressStyles = ({ colors }: Theme) => ({
 
 export function Pill({ children, tone = 'neutral' }: { children: ReactNode; tone?: 'neutral' | 'success' | 'warning' | 'danger' | 'accent' | 'solid' }) {
   const s = useThemedStyles(pillStyles);
+  const { colors } = useTheme();
+  const backgroundColor = pillFill(s[tone].backgroundColor, useContext(CardFill), colors.surface);
   const text: Tone = tone === 'success' ? 'success' : tone === 'warning' ? 'warning' : tone === 'danger' ? 'danger' : tone === 'accent' ? 'accent' : tone === 'solid' ? 'onAccent' : 'ink';
-  return <View style={[s.pill, s[tone]]}><Txt variant="smallStrong" tone={text}>{children}</Txt></View>;
+  return <View style={[s.pill, { backgroundColor }]}><Txt variant="smallStrong" tone={text}>{children}</Txt></View>;
 }
 const pillStyles = ({ colors }: Theme) => ({
   pill: { alignSelf: 'flex-start' as const, borderRadius: radius.pill, paddingHorizontal: spacing.sm, paddingVertical: 3 },
