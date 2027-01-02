@@ -199,6 +199,13 @@ export const CHECKS: Record<string, Check> = {
       // Walk the real Quick Start intake all the way to the generated OS summary & Today tab.
       const has = (els: ReturnType<typeof c.ui.tree>, m: string | RegExp) =>
         els.some((e) => (typeof m === 'string' ? e.text === m || e.text.includes(m) : m.test(e.text)));
+      // Answers a question, then waits for it to leave. iOS can hold the Continue tap (see ACCOUNT_MS): gate 53288781623
+      // (2 Jan, group B, try 1) kept "Any hard deadlines" up with Continue pressed for 10+ s, the walk answered it
+      // again, and the late push left it looking for "Continue" on the next question, whose button says "Skip".
+      const answer = (question: string, label: Match = 'Continue') => {
+        tapSticky(c, label);
+        c.ui.waitFor((e) => !has(e, question), ACCOUNT_MS, `The question after "${question}"`);
+      };
       for (let step = 0; step < 80; step++) {
         const els = c.ui.tree();
         if (els.some((e) => e.text === 'Settings') && els.some((e) => e.text === 'Today' || e.text === 'Today, current tab')) break;
@@ -219,14 +226,14 @@ export const CHECKS: Record<string, Check> = {
           }
         } else if (has(els, 'Which games are you playing right now?')) {
           c.ui.tap('Founder / entrepreneur');
-          tapSticky(c, 'Continue');
+          answer('Which games are you playing right now?');
         } else if (has(els, 'What season are you in?')) {
           c.ui.tap('Building');
         } else if (has(els, 'How full does your head feel right now?')) {
-          tapSticky(c, /^(Skip|Continue)$/);
+          answer('How full does your head feel right now?', /^(Skip|Continue)$/);
         } else if (has(els, 'What are you carrying in your head right now?')) {
           c.ui.tap('Deadlines');
-          tapSticky(c, 'Continue');
+          answer('What are you carrying in your head right now?');
         } else if (has(els, 'What do you want to make happen first?')) {
           c.ui.tap('Launch a product');
         } else if (has(els, 'By when?')) {
@@ -235,10 +242,10 @@ export const CHECKS: Record<string, Check> = {
           c.ui.tap('Write the launch checklist');
         } else if (has(els, 'Any hard deadlines in the next 90 days?')) {
           c.ui.tap('None');
-          tapSticky(c, 'Continue');
+          answer('Any hard deadlines in the next 90 days?');
         } else if (has(els, 'What is fixed in your day?')) {
           c.ui.tap('Nothing fixed');
-          tapSticky(c, 'Continue');
+          answer('What is fixed in your day?');
         } else if (has(els, 'How often do you travel?')) {
           c.ui.tap('Rarely');
         } else if (has(els, 'When you miss a day, what usually happens next?')) {
@@ -259,7 +266,7 @@ export const CHECKS: Record<string, Check> = {
           tapSticky(c, 'Build my plan now');
         } else if (has(els, 'What feeds your spirit?')) {
           c.ui.tap('Gratitude');
-          tapSticky(c, 'Continue');
+          answer('What feeds your spirit?');
         } else if (has(els, 'How hard do you want to be pushed?')) {
           c.ui.tap('Calm and direct');
         } else if (has(els, /smallest thing that still counts/i)) {
