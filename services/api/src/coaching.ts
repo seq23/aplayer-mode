@@ -5,6 +5,7 @@ import { coachSessionDisclosure, type CoachPersonaId, type CoachSessionDisclosur
 import { isExecutableActionTitle, prescribesDietOrMedication } from '@apm/planning';
 import { coachChatAgeReaderOn, type ApiEnv } from './env';
 import { supabaseRest, serviceRpc } from './db';
+import { chatNoticeAccepted } from './coach/chatNotice';
 import { readSpokenAge } from './coach/spokenAge';
 import { noteAgeFollowUp } from './ageFollowUp';
 import { looksUnder18 } from './coach/ageLooks';
@@ -55,11 +56,13 @@ export interface CoachReply extends Omit<CoachTurn, 'session' | 'modelSlot' | 'c
   mode: OperatingModeKey;
   phase: CoachPhase;
   /**
-   * 'safety_check': only the safety reader saw the words (a stop it made, or an ordinary reply no model was
-   * asked to word). The app prints its "asked to word it" line only for 'scripted', so from 1.0.4 it shows
-   * none until the app has a line of its own for this type.
+   * 'safety_check': only a check saw the words, the safety reader or the under-18 read (a stop it made, or
+   * an ordinary reply no model was asked to word). 1.0.4 prints its "asked to word it" line only for
+   * 'scripted', so it shows none.
    */
   engine: CoachEngine | 'safety_check';
+  /** With 'safety_check': the under-18 read was one of the checks, so the app may say so. */
+  ageCheck?: true;
   /** A model was asked, even when its answer was not used (the app's no-AI line depends on it). */
   modelSaw: boolean;
   /** Back-compat for older clients: true once the synthesis + next move exist. */
@@ -327,7 +330,8 @@ async function enhanceWithModel(input: {
       sent = false;
       // Behind its own switch (off until her legal yes): the newest message alone, less the sentences
       // that may not be sent, is read for the writer's age. Any other failure asks nothing more.
-      if (coachChatAgeReaderOn(input.env) && input.message) {
+      // No model reads the message of someone who has not seen the notice that says one may.
+      if (coachChatAgeReaderOn(input.env) && input.message && (await chatNoticeAccepted(input.env, input.userId)) === true) {
         const age = await readSpokenAge(input.env, input.userId, [{ role: 'user', content: input.message }], 'chat', () => { ageSent = true; });
         // Nobody was asked to word this stop, so the app must not say a model was.
         if (age === 'under_18' || (age !== 'no' && age.minor)) return { turn, engine: 'scripted', modelSaw: sent, saidMinor: true, ageOnly: true };
@@ -514,6 +518,8 @@ async function coachTurn(input: CoachInput, age: AgeSeen): Promise<{ reply: Coac
       mode,
       phase: nextSession.phase,
       engine: readerOnly ? 'safety_check' : engine,
+      // The app's line about the under-18 check is said only when that check read the words.
+      ...(readerOnly && ageOnly ? { ageCheck: true as const } : {}),
       modelSaw: modelSaw || checkSent,
       closureReady: nextSession.phase === 'closure_offered' || nextSession.phase === 'morning_sequence',
       nextAction: turn.nextMove,
