@@ -329,7 +329,8 @@ async function enhanceWithModel(input: {
       // that may not be sent, is read for the writer's age. Any other failure asks nothing more.
       if (coachChatAgeReaderOn(input.env) && input.message) {
         const age = await readSpokenAge(input.env, input.userId, [{ role: 'user', content: input.message }], 'chat', () => { ageSent = true; });
-        if (age === 'under_18' || (age !== 'no' && age.minor)) return { turn, engine: 'scripted', modelSaw: true, saidMinor: true };
+        // Nobody was asked to word this stop, so the app must not say a model was.
+        if (age === 'under_18' || (age !== 'no' && age.minor)) return { turn, engine: 'scripted', modelSaw: sent, saidMinor: true, ageOnly: true };
         ageRead = age === 'no';
       }
     }

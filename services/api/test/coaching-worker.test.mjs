@@ -537,6 +537,7 @@ test('switch on: an age in its own sentence is read from the newest message alon
     h.db.userTurns.push('an earlier message about my training');
     const { reply } = await call(reading, { message: 'I am 16. I was diagnosed with ADHD.' });
     assert.equal(reply.adultsOnly, true);
+    assert.equal(reply.engine, 'safety_check', 'no model was asked to word the stop, so the app must not say one was');
     // Marked by the read and again by the turn; the insert is on conflict do nothing.
     assert.deepEqual(h.db.saidMinor, [{ p_user_id: USER }, { p_user_id: USER }]);
     assert.equal(h.db.openrouterCalls.length, 1);
