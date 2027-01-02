@@ -46,7 +46,7 @@ A later statement or store answer stops the account again.
 
 ### The chat age reader (on)
 
-`COACH_CHAT_AGE_READER` in `services/api/wrangler.jsonc` is `"true"`; any value but exactly `"true"` is off, and off means no extra model call. When it is exactly `"true"` and no model route may take a chat turn (health or money words, for example), the newest message alone is read for the writer's age, with the sentences that carry health, money, identity-number or child-care detail left out; if none are left, nothing is sent. It goes on and off together with `COACH_CALL_AGE_READER`, and is on only while the public privacy page says so.
+`COACH_CHAT_AGE_READER` in `services/api/wrangler.jsonc` is `"true"`; any value but exactly `"true"` is off, and off means no extra model call. When it is exactly `"true"` and no model route may take a chat turn (health or money words, for example), the newest message alone is read for the writer's age, with the sentences that carry health, money, identity-number or child-care detail left out; if none are left, nothing is sent. The newest message is read only for a member who has tapped the chat card: that tap is stored by migration 0139, so apply 0139 before turning this on. With no stored tap, or when it cannot be read, no model reads the message for age. It goes on and off together with `COACH_CALL_AGE_READER`, and is on only while the public privacy page says so.
 
 ### Age follow-ups
 
