@@ -81,7 +81,7 @@ const HEARD = {
 };
 type Heard = keyof typeof HEARD;
 
-function spokenAgeTask(conversation: SpokenTurn[], heard: Heard = 'call'): InferenceTask {
+export function spokenAgeTask(conversation: SpokenTurn[], heard: Heard = 'call'): InferenceTask {
   return {
     taskType: CALL_AGE_TASK,
     dataClass: COACHING_ROUTE_REQUEST.dataClass,
