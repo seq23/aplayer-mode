@@ -1143,7 +1143,7 @@ test('ordinary words that only add up to a sensitive whole are read in pieces, n
     const { callId } = await (await start({ mode: 'voice', clientRequestId: 'tap-age-pair-1' })).json();
     const res = await spoken(m, callId, [
       { role: 'user', message: 'I have to pick up my son' },
-      { role: 'agent', message: 'Understood. I am a coach, not a therapist.' },
+      { role: 'agent', message: 'I am a coach, not a therapist.' },
       { role: 'user', message: 'Anyway my week was busy' },
     ]);
     assert.equal(res.status, 200);
