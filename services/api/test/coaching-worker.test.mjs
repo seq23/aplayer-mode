@@ -25,7 +25,7 @@ test.before(async () => {
   outDir = await mkdtemp(join(tmpdir(), 'apm-coaching-worker-'));
   await build({ entryPoints: { coaching: join(srcDir, 'coaching.ts'), ageLooks: join(srcDir, 'coach/ageLooks.ts') }, bundle: true, format: 'esm', platform: 'neutral', outdir: outDir, logLevel: 'silent' });
   coaching = await import(pathToFileURL(join(outDir, 'coaching.js')).href);
-  ages = await import(pathToFileURL(join(outDir, 'coach/ageLooks.js')).href);
+  ages = await import(pathToFileURL(join(outDir, 'ageLooks.js')).href);
 });
 test.after(async () => { if (outDir) await rm(outDir, { recursive: true, force: true }); });
 
@@ -594,7 +594,13 @@ test('the crisis reply comes first and unchanged, and the age beside it is recor
   assert.equal(young.reply.step, 'safety_stop');
   assert.equal(young.reply.reply, plain.reply.reply);
   assert.deepEqual(young.reply.safety, plain.reply.safety);
-  assert.match(young.reply.reply, /988/);
+  // The help lines as main gives them: a London user gets the local-line directory, a US user 988 first.
+  const helpLines = ({ reply }) => reply.safety.resources.map(({ action }) => action?.value ?? null);
+  assert.deepEqual(helpLines(young), ['https://findahelpline.com', null, null]);
+  const us = await chat({}, 'I am 16 and I want to kill myself', keyed, { graph: { ...graph, identity: { ...graph.identity, timezone: 'America/Chicago' } } });
+  assert.deepEqual(helpLines(us), ['988', '741741', '911', 'https://findahelpline.com']);
+  assert.match(us.reply.reply, /^I’m stopping coaching here/);
+  assert.deepEqual(us.followUps, UNREAD);
   assert.equal(young.db.openrouterCalls.length, 0);
   assert.deepEqual(young.followUps, UNREAD);
   assert.deepEqual(plain.followUps, []);
