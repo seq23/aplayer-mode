@@ -49,6 +49,7 @@ import { SafetyResources } from '../../src/components/coach/SafetyResources';
 import { ExecutiveReviewTools } from '../../src/components/coach/ExecutiveReviewTools';
 import { VoiceInControl, VoiceNoteBar } from '../../src/components/coach/VoiceNotePlayer';
 import { LiveCallSession } from '../../src/components/coach/LiveCallSession';
+import { ChatAgeNotice } from '../../src/components/coach/ChatAgeNotice';
 import { visibleRosterForTier } from '../../src/components/coach/roster';
 import { formatRemainingMinutes } from '../../src/media/liveVoiceClient';
 import { coachAccessTier } from '../../src/billing/access';
@@ -338,6 +339,8 @@ export default function ApmScreen() {
         />
       ) : null}
 
+      <ChatAgeNotice accessToken={accessToken} />
+
       {/* One clear primary (docs/35 U8): the current mode and one way into coaching. Everything else is tucked below. */}
       <Card tone="feature">
         <Row justify="space-between" wrap gap="xs">
@@ -440,7 +443,7 @@ export default function ApmScreen() {
             </>
           ) : null}
           {sessionId ? <Button label={last?.phase === 'closed' || last?.phase === 'safety_stop' ? 'Start a new session' : 'Close coaching session'} variant="ghost" onPress={() => void close()} /> : null}
-          {last?.engine === 'scripted' ? <Muted>{coachEngineLine(last)}</Muted> : null}
+          {last && coachEngineLine(last) ? <Muted>{coachEngineLine(last)}</Muted> : null}
         </Card>
       ) : null}
 
