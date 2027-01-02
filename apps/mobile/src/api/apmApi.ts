@@ -158,6 +158,8 @@ export interface CoachReplyView {
   adultsOnly?: boolean;
   step: string;
   engine: 'scripted' | 'model' | 'safety_check';
+  /** Set when the check that read the words was the under-18 one. */
+  ageCheck?: boolean;
   /** A model was asked, even if its answer was not used: the scripted label then never says no model saw the words. */
   modelSaw?: boolean;
   reply: string;

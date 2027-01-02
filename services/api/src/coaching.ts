@@ -56,11 +56,13 @@ export interface CoachReply extends Omit<CoachTurn, 'session' | 'modelSlot' | 'c
   mode: OperatingModeKey;
   phase: CoachPhase;
   /**
-   * 'safety_check': only the safety reader saw the words (a stop it made, or an ordinary reply no model was
-   * asked to word). The app prints its "asked to word it" line only for 'scripted', so from 1.0.4 it shows
-   * none until the app has a line of its own for this type.
+   * 'safety_check': only a check saw the words, the safety reader or the under-18 read (a stop it made, or
+   * an ordinary reply no model was asked to word). 1.0.4 prints its "asked to word it" line only for
+   * 'scripted', so it shows none.
    */
   engine: CoachEngine | 'safety_check';
+  /** With 'safety_check': the under-18 read was one of the checks, so the app may say so. */
+  ageCheck?: true;
   /** A model was asked, even when its answer was not used (the app's no-AI line depends on it). */
   modelSaw: boolean;
   /** Back-compat for older clients: true once the synthesis + next move exist. */
@@ -516,6 +518,8 @@ async function coachTurn(input: CoachInput, age: AgeSeen): Promise<{ reply: Coac
       mode,
       phase: nextSession.phase,
       engine: readerOnly ? 'safety_check' : engine,
+      // The app's line about the under-18 check is said only when that check read the words.
+      ...(readerOnly && ageOnly ? { ageCheck: true as const } : {}),
       modelSaw: modelSaw || checkSent,
       closureReady: nextSession.phase === 'closure_offered' || nextSession.phase === 'morning_sequence',
       nextAction: turn.nextMove,

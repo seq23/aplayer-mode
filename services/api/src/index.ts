@@ -2677,15 +2677,18 @@ app.post('/v1/apm/coach/live/notice', async (c) => {
 });
 
 // The notice seen once before a model may read a typed coach message for age. GET says whether to
-// show it; POST stores the tap for the current version only.
+// show it; POST stores the tap for the current version only. With the reader off there is nothing to
+// show: the record is neither read nor written.
 app.get('/v1/apm/coach/chat/notice', async (c) => {
   const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
+  if (!coachChatAgeReaderOn(c.env)) return c.json({ noticeVersion: COACH_CHAT_AGE_NOTICE_VERSION, required: false, accepted: false });
   const accepted = await chatNoticeAccepted(c.env, user.id);
   if (accepted === 'unknown') return c.json({ error: 'chat_notice_unreadable' }, 503);
-  return c.json({ noticeVersion: COACH_CHAT_AGE_NOTICE_VERSION, required: coachChatAgeReaderOn(c.env), accepted });
+  return c.json({ noticeVersion: COACH_CHAT_AGE_NOTICE_VERSION, required: true, accepted });
 });
 app.post('/v1/apm/coach/chat/notice', async (c) => {
   const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
+  if (!coachChatAgeReaderOn(c.env)) return c.json({ error: 'chat_notice_not_needed' }, 409);
   const parsed = z.object({ noticeVersion: z.string().max(40) }).strict().safeParse((await c.req.json().catch(() => ({}))) ?? {});
   if (!parsed.success) return c.json({ error: 'invalid_request' }, 400);
   const saved = await acceptChatNotice(c.env, user.id, parsed.data.noticeVersion);

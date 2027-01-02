@@ -66,6 +66,7 @@ function harness({ routeStatus = 'candidate', modelText, session, writerAge, sai
     patches: [],
     audits: [],
     openrouterCalls: [],
+    chatNoticeReads: 0,
     followUps: [],
     saidMinor: [],
     // The account's row in coach_said_minor: support clears it with apm_support_reopen_account (RUNBOOK.md).
@@ -110,6 +111,7 @@ function harness({ routeStatus = 'candidate', modelText, session, writerAge, sai
     }
     // Who has seen the notice that says a model may read a typed message (0139).
     if (path === '/rest/v1/rpc/apm_service_coach_chat_notice_accepted') {
+      db.chatNoticeReads += 1;
       assert.equal(body.p_notice_version, CHAT_NOTICE_VERSION, 'only the current notice counts');
       return chatNotice === 'down' ? json({ message: 'down' }, 503) : json(chatNotice === 'accepted');
     }
@@ -531,6 +533,8 @@ test('switch off: an age beside a health or money word is recorded, and nothing 
     const { db, reply, followUps, logged } = await chat({ ageAnswer: 'writer_under_18' }, said);
     assert.deepEqual(followUps, UNREAD, said);
     assert.equal(db.openrouterCalls.length, 0, said);
+    assert.equal(db.chatNoticeReads, 0, 'switch off: the notice record is not even looked at');
+    assert.equal(reply.ageCheck, undefined);
     assert.equal(reply.adultsOnly, undefined);
     assert.equal(reply.engine, 'scripted');
     assert.equal(reply.modelSaw, false, 'nothing was sent, so the app must not say a model was asked');
@@ -554,6 +558,7 @@ test('switch on: an age in its own sentence is read from the newest message alon
     const { reply } = await call(reading, { message: 'I am 16. I was diagnosed with ADHD.' });
     assert.equal(reply.adultsOnly, true);
     assert.equal(reply.engine, 'safety_check', 'no model was asked to word the stop, so the app must not say one was');
+    assert.equal(reply.ageCheck, true);
     // Marked by the read and again by the turn; the insert is on conflict do nothing.
     assert.deepEqual(h.db.saidMinor, [{ p_user_id: USER }, { p_user_id: USER }]);
     assert.equal(h.db.openrouterCalls.length, 1);
@@ -580,6 +585,7 @@ test('an age check that sent words is not called "asked to word it"', async () =
   const { db, reply, followUps } = await chat({ ageAnswer: 'not_said' }, 'I am stuck. I was diagnosed with ADHD.', reading);
   assert.equal(db.openrouterCalls.length, 1);
   assert.equal(reply.engine, 'safety_check');
+  assert.equal(reply.ageCheck, true);
   assert.equal(reply.modelSaw, true);
   assert.deepEqual(followUps, []);
 });

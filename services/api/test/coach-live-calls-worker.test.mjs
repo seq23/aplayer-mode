@@ -67,8 +67,8 @@ const env = (over = {}) => ({
 });
 
 /** In-memory stand-in for the 0112 RPCs (their SQL is proven in coach-live-calls-db.test.mjs) plus the vendors. */
-function backend({ coachingInterview, notice = true, entitled = true, tavusCreate = 200, tavusCreateMessage = '', tavusRead = 'ended', elRead = 'done', spentMicroUsd = 0, drawSpentMicroUsd = 0, balance = 3600, otherOpen = [], paying = false, agentBursting, agentDown, agentSeconds = 600, isBurst = false, spokenAge = 'not_said', saidMinorWrite = 'ok', followUpWrite = 'ok', mineToday = 0, allToday = 0, countRead = 'ok' } = {}) {
-  const calls = { notice: [], noticeAccept: [], reserve: [], closing: [], tavusCreate: [], tavusEnd: [], tavusGet: [], elSigned: [], elGet: [], open: [], settle: [], attach: [], ageReads: [], saidMinor: [], markTries: [], followUps: [], alerts: [], counts: [] };
+function backend({ coachingInterview, chatNotice = false, notice = true, entitled = true, tavusCreate = 200, tavusCreateMessage = '', tavusRead = 'ended', elRead = 'done', spentMicroUsd = 0, drawSpentMicroUsd = 0, balance = 3600, otherOpen = [], paying = false, agentBursting, agentDown, agentSeconds = 600, isBurst = false, spokenAge = 'not_said', saidMinorWrite = 'ok', followUpWrite = 'ok', mineToday = 0, allToday = 0, countRead = 'ok' } = {}) {
+  const calls = { chatNotice: [], chatNoticeAccept: [], notice: [], noticeAccept: [], reserve: [], closing: [], tavusCreate: [], tavusEnd: [], tavusGet: [], elSigned: [], elGet: [], open: [], settle: [], attach: [], ageReads: [], saidMinor: [], markTries: [], followUps: [], alerts: [], counts: [] };
   const rows = new Map();
   // Another member's call already open on a vendor (0114's account-wide limit counts it).
   for (const [i, o] of otherOpen.entries()) rows.set(`other-${i}`, { callId: `other-${i}`, userId: `00000000-0000-4000-8000-0000000000b${i}`, provider: o.provider, mode: o.provider === 'tavus' ? 'video' : 'voice', status: o.status ?? 'active', reserve: o.reserve ?? 0, clientRequestId: `other-req-${i}` });
@@ -155,6 +155,17 @@ function backend({ coachingInterview, notice = true, entitled = true, tavusCreat
     if (href.includes('/rpc/apm_coach_media_cost_microusd_since')) return json(0);
     if (href.includes('/rpc/apm_service_coach_ensure_monthly_grant')) return json({ granted: false, balanceSeconds: balance });
     if (href.includes('/rpc/apm_service_coach_minute_balance')) return json(balance);
+    if (href.includes('/rpc/apm_service_coach_chat_notice_accepted')) {
+      calls.chatNotice.push(body);
+      if (chatNotice === 'down') return json({ message: 'down' }, 503);
+      return json(chatNotice === true);
+    }
+    if (href.includes('/rpc/apm_service_coach_accept_chat_notice')) {
+      calls.chatNoticeAccept.push(body);
+      if (chatNotice === 'down') return json({ message: 'down' }, 503);
+      chatNotice = true;
+      return json({ accepted: true, noticeVersion: body.p_notice_version, acceptedAt: '2027-01-02T19:00:00+00:00' });
+    }
     if (href.includes('/rpc/apm_service_coach_live_notice_accepted')) {
       calls.notice.push(body);
       if (notice === 'down') return json({ message: 'down' }, 503);
@@ -763,6 +774,46 @@ test('video is on only while voice is on, so every video refusal has a voice cal
     const res = await start({ mode: 'video', clientRequestId: 'tap-novoice-1' }, env({ COACH_LIVE_VOICE_ENABLED: 'false' }));
     assert.equal(res.status, 503);
     assert.equal(m.calls.tavusCreate.length, 0, 'no video without its voice fallback');
+  } finally { m.restore(); }
+});
+
+const chatNotice = (method, body, e = env(), headers = auth) => entry.fetch(new Request('https://api.aplayermode.com/v1/apm/coach/chat/notice', { method, headers, ...(body ? { body: JSON.stringify(body) } : {}) }), e);
+
+test('coach-chat notice, reader off: nothing to show, and the record is neither read nor written', async () => {
+  const m = backend();
+  try {
+    for (const off of [env(), env({ COACH_CHAT_AGE_READER: 'false' })]) {
+      const got = await chatNotice('GET', undefined, off);
+      assert.equal(got.status, 200);
+      assert.deepEqual(await got.json(), { noticeVersion: policy.COACH_CHAT_AGE_NOTICE_VERSION, required: false, accepted: false });
+      const put = await chatNotice('POST', { noticeVersion: policy.COACH_CHAT_AGE_NOTICE_VERSION }, off);
+      assert.equal(put.status, 409);
+    }
+    assert.deepEqual([m.calls.chatNotice, m.calls.chatNoticeAccept], [[], []]);
+  } finally { m.restore(); }
+});
+
+test('coach-chat notice, reader on: shown until the CURRENT version is tapped, stored for the signed-in user; a failed store is never "saved"', async () => {
+  const on = env({ COACH_CHAT_AGE_READER: 'true' });
+  const version = policy.COACH_CHAT_AGE_NOTICE_VERSION;
+  let m = backend();
+  try {
+    assert.deepEqual(await (await chatNotice('GET', undefined, on)).json(), { noticeVersion: version, required: true, accepted: false });
+    assert.equal((await chatNotice('POST', { noticeVersion: '2026-01-01.1' }, on)).status, 409, 'an old or forged version is never stored');
+    assert.equal((await chatNotice('POST', { noticeVersion: version, userId: 'someone-else' }, on)).status, 400, 'no extra fields');
+    assert.equal(m.calls.chatNoticeAccept.length, 0);
+    assert.equal((await chatNotice('POST', { noticeVersion: version }, on)).status, 200);
+    assert.deepEqual(m.calls.chatNoticeAccept, [{ p_user_id: USER, p_notice_version: version }]);
+    assert.deepEqual(await (await chatNotice('GET', undefined, on)).json(), { noticeVersion: version, required: true, accepted: true });
+    const anonymous = { 'content-type': 'application/json' };
+    assert.equal((await chatNotice('GET', undefined, on, anonymous)).status, 401);
+    assert.equal((await chatNotice('POST', { noticeVersion: version }, on, anonymous)).status, 401);
+  } finally { m.restore(); }
+
+  m = backend({ chatNotice: 'down' });
+  try {
+    assert.equal((await chatNotice('GET', undefined, on)).status, 503);
+    assert.equal((await chatNotice('POST', { noticeVersion: version }, on)).status, 503);
   } finally { m.restore(); }
 });
 
