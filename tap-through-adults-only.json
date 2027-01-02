@@ -132,6 +132,19 @@
           "id": "under-18-delete"
         }
       ]
+    },
+    {
+      "name": "under-18-check-explained",
+      "start": "/",
+      "steps": [
+        {
+          "goto": "/settings/privacy/how-ai-works"
+        },
+        {
+          "see": "Under-18 check",
+          "id": "how-ai-under-18"
+        }
+      ]
     }
   ]
 }
