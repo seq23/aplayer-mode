@@ -65,11 +65,11 @@
         "COACH_MEDIA_GLOBAL_DAILY_MICROUSD": "250000000",
         // AI safety reader (coach/safetyReader.ts): off until its live test passes. "true" turns it on.
         "COACH_SAFETY_READER": "false",
-        // Age said on a live call (coach/spokenAge.ts): off until the public privacy page and the call
-        // notice say the words are read. "true" turns it on (RUNBOOK).
-        "COACH_CALL_AGE_READER": "false",
-        // Off until Sequoia's legal yes, and it goes on together with COACH_CALL_AGE_READER (RUNBOOK).
-        "COACH_CHAT_AGE_READER": "false",
+        // Under-18 check, on a live call (coach/spokenAge.ts) and on a chat turn no route may take: on
+        // together (her yes 2 Jan 2027), with the privacy page and the call notice saying so. "true" is on;
+        // anything else is off (RUNBOOK).
+        "COACH_CALL_AGE_READER": "true",
+        "COACH_CHAT_AGE_READER": "true",
         "COACH_VOICE_ENABLED": "true",
         // Async talking-photo clips stay off: no clip vendor is funded (her ruling 4 Dec 2026).
         "COACH_DYNAMIC_CLIPS_ENABLED": "false",

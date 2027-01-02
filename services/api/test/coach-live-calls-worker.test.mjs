@@ -56,7 +56,7 @@ const env = (over = {}) => ({
   COACH_LIVE_VOICE_ENABLED: 'true', COACH_LIVE_VIDEO_ENABLED: 'true', COACH_VOICE_ENABLED: 'true',
   ELEVENLABS_API_KEY: EL_KEY, ELEVENLABS_WEBHOOK_SECRET: EL_WEBHOOK_SECRET,
   OPENROUTER_API_KEY: 'or_test_key', // reads a call transcript for the caller's own age
-  COACH_CALL_AGE_READER: 'true', // off in wrangler.jsonc; on here to prove what it does
+  COACH_CALL_AGE_READER: 'true', // as in wrangler.jsonc
   RESEND_API_KEY: 're_test_key',
   ELEVENLABS_AGENT_MAP: JSON.stringify(Object.fromEntries(PERSONAS.map((p) => [p, { voiceId: `voice_${p}`, agentId: `agent_${p}` }]))),
   TAVUS_API_KEY: TAVUS_KEY, TAVUS_WEBHOOK_SECRET: TAVUS_SECRET,
@@ -1282,8 +1282,15 @@ test('a transcript that cannot be read, or a mark that cannot be saved, asks for
   }
 });
 
-test('with the call reader off (the default, and any value but "true"), no call words reach a model and no age mark comes from a call', async () => {
-  assert.match(readFileSync(new URL('../wrangler.jsonc', import.meta.url), 'utf8'), /"COACH_CALL_AGE_READER": "false"/);
+test('both under-18 readers are on together in the shipped Worker config', () => {
+  const config = readFileSync(new URL('../wrangler.jsonc', import.meta.url), 'utf8');
+  for (const name of ['COACH_CALL_AGE_READER', 'COACH_CHAT_AGE_READER']) {
+    const set = [...config.matchAll(new RegExp(`^\\s*"${name}": "([^"]*)",`, 'gm'))].map((m) => m[1]);
+    assert.deepEqual(set, ['true'], name);
+  }
+});
+
+test('with the call reader off (unset, or any value but "true"), no call words reach a model and no age mark comes from a call', async () => {
   for (const value of [undefined, 'TRUE', '1', 'false']) {
     const off = env({ COACH_CALL_AGE_READER: value });
     const m = backend({ spokenAge: 'writer_under_18' });

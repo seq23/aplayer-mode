@@ -29,7 +29,7 @@ The one review account (`appreview@aplayermode.com`, `APP_REVIEW_EMAIL` in `serv
 
 ## A person marked under 18 by mistake
 
-An account stops (no chat, calls, plans or scheduled work) when it says it is under 18 in chat (or on a live call, once the call age reader below is on), when the phone's app store reports an age under 18, or when a parent turns the account off. The reply gives support@aplayermode.com. Only support reopens it, never the person in chat; a store stop is also lifted when that same store is asked again and answers 18 or older. A crisis message is still answered, and deleting the account and asking for a copy of the data still work.
+An account stops (no chat, calls, plans or scheduled work) when it says it is under 18 in chat (or on a live call, by the call age reader below), when the phone's app store reports an age under 18, or when a parent turns the account off. The reply gives support@aplayermode.com. Only support reopens it, never the person in chat; a store stop is also lifted when that same store is asked again and answers 18 or older. A crisis message is still answered, and deleting the account and asking for a copy of the data still work.
 
 1. Confirm the account: the request comes from that account's own email address.
 2. Ask one question: "Are you the account holder, and 18 or older?" Never ask for ID, a birth date or a photo.
@@ -40,13 +40,13 @@ An account stops (no chat, calls, plans or scheduled work) when it says it is un
 
 A later statement or store answer stops the account again.
 
-### The call age reader (off)
+### The call age reader (on)
 
-`COACH_CALL_AGE_READER` in `services/api/wrangler.jsonc` is `"false"`. While it is not exactly `"true"`, no words from a live call go to any model and no call marks an account. Turn it on only after BOTH are live: the public privacy page says call words are read for age, and the notice shown before a call (`COACH_LIVE_NOTICE`, `packages/policy/src/personas.ts`) says so too. Both need the owner's legal yes. Changing the value and deploying the API is the whole switch.
+`COACH_CALL_AGE_READER` in `services/api/wrangler.jsonc` is `"true"` (owner's legal yes, 2 Jan 2027). The public privacy page (section 3) and the notice shown before a call (`COACH_LIVE_NOTICE`, `packages/policy/src/personas.ts`) say call words are read for age; if either sentence is ever taken away, switch both readers off first. Any value but exactly `"true"` is off: no words from a live call go to any model and no call marks an account. Changing the value and deploying the API is the whole switch. After a deploy that turns it on, read back both sentences on production.
 
-### The chat age reader (off)
+### The chat age reader (on)
 
-`COACH_CHAT_AGE_READER` in `services/api/wrangler.jsonc` is `"false"`, and off means no extra model call. When it is exactly `"true"` and no model route may take a chat turn (health or money words, for example), the newest message alone is read for the writer's age, with the sentences that carry health, money, identity-number or child-care detail left out; if none are left, nothing is sent. Turn it on only after the owner's legal yes, together with `COACH_CALL_AGE_READER`, and after the public privacy page says so.
+`COACH_CHAT_AGE_READER` in `services/api/wrangler.jsonc` is `"true"`; any value but exactly `"true"` is off, and off means no extra model call. When it is exactly `"true"` and no model route may take a chat turn (health or money words, for example), the newest message alone is read for the writer's age, with the sentences that carry health, money, identity-number or child-care detail left out; if none are left, nothing is sent. It goes on and off together with `COACH_CALL_AGE_READER`, and is on only while the public privacy page says so.
 
 ### Age follow-ups
 
