@@ -69,6 +69,10 @@ async function postgrest(url, method, headers, body) {
   const params = [...url.searchParams];
   const prefer = headers.get('prefer') ?? '';
   if (path === 'rpc/apm_my_account_stop') return json([]);
+  // A function that returns a table answers a list of rows, as PostgREST does.
+  if (path === 'rpc/apm_service_account_stop') {
+    return json((await h.service('select * from public.apm_service_account_stop($1)', [JSON.parse(body).p_user_id])).rows);
+  }
   if (path === 'rpc/apm_my_consents') return json({ ageConfirmedAt: '2026-01-01T00:00:00Z', healthData: null });
   if (path.startsWith('rpc/')) {
     const args = JSON.parse(body || '{}'); const keys = Object.keys(args);
@@ -221,6 +225,16 @@ test('a hand forward becomes the same commitment Outlook mail makes, on the no-t
   assert.doesNotMatch(dump, /CANARYBODY|CANARYSUBJECT|client@example\.com/);
   assert.doesNotMatch(dump, new RegExp(user.address.split('+')[1].split('@')[0]), 'the address is stored only hashed and encrypted');
   assert.doesNotMatch(out.logs.join('\n'), /CANARY|client@example|founder\.|Send the signed/);
+});
+
+test('a stopped account’s forwarded mail is not read: refused before any model, nothing kept', async () => {
+  const user = await member();
+  await h.service('select public.apm_service_coach_record_said_minor($1)', [user.id]);
+  reset({ signals: [ask()], subscriptions: [] });
+  await send(user, forward(user, BODY));
+  assert.deepEqual(await outcomes(user.id), ['refused_plan']);
+  assert.equal(world.modelCalls.length, 0);
+  assert.equal((await h.admin('select 1 from public.commitments where user_id = $1', [user.id])).rows.length, 0);
 });
 
 test('the same message twice is read once', async () => {

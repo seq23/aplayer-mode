@@ -40,7 +40,7 @@ async function connection(id, user, provider, extra = {}) {
 }
 
 /** Supabase REST + both providers. Records every provider token and every write. */
-function backend(t, rows, { provider = () => json({ items: [], value: [] }), token = () => json({ error: 'invalid_grant' }, 400), claim = true, keep = true } = {}) {
+function backend(t, rows, { provider = () => json({ items: [], value: [] }), token = () => json({ error: 'invalid_grant' }, 400), claim = true, keep = true, stopped = [], stopDown = false } = {}) {
   const seen = { lists: [], patches: [], rpcs: [], providerCalls: [] };
   t.mock.method(console, 'warn', () => {});
   t.mock.method(globalThis, 'fetch', async (raw, request = {}) => {
@@ -49,6 +49,11 @@ function backend(t, rows, { provider = () => json({ items: [], value: [] }), tok
     const auth = new Headers(request.headers).get('authorization');
     if (url.origin === env.SUPABASE_URL) {
       const body = request.body ? JSON.parse(request.body) : undefined;
+      // The under-18 stop read: a row only for a stopped member.
+      if (url.pathname.endsWith('/rpc/apm_service_account_stop')) {
+        if (stopDown) return json({ message: 'down' }, 503);
+        return json(stopped.includes(body.p_user_id) ? [{ parent_off: false, apple_stopped: true, google_stopped: false, chat_said_minor: false }] : []);
+      }
       if (url.pathname.startsWith('/rest/v1/rpc/')) { seen.rpcs.push({ fn: url.pathname.split('/').pop(), ...body }); return json(0); }
       const id = url.searchParams.get('id')?.slice(3);
       if (method === 'PATCH') {
@@ -85,6 +90,20 @@ test('a calendar another tick already claimed is not read again', async (t) => {
   const seen = backend(t, await two(), { claim: false });
   assert.equal(await mod.runCalendarRefresh(env, NOW), 'OUTPUT 0 calendars_refreshed, 0 failed, 2 due');
   assert.equal(seen.providerCalls.length, 0);
+});
+
+test('a stopped account’s calendar is not read; the next member’s still is', async (t) => {
+  const seen = backend(t, await two(), { stopped: [A] });
+  assert.equal(await mod.runCalendarRefresh(env, NOW), 'OUTPUT 1 calendars_refreshed, 0 failed, 2 due');
+  assert.deepEqual(seen.providerCalls.map((call) => call.auth), ['Bearer access-02']);
+  assert.deepEqual(seen.rpcs.map((call) => call.p_user_id), [B]);
+});
+
+test('when the stop cannot be read, no calendar is read', async (t) => {
+  const seen = backend(t, await two(), { stopDown: true });
+  assert.equal(await mod.runCalendarRefresh(env, NOW), 'OUTPUT 0 calendars_refreshed, 2 failed, 2 due NAMED STOP [CALENDAR_REFRESH_FAILED]');
+  assert.equal(seen.providerCalls.length, 0);
+  assert.equal(seen.rpcs.length, 0);
 });
 
 for (const [name, options, status, code] of [
