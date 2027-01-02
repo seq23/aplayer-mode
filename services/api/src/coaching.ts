@@ -1,10 +1,11 @@
 import { applyInterviewOpening, interviewContextForTurn } from './coach/interviewContext';
 import type { DailyPlan, LifeGraphSnapshot, OperatingModeKey } from '@apm/domain';
-import type { InferenceTask } from '@apm/ai';
+import { NoEligibleModelRouteError, type InferenceTask } from '@apm/ai';
 import { coachSessionDisclosure, type CoachPersonaId, type CoachSessionDisclosure } from '@apm/policy';
 import { isExecutableActionTitle, prescribesDietOrMedication } from '@apm/planning';
 import type { ApiEnv } from './env';
 import { supabaseRest, serviceRpc } from './db';
+import { readSpokenAge } from './coach/spokenAge';
 import { noteAgeFollowUp } from './ageFollowUp';
 import { recordHelpShown, type Defer } from './coach/helpRecord';
 import { adultsOnlyTurn } from './coach/adultsOnly';
@@ -268,13 +269,18 @@ async function enhanceWithModel(input: {
   env: ApiEnv; accessToken: string; userId: string; graph: LifeGraphSnapshot; plan: DailyPlan | undefined; mode: OperatingModeKey; sessionId: string; turn: CoachTurn; personaId?: CoachPersonaId;
 }): Promise<{ turn: CoachTurn; engine: CoachEngine; modelSaw: boolean; saidMinor?: true }> {
   const { turn } = input;
-  if (!turn.modelSlot || !input.env.OPENROUTER_API_KEY) return { turn, engine: 'scripted', modelSaw: false };
-  if (!(await hasEligibleRoute(input.env, input.accessToken, { ...COACHING_ROUTE_REQUEST, requiredCapabilities: [...COACHING_ROUTE_REQUEST.requiredCapabilities] }).catch(() => false))) {
+  if (!turn.modelSlot) return { turn, engine: 'scripted', modelSaw: false };
+  // An age this turn could not read is kept as a follow-up, as on a call; it is never an adult answer.
+  const ageUnread = () => noteAgeFollowUp(input.env, input.userId, 'call_unread', `chat:${input.sessionId}`);
+  if (!input.env.OPENROUTER_API_KEY || !(await hasEligibleRoute(input.env, input.accessToken, { ...COACHING_ROUTE_REQUEST, requiredCapabilities: [...COACHING_ROUTE_REQUEST.requiredCapabilities] }).catch(() => false))) {
+    await ageUnread();
     return { turn, engine: 'scripted', modelSaw: false };
   }
+  let conversation: Awaited<ReturnType<typeof recentConversation>> | undefined;
   const slot = turn.modelSlot;
   // From here the person's words may reach a model; a scripted fallback must not say otherwise.
   try {
+    conversation = await recentConversation(input.env, input.accessToken, input.userId, input.sessionId);
     const result = await runUserInference<{ text: string; nextMove: string | null; writerAge?: unknown }>({
       env: input.env,
       accessToken: input.accessToken,
@@ -284,12 +290,13 @@ async function enhanceWithModel(input: {
         slot,
         life: minimizedCoachingContext(input.graph, input.plan, input.mode),
         scripted: slot === 'question' ? turn.prompt.text : turn.reply,
-        conversation: await recentConversation(input.env, input.accessToken, input.userId, input.sessionId),
+        conversation,
         personaId: input.personaId,
       }),
     });
     // Read first: a rewrite the guards refuse can still carry the age.
     if (result.writerAge === 'writer_under_18') return { turn, engine: 'scripted', modelSaw: true, saidMinor: true };
+    if (!['other_person', 'writer_in_the_past', 'not_said'].includes(result.writerAge as string)) await ageUnread();
     const accepted = acceptModelSlot({
       slot, mode: input.mode, text: typeof result.text === 'string' ? result.text : '', nextMove: result.nextMove ?? null,
       scripted: slot === 'question' ? turn.prompt.text : turn.reply, scriptedNextMove: turn.nextMove,
@@ -309,8 +316,15 @@ async function enhanceWithModel(input: {
       const reply = proposed ? replyWithStep(body, proposed) : body;
       return { turn: { ...turn, reply, nextMove }, engine: 'model', modelSaw: true };
     }
-  } catch {
-    // Fail closed to the deterministic flow, never to an unapproved route.
+  } catch (error) {
+    // Fail closed to the deterministic flow, never to an unapproved route. When the words in the
+    // window kept every route out, the sentences that may be sent are still read for age, as on a
+    // call. Any other failure asks nothing more: no second call past an outage or the person's limit.
+    if (error instanceof NoEligibleModelRouteError && conversation) {
+      const age = await readSpokenAge(input.env, input.userId, conversation, 'chat');
+      if (age === 'under_18' || (age !== 'no' && age.minor)) return { turn, engine: 'scripted', modelSaw: true, saidMinor: true };
+      if (age !== 'no') await ageUnread();
+    } else await ageUnread();
   }
   return { turn, engine: 'scripted', modelSaw: true };
 }

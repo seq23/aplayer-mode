@@ -1,6 +1,6 @@
 /**
- * An under-18 check that did not finish: a call whose words were not all read, or a mark that did
- * not save. It is never treated as an adult answer. The account, the call and the time are kept in
+ * An under-18 check that did not finish: a call or chat whose words were not all read, or a mark
+ * that did not save. A chat row's call id is `chat:` and the session. It is never treated as an adult answer. The account, the call or chat and the time are kept in
  * the database (never the words, migration 0138) and the owner is emailed once a day to look
  * (RUNBOOK). The email names no account: the age fact goes nowhere but the database.
  */
@@ -12,8 +12,8 @@ export type AgeFollowUp = 'call_unread' | 'mark_unsaved';
 
 export const AGE_FOLLOW_UP_EMAIL = {
   call_unread: {
-    subject: "A Player Mode: a call's age was not read",
-    text: 'A live call was not fully read for the age of the person who called, so it is not counted as an adult. See private.age_follow_ups (RUNBOOK, "Age follow-ups").',
+    subject: 'A Player Mode: an age was not read',
+    text: 'A live call or a chat was not fully read for the age of the person, so it is not counted as an adult. See private.age_follow_ups; a chat row starts "chat:" (RUNBOOK, "Age follow-ups").',
   },
   mark_unsaved: {
     subject: 'A Player Mode: an under-18 mark did not save',

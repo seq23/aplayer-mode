@@ -46,12 +46,13 @@ A later statement or store answer stops the account again.
 
 ### Age follow-ups
 
-Two things are never counted as an adult answer: a live call whose words were not all read (`call_unread`, only while the reader is on), and an under-18 mark that did not save after three tries (`mark_unsaved`). Each is kept in `private.age_follow_ups` (account, kind, call, time; never words) and the owner gets one email a day per kind, which names no account. To look:
+Two things are never counted as an adult answer: a live call (only while the reader is on) or a chat turn whose words were not all read (`call_unread`), and an under-18 mark that did not save after three tries (`mark_unsaved`). Each is kept in `private.age_follow_ups` (account, kind, call, time; never words) and the owner gets one email a day per kind, which names no account. To look:
 
 `select u.email, f.kind, f.call_id, f.at from private.age_follow_ups f join auth.users u on u.id = f.user_id order by f.at desc;`
 
 - `mark_unsaved`: mark the account yourself, `select public.apm_service_coach_record_said_minor('USER_ID');`, then delete its row from `private.age_follow_ups`.
-- `call_unread`: a later resend that reads the whole call removes the row. One that stays was not read; decide with the account holder, and delete the row when done.
+- `call_unread` for a call: a later resend that reads the whole call removes the row. One that stays was not read; decide with the account holder, and delete the row when done.
+- `call_unread` with a call id starting `chat:` is from chat (the rest is the coaching session). It is written when health, money or ID sentences were left out, when the model was down or refused, or when it gave no age answer. Nothing removes it: look, decide with the account holder, and delete the row.
 - A `NAMED STOP [AGE_FOLLOW_UP_NOT_SAVED]` log line means the row itself did not save; the email still went.
 
 ## Named stops
