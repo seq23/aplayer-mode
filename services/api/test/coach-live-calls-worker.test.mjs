@@ -66,7 +66,7 @@ const env = (over = {}) => ({
 });
 
 /** In-memory stand-in for the 0112 RPCs (their SQL is proven in coach-live-calls-db.test.mjs) plus the vendors. */
-function backend({ coachingInterview, notice = true, entitled = true, tavusCreate = 200, tavusCreateMessage = '', tavusRead = 'ended', elRead = 'done', spentMicroUsd = 0, drawSpentMicroUsd = 0, balance = 3600, otherOpen = [], paying = false, agentBursting, agentSeconds = 600, isBurst = false, spokenAge = 'not_said', saidMinorWrite = 'ok', followUpWrite = 'ok', mineToday = 0, allToday = 0, countRead = 'ok' } = {}) {
+function backend({ coachingInterview, notice = true, entitled = true, tavusCreate = 200, tavusCreateMessage = '', tavusRead = 'ended', elRead = 'done', spentMicroUsd = 0, drawSpentMicroUsd = 0, balance = 3600, otherOpen = [], paying = false, agentBursting, agentDown, agentSeconds = 600, isBurst = false, spokenAge = 'not_said', saidMinorWrite = 'ok', followUpWrite = 'ok', mineToday = 0, allToday = 0, countRead = 'ok' } = {}) {
   const calls = { notice: [], noticeAccept: [], reserve: [], closing: [], tavusCreate: [], tavusEnd: [], tavusGet: [], elSigned: [], elGet: [], open: [], settle: [], attach: [], ageReads: [], saidMinor: [], markTries: [], followUps: [], alerts: [], counts: [] };
   const rows = new Map();
   // Another member's call already open on a vendor (0114's account-wide limit counts it).
@@ -98,6 +98,7 @@ function backend({ coachingInterview, notice = true, entitled = true, tavusCreat
         ] });
     }
     // ---- ElevenLabs
+    if (agentDown && href.startsWith('https://api.elevenlabs.io/v1/convai/agents/')) return json({}, 500);
     if (href.startsWith('https://api.elevenlabs.io/v1/convai/agents/')) return json({ conversation_config: { conversation: { max_duration_seconds: agentSeconds } }, ...(agentBursting === undefined ? {} : { platform_settings: { call_limits: { bursting_enabled: agentBursting } } }) });
     if (href.startsWith('https://api.elevenlabs.io/v1/convai/conversation/token')) {
       calls.elSigned.push(href);
@@ -1134,6 +1135,41 @@ test('help the coach said aloud in a video call is recorded from the signed Tavu
     assert.deepEqual(written, []);
     assert.equal((await post(sign(raw))).status, 200);
     assert.deepEqual(written.map((b) => [b.p_object_id, b.p_metadata.signals]), [[callId, ['live_call_spoken_help']]]);
+  } finally { m.restore(); }
+});
+
+test('a refused video call offers no voice call when voice is not set up or ElevenLabs cannot be read', async () => {
+  const cases = [
+    ['no ElevenLabs key', {}, { ELEVENLABS_API_KEY: '' }],
+    ['no webhook secret', {}, { ELEVENLABS_WEBHOOK_SECRET: '' }],
+    ['no voice agent', {}, { ELEVENLABS_AGENT_MAP: '{}' }],
+    ['ElevenLabs down', { agentDown: true }, {}],
+    ['the agent limit missing from its answer', { agentSeconds: null }, {}],
+  ];
+  for (const [label, options, over] of cases) {
+    // The one Tavus stream is taken, then Tavus itself fails to start.
+    for (const [refusal, extra, status, said] of [['busy', { otherOpen: [{ provider: 'tavus' }] }, 429, 'Video calls are full right now, and no minutes were used.'], ['start failed', { tavusCreate: 500 }, 502, 'Could not start video right now. No minutes were used.']]) {
+      const m = backend({ drawSpentMicroUsd: 500_000, ...options, ...extra });
+      try {
+        const res = await start({ mode: 'video', clientRequestId: 'tap-reach-001' }, env(over));
+        assert.equal(res.status, status, `${label}, ${refusal}`);
+        const body = await res.json();
+        assert.equal(body.message, `${said} Text coaching keeps working.`, `${label}, ${refusal}`);
+        assert.equal(body.fallback, undefined, `${label}, ${refusal}`);
+      } finally { m.restore(); }
+    }
+  }
+});
+
+test('"video is not switched on" points at no voice call, which nothing has checked', async () => {
+  const m = backend();
+  try {
+    const res = await start({ mode: 'video', clientRequestId: 'tap-off-001' }, env({ TAVUS_API_KEY: '' }));
+    assert.equal(res.status, 503);
+    const body = await res.json();
+    assert.equal(body.error, 'live_video_not_configured');
+    assert.equal(body.message, 'Video calls are not switched on yet. Text coaching keeps working.');
+    assert.equal(body.fallback, undefined);
   } finally { m.restore(); }
 });
 

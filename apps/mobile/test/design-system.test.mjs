@@ -14,16 +14,17 @@ import { lintDesign } from '../scripts/design-lint.mjs';
 
 const appDir = fileURLToPath(new URL('../', import.meta.url));
 const src = (path) => readFile(join(appDir, path), 'utf8');
-let outDir; let tokens; let contrast;
+let outDir; let tokens; let contrast; let pill;
 
 test.before(async () => {
   outDir = await mkdtemp(join(tmpdir(), 'apm-design-'));
   await build({
-    entryPoints: { tokens: join(appDir, 'src/theme/tokens.ts'), contrast: join(appDir, 'src/theme/contrast.ts') },
+    entryPoints: { tokens: join(appDir, 'src/theme/tokens.ts'), contrast: join(appDir, 'src/theme/contrast.ts'), pill: join(appDir, 'src/theme/pill.ts') },
     bundle: true, format: 'esm', platform: 'neutral', outdir: outDir, logLevel: 'silent',
   });
   tokens = await import(pathToFileURL(join(outDir, 'tokens.js')).href);
   contrast = await import(pathToFileURL(join(outDir, 'contrast.js')).href);
+  pill = await import(pathToFileURL(join(outDir, 'pill.js')).href);
 });
 test.after(async () => { if (outDir) await rm(outDir, { recursive: true, force: true }); });
 
@@ -149,4 +150,20 @@ test('the express "Quick start or full setup" choice renders both options on the
   assert.match(intake, /screen\.kind === 'express'/);
   assert.match(intake, /label="Build my plan now"/);
   assert.match(intake, /label="Keep going"/);
+});
+
+test('a pill never vanishes into the card it sits on, in either scheme', async () => {
+  for (const [scheme, colors] of Object.entries(tokens.palettes)) {
+    const cards = [colors.surface, colors.accentSoft, colors.warningSoft, colors.dangerSoft, colors.surfaceMuted];
+    const pills = [colors.surfaceMuted, colors.accentSoft, colors.accent, colors.successSoft, colors.warningSoft, colors.dangerSoft];
+    for (const card of cards) {
+      for (const own of pills) assert.notEqual(pill.pillFill(own, card, colors.surface), card, `${scheme}: ${own} on ${card}`);
+    }
+    // The radar tag: gold words on a gold card take the surface, and stay readable there.
+    assert.equal(pill.pillFill(colors.warningSoft, colors.warningSoft, colors.surface), colors.surface);
+    assert.ok(contrast.contrastRatio(colors.warning, colors.surface) >= contrast.AA_TEXT, `${scheme}: warning on surface`);
+  }
+  const ui = await src('src/components/ui.tsx');
+  assert.match(ui, /<CardFill\.Provider value=\{s\[tone\]\.backgroundColor\}>/);
+  assert.match(ui, /pillFill\(s\[tone\]\.backgroundColor, useContext\(CardFill\), colors\.surface\)/);
 });
