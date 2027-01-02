@@ -40,12 +40,13 @@ export default function HowAiWorksScreen() {
       <SectionTitle>Which features use AI</SectionTitle>
       <Card>
         <ListItem title="Coaching replies" detail="An approved AI model may word a coaching reply. Under each reply APM says whether a model was involved." />
+        <ListItem title="Safety check" detail="An AI model run by an outside provider may also read a message you type to the coach for signs of danger. If it finds them, coaching stops and you see where to get help. Some medical words are removed first, and messages with certain money, ID or child health words are not sent. Other personal details you type can be sent." />
         <ListItem title="Subscription alerts" detail="On Executive Suite and Autopilot, an approved AI model reads subscription notices in Outlook Mail to spot a price rise or an unused plan." />
         <ListItem title="Forwarded email" detail="An email you choose to forward is read by an approved AI model, after you agree, to find requests, deadlines and subscription notices." />
       </Card>
       <Card>
         <CardTitle>No AI model</CardTitle>
-        <Body>Your setup plan, today’s plan, the Radar, dates, clashes, counts, reminders, the built-in coaching steps and Autopilot’s rules are worked out by APM’s own code.</Body>
+        <Body>Your setup plan, today’s plan, the Radar, dates, clashes, counts, reminders, the built-in coaching steps and Autopilot’s rules are worked out by APM’s own code. The safety check may still read a message you type to the coach.</Body>
       </Card>
 
       <Card>

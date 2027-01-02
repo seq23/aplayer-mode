@@ -440,7 +440,7 @@ export default function ApmScreen() {
             </>
           ) : null}
           {sessionId ? <Button label={last?.phase === 'closed' || last?.phase === 'safety_stop' ? 'Start a new session' : 'Close coaching session'} variant="ghost" onPress={() => void close()} /> : null}
-          {last?.engine === 'scripted' ? <Muted>{coachEngineLine(last)}</Muted> : null}
+          {last && coachEngineLine(last) ? <Muted>{coachEngineLine(last)}</Muted> : null}
         </Card>
       ) : null}
 

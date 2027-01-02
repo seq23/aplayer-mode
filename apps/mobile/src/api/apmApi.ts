@@ -157,7 +157,8 @@ export interface CoachReplyView {
   /** The account said it is under 18: coaching has stopped; only help, the age words and deletion remain. */
   adultsOnly?: boolean;
   step: string;
-  engine: 'scripted' | 'model';
+  /** 'safety_check': only the safety reader may have seen the words (its own stop, or a reply no model was asked to word). */
+  engine: 'scripted' | 'model' | 'safety_check';
   /** A model was asked, even if its answer was not used: the scripted label then never says no model saw the words. */
   modelSaw?: boolean;
   reply: string;
