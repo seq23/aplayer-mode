@@ -133,6 +133,8 @@ interface OpenResult {
   /** Set by openCall: the day voice calls reopen when the month is used up; for a refused video call, the ElevenLabs money left for a voice call. */
   reopens?: string;
   inFlightMicroUsd?: number;
+  /** Who pays could not be read, so the limit that refused this call may not be the real one. */
+  unchecked?: boolean;
   voiceRoomMicroUsd?: number;
 }
 
@@ -248,12 +250,17 @@ export function voiceFallbackFloorMicroUsd(): number {
   return (longest + (liveCallProviderById('tavus')?.unseenSessionWorstSeconds ?? 0)) * (voice?.microUsdPerSecond ?? 0);
 }
 
-/** Whether a voice call's own hold (its length, or the agent's if longer) fits in the money left. */
-async function voiceCallFits(env: ApiEnv, personaId: CoachPersonaId, maxSeconds: number, roomMicroUsd: number, fetcher: typeof fetch): Promise<boolean> {
+/**
+ * Whether a voice call's own hold (its length, or the agent's if longer) fits in the money left. Beside
+ * another open call 0137 holds it at double unless bursting is plainly off, so it is asked at that price here too.
+ */
+async function voiceCallFits(env: ApiEnv, personaId: CoachPersonaId, maxSeconds: number, roomMicroUsd: number, othersOpen: boolean, fetcher: typeof fetch): Promise<boolean> {
   const voice = liveCallProviderById('elevenlabs');
   if (!voice?.vendorSettings) return false;
-  const seconds = (await voice.vendorSettings(env, personaId, fetcher)).maxSeconds ?? LIVE_CALL_VENDOR_MAX_SECONDS;
-  return seconds <= LIVE_CALL_VENDOR_MAX_SECONDS && Math.max(maxSeconds, seconds) * voice.microUsdPerSecond <= roomMicroUsd;
+  const agent = await voice.vendorSettings(env, personaId, fetcher);
+  const seconds = agent.maxSeconds ?? LIVE_CALL_VENDOR_MAX_SECONDS;
+  const price = voice.microUsdPerSecond * (agent.bursting && othersOpen ? ELEVENLABS_BURST_MULTIPLIER : 1);
+  return seconds <= LIVE_CALL_VENDOR_MAX_SECONDS && Math.max(maxSeconds, seconds) * price <= roomMicroUsd;
 }
 
 async function openCall(env: ApiEnv, args: { callId: string; userId: string; provider: LiveCallProvider; personaId: CoachPersonaId; clientRequestId: string; maxSeconds: number; vendorSeconds: number; bursting: boolean }): Promise<OpenResult> {
@@ -294,8 +301,10 @@ async function openCall(env: ApiEnv, args: { callId: string; userId: string; pro
   const left = cap('elevenlabs') - Number(opened.spentMicroUsd);
   // Video gets no date: the database names only the first full limit, so Tavus's own may be full too.
   // What is left after open calls' holds decides whether a voice call can be offered instead.
-  if (draws) return { ...opened, voiceRoomMicroUsd: left - Number(opened.inFlightMicroUsd ?? 0) };
-  if (!budget?.checked) return opened;
+  // The limit used was the smallest one, because who pays could not be read: that is "could not check", never "full".
+  const unchecked = !budget?.checked;
+  if (draws) return { ...opened, unchecked, voiceRoomMicroUsd: left - Number(opened.inFlightMicroUsd ?? 0) };
+  if (unchecked) return { ...opened, unchecked };
   const need = Math.max(args.maxSeconds, args.provider.minBilledSeconds, args.vendorSeconds) * args.provider.microUsdPerSecond;
   if (!(need > left)) return opened;
   return { ...opened, reopens: nextMonthFirst(new Date()) };
@@ -442,12 +451,14 @@ export async function startLiveCall(input: {
         };
       }
       const video = input.callMode === 'video';
-      const offerVoice = video && (opened.voiceRoomMicroUsd === undefined || await voiceCallFits(env, persona, maxSeconds, opened.voiceRoomMicroUsd, fetcher));
+      const offerVoice = video && (opened.voiceRoomMicroUsd === undefined || await voiceCallFits(env, persona, maxSeconds, opened.voiceRoomMicroUsd, Number(opened.inFlightMicroUsd ?? 0) > 0, fetcher));
       return {
         ok: false,
         status: 429,
-        error: video ? 'live_video_capacity' : 'live_voice_capacity',
-        message: video
+        error: opened.unchecked ? 'live_calls_unchecked' : video ? 'live_video_capacity' : 'live_voice_capacity',
+        message: opened.unchecked
+          ? `We could not check call time just now, and no minutes were used. ${offerVoice ? 'Try a voice call, or use text coaching.' : 'Try again in a few minutes. Text coaching keeps working.'}`
+          : video
           ? `Video calls are full right now, and no minutes were used. ${offerVoice ? 'Try a voice call, or use text coaching.' : 'Text coaching keeps working.'}`
           : 'Live calls are full right now. Text coaching keeps working, and no minutes were used.',
         ...(offerVoice ? { fallback: 'voice' as const } : {}),

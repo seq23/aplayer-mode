@@ -531,9 +531,17 @@ test('a month that is used up says when calls reopen; money only held by open ca
   body = await refused({ spentMicroUsd: 4_000_000 - oneCall, otherOpen: [{ provider: 'elevenlabs' }] }, 'voice');
   assert.match(body.message, /^Live calls are full right now\./);
 
-  // Who is paying unread: the limit may be higher than we can see, so no date is claimed.
-  body = await refused({ spentMicroUsd: 4_000_000, paying: 'down' }, 'voice');
-  assert.match(body.message, /^Live calls are full right now\./);
+  // Who is paying unread: the limit may be higher than we can see, so neither "full" nor a date is claimed.
+  const unchecked = 'We could not check call time just now, and no minutes were used.';
+  for (const mode of ['voice', 'video']) {
+    body = await refused({ spentMicroUsd: mode === 'voice' ? 4_000_000 : 0, drawSpentMicroUsd: 4_000_000, paying: 'down' }, mode);
+    assert.equal(body.message, `${unchecked} Try again in a few minutes. Text coaching keeps working.`, mode);
+    assert.equal(body.error, 'live_calls_unchecked', mode);
+    assert.equal(body.fallback, undefined, mode);
+  }
+  body = await refused({ drawSpentMicroUsd: 4_000_000 - oneCall, paying: 'down' }, 'video');
+  assert.equal(body.message, `${unchecked} Try a voice call, or use text coaching.`);
+  assert.equal(body.fallback, 'voice');
 
   // Video: no date, ever. Voice is offered while a voice call's own hold (900 s here) still fits.
   const now = 'Video calls are full right now, and no minutes were used.';
@@ -542,6 +550,15 @@ test('a month that is used up says when calls reopen; money only held by open ca
   body = await refused({ drawSpentMicroUsd: 4_000_000 - oneCall }, 'video');
   assert.equal(body.message, offered);
   assert.equal(body.fallback, 'voice');
+
+  // Beside another open call, bursting on or unread holds a voice call at double: room for one at the single
+  // price is then no offer. With bursting off, or room for the double price, voice is offered.
+  const beside = [{ provider: 'elevenlabs', reserve: 1 }];
+  for (const [agentBursting, calls, want] of [[true, 1, undefined], [undefined, 1, undefined], [false, 1, 'voice'], [true, 2, 'voice']]) {
+    body = await refused({ drawSpentMicroUsd: 4_000_000 - calls * oneCall - 1, otherOpen: beside, agentBursting }, 'video');
+    assert.equal(body.fallback, want, `bursting ${agentBursting}, room for ${calls}`);
+    assert.equal(body.message, want ? offered : textOnly);
+  }
 
   // Not even one voice call is left: none is offered.
   body = await refused({ drawSpentMicroUsd: 4_000_000 - oneCall + 1 }, 'video');
