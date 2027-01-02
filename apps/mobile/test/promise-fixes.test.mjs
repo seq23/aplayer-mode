@@ -19,7 +19,7 @@ await build({
   bundle: true, format: 'esm', platform: 'neutral', outdir: outDir, logLevel: 'silent',
 });
 const exportFile = await import(pathToFileURL(join(outDir, 'exportFile.js')).href);
-const { coachEngineLine } = await import(pathToFileURL(join(outDir, 'coachEngine.js')).href);
+const { coachEngineLine, showChatNotice } = await import(pathToFileURL(join(outDir, 'coachEngine.js')).href);
 const policy = await import(pathToFileURL(join(outDir, 'policy.js')).href);
 test.after(() => rm(outDir, { recursive: true, force: true }));
 const read = (path) => readFile(join(root, path), 'utf8');
@@ -66,6 +66,25 @@ test('coaching: a scripted reply says "no AI model saw your words" only when no 
   }
   // A reply a model wrote gets no line under it: the screen already says AI coach (AI-label panel A7).
   assert.equal(coachEngineLine({ engine: 'model', modelSaw: true }), null);
+});
+
+test('coaching: a reply whose message only the under-18 check read says so under the reply', async () => {
+  const line = coachEngineLine({ engine: 'safety_check', modelSaw: true, ageCheck: true });
+  assert.match(line, /built-in coaching steps/);
+  assert.match(line, /may have read your message to check whether you said you are under 18/);
+  assert.doesNotMatch(line, /no AI model saw/);
+  // Another check (the safety reader) never gets the under-18 line: it gets none, as on 1.0.4.
+  assert.equal(coachEngineLine({ engine: 'safety_check', modelSaw: true }), null);
+  // The screen must show it: a line only for 'scripted' left these replies saying nothing.
+  assert.match(await read('apps/mobile/app/(tabs)/apm.tsx'), /\{last && coachEngineLine\(last\) \? <Muted>/);
+});
+
+test('coaching: the chat age notice shows only while the server says a reader is on and it is not yet tapped', async () => {
+  assert.equal(showChatNotice({ required: false, accepted: false }), false, 'readers off: nothing is shown');
+  assert.equal(showChatNotice({ required: true, accepted: true }), false);
+  assert.equal(showChatNotice({ required: true, accepted: false }), true);
+  assert.match(await read('apps/mobile/src/components/coach/ChatAgeNotice.tsx'), /setShow\(showChatNotice\(res\)\)/);
+  assert.match(await read('apps/mobile/app/(tabs)/apm.tsx'), /<ChatAgeNotice accessToken=\{accessToken\} \/>/);
 });
 
 // The production switches decide what the plan copy may promise (services/api/wrangler.jsonc).

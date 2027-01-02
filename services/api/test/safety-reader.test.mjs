@@ -181,6 +181,7 @@ test('a reply whose words only the reader saw has its own type, stop or not', as
       assert.equal(reads(h.seen.models).length, h.seen.models.length, 'no model was asked to word it');
       // "asked to word it, and its answer was not used" would be false here, so the type is not 'scripted'.
       assert.equal(reply.engine, engine);
+      assert.equal(reply.ageCheck, undefined, 'the safety reader alone is never called the under-18 check');
       assert.equal(reply.modelSaw, modelSaw);
       assert.equal(h.seen.session.engine, 'scripted', 'the stored session keeps the two values the table allows');
     } finally { h.restore(); }

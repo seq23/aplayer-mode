@@ -24,7 +24,7 @@ import {
   type DailyAgenda, type GoalPlan, type IntakeInstallPayload, type PlanEntry, type YearPlanInput,
 } from '@apm/planning';
 import {
-  CINDY_PERSONA_ID, COACH_AI_DISCLOSURE_LINE, coachSessionDisclosure, COACH_LIVE_NOTICE_VERSION, COACH_MEDIA_LIMITS, ACTIVE_COACH_PERSONAS, COACH_REVENUECAT_CONFIG, coachPlanCatalog,
+  CINDY_PERSONA_ID, COACH_AI_DISCLOSURE_LINE, coachSessionDisclosure, COACH_LIVE_NOTICE_VERSION, COACH_CHAT_AGE_NOTICE_VERSION, COACH_MEDIA_LIMITS, ACTIVE_COACH_PERSONAS, COACH_REVENUECAT_CONFIG, coachPlanCatalog,
   PLAN_PRICES, REVENUECAT_CONFIG, autonomyLabels, capabilitiesForPlan, forbiddenStandingActions, formatUsdCents,
   isActiveCoachId, maxAutonomyForPlan, productPlanPolicies, standingActionClasses, type CoachPersonaId, type PaidPlan, type ProductPlan,
 } from '@apm/policy';
@@ -63,6 +63,8 @@ interface State {
   coachVoiceAutoplay?: boolean;
   /** The one-tap live-call notice version accepted in this browser (the server stores it in the app). */
   liveNoticeVersion?: string;
+  /** The coach-chat age notice tapped in this browser. */
+  chatNoticeVersion?: string;
   prefs: NotificationPreferences;
   household: boolean;
   autopilotPaused: boolean;
@@ -963,6 +965,12 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
     return { personaId, voiceAutoplay: s.coachVoiceAutoplay ?? true, updatedAt: stamp(), aiDisclosureLine: COACH_AI_DISCLOSURE_LINE };
   }
   if (is('POST', 'apm/coach/clips')) throw new ApiError(503, OFF);
+  if (is('GET', 'apm/coach/chat/notice')) return { noticeVersion: COACH_CHAT_AGE_NOTICE_VERSION, required: false, accepted: s.chatNoticeVersion === COACH_CHAT_AGE_NOTICE_VERSION };
+  if (is('POST', 'apm/coach/chat/notice')) {
+    if (body.noticeVersion !== COACH_CHAT_AGE_NOTICE_VERSION) throw new ApiError(409, { error: 'notice_version_changed', message: 'The notice changed. Read it again.' });
+    s.chatNoticeVersion = COACH_CHAT_AGE_NOTICE_VERSION;
+    return { noticeVersion: COACH_CHAT_AGE_NOTICE_VERSION, accepted: true, acceptedAt: stamp() };
+  }
   if (is('GET', 'apm/coach/live/notice')) return { noticeVersion: COACH_LIVE_NOTICE_VERSION, accepted: s.liveNoticeVersion === COACH_LIVE_NOTICE_VERSION };
   if (is('POST', 'apm/coach/live/notice')) {
     if (body.noticeVersion !== COACH_LIVE_NOTICE_VERSION) throw new ApiError(409, { error: 'live_notice_version_mismatch', message: 'The notice changed. Read it again.' });
