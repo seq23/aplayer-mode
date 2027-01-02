@@ -29,7 +29,7 @@ The one review account (`appreview@aplayermode.com`, `APP_REVIEW_EMAIL` in `serv
 
 ## A person marked under 18 by mistake
 
-An account stops (no chat, calls, plans or scheduled work) when it says it is under 18 in chat (or on a live call, once the call age reader below is on), when the phone's app store reports an age under 18, or when a parent turns the account off. The reply gives support@aplayermode.com. Only support reopens it, never the person in chat; a store stop is also lifted when that same store is asked again and answers 18 or older. A crisis message is still answered, and deleting the account and asking for a copy of the data still work.
+An account stops (no chat, calls, plans or scheduled work) when it says it is under 18 in chat (or on a live call, once the call age reader below is on), when the phone's app store reports an age under 18 (only once the app version that reads the store age is out; no shipped version sends it today), or when a parent turns the account off. The reply gives support@aplayermode.com. Only support reopens it, never the person in chat; a store stop is also lifted when that same store is asked again and answers 18 or older. A crisis message is still answered, and deleting the account and asking for a copy of the data still work.
 
 1. Confirm the account: the request comes from that account's own email address.
 2. Ask one question: "Are you the account holder, and 18 or older?" Never ask for ID, a birth date or a photo.
