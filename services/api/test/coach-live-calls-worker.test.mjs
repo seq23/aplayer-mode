@@ -165,7 +165,7 @@ function backend({ coachingInterview, notice = true, entitled = true, tavusCreat
     if (href.includes('/rpc/apm_service_coach_accept_live_notice')) {
       calls.noticeAccept.push(body);
       if (notice === 'down') return json({ message: 'down' }, 503);
-      notice = true;
+      notice = body.p_notice_version === OLD_NOTICE_VERSION ? 'old' : true;
       return json({ accepted: true, noticeVersion: body.p_notice_version, acceptedAt: '2026-12-04T19:00:00+00:00' });
     }
     if (href.includes('/rpc/apm_service_coach_voice_budget')) {
@@ -772,7 +772,7 @@ test('one-tap notice: no vendor session and no reservation until the CURRENT not
   let m = backend({ notice: false });
   try {
     for (const mode of ['voice', 'video']) {
-      const refused = await start({ mode, clientRequestId: `tap-notice-${mode}` });
+      const refused = await start({ mode, clientRequestId: `tap-notice-${mode}`, noticeVersion: policy.COACH_LIVE_NOTICE_VERSION });
       assert.equal(refused.status, 403);
       const body = await refused.json();
       assert.equal(body.error, 'live_notice_required');
@@ -785,7 +785,7 @@ test('one-tap notice: no vendor session and no reservation until the CURRENT not
     const status = await notice('GET');
     assert.deepEqual(await status.json(), { noticeVersion: policy.COACH_LIVE_NOTICE_VERSION, accepted: false });
     const stale = await notice('POST', { noticeVersion: '2026-01-01.1' });
-    assert.equal(stale.status, 409, 'an old or forged version is never stored');
+    assert.equal(stale.status, 409, 'an unknown or forged version is never stored');
     assert.equal(m.calls.noticeAccept.length, 0);
     assert.equal((await notice('POST', { noticeVersion: policy.COACH_LIVE_NOTICE_VERSION, accepted: true })).status, 400, 'no extra fields');
     const ok = await notice('POST', { noticeVersion: policy.COACH_LIVE_NOTICE_VERSION });
@@ -807,18 +807,32 @@ test('one-tap notice: no vendor session and no reservation until the CURRENT not
   assert.equal(noAuth.status, 401);
 });
 
-test('an app that still carries the old notice cannot start a live call or record an acceptance', async () => {
+test('an installed app that carries the old notice still starts voice and video while no model reads a call', async () => {
+  const m = backend({ notice: false });
+  try {
+    // Build 1.0.4 sends no version on start and accepts the version it was built with.
+    const asked = await start({ mode: 'voice', clientRequestId: 'old-app-first' });
+    assert.equal(asked.status, 403);
+    assert.equal((await asked.json()).error, 'live_notice_required');
+    const tap = await notice('POST', { noticeVersion: OLD_NOTICE_VERSION });
+    assert.equal(tap.status, 200, 'its tap is saved, so it never reads "check your connection"');
+    assert.deepEqual(m.calls.noticeAccept, [{ p_user_id: USER, p_notice_version: OLD_NOTICE_VERSION }], 'recorded as the notice that was shown');
+    for (const mode of ['voice', 'video']) {
+      assert.equal((await start({ mode, clientRequestId: `old-app-${mode}` })).status, 200, `${mode} starts as today`);
+    }
+  } finally { m.restore(); }
+});
+
+test('a build that carries the new notice shows it again', async () => {
   const m = backend({ notice: 'old' });
   try {
-    const tap = await notice('POST', { noticeVersion: OLD_NOTICE_VERSION });
-    assert.equal(tap.status, 409, 'the old app posts the version it was built with');
-    assert.equal(m.calls.noticeAccept.length, 0);
     for (const mode of ['voice', 'video']) {
-      const refused = await start({ mode, clientRequestId: `old-notice-${mode}` });
-      assert.equal(refused.status, 403, 'an acceptance of the old notice starts nothing');
+      const refused = await start({ mode, clientRequestId: `new-app-${mode}`, noticeVersion: policy.COACH_LIVE_NOTICE_VERSION });
+      assert.equal(refused.status, 403, 'an acceptance of the old notice is not the new one');
       assert.equal((await refused.json()).error, 'live_notice_required');
     }
-    assert.equal(m.calls.tavusCreate.length + m.calls.elSigned.length + m.calls.open.length, 0);
+    assert.equal((await notice('POST', { noticeVersion: policy.COACH_LIVE_NOTICE_VERSION })).status, 200);
+    assert.equal((await start({ mode: 'voice', clientRequestId: 'new-app-after', noticeVersion: policy.COACH_LIVE_NOTICE_VERSION })).status, 200);
   } finally { m.restore(); }
 });
 

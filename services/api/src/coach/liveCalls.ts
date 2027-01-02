@@ -1,5 +1,5 @@
 import type { LifeGraphSnapshot, OperatingModeKey } from '@apm/domain';
-import { COACH_ADULTS_ONLY_REPLY, COACH_AI_DISCLOSURE_LINE, COACH_LIVE_NOTICE_VERSION, COACH_MEDIA_LIMITS, liveCallGreeting, type CoachAccessTier, type CoachPersonaId, type LiveCallPurpose } from '@apm/policy';
+import { COACH_ADULTS_ONLY_REPLY, COACH_AI_DISCLOSURE_LINE, COACH_LIVE_NOTICE_OLD_VERSION, COACH_LIVE_NOTICE_VERSION, COACH_MEDIA_LIMITS, liveCallGreeting, type CoachAccessTier, type CoachPersonaId, type LiveCallPurpose } from '@apm/policy';
 import type { ApiEnv } from '../env';
 import { coachCallAgeReaderOn, coachCallOpenCapMicroUsd, NOBODY_PAYING } from '../env';
 import { payingVoiceMembers } from './voiceCap';
@@ -336,21 +336,25 @@ function nextMonthFirst(now: Date): string {
   return first.toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' });
 }
 
-/** true, false, or 'unknown' when the store cannot be read (refused, never approved). */
-export async function liveNoticeAccepted(env: ApiEnv, userId: string): Promise<boolean | 'unknown'> {
+/** true when the member accepted any of these versions; 'unknown' when the store cannot be read (refused, never approved). */
+export async function liveNoticeAccepted(env: ApiEnv, userId: string, versions: readonly string[] = [COACH_LIVE_NOTICE_VERSION]): Promise<boolean | 'unknown'> {
   try {
-    const accepted = await serviceRpc<unknown>(env, 'apm_service_coach_live_notice_accepted', { p_user_id: userId, p_notice_version: COACH_LIVE_NOTICE_VERSION });
-    return accepted === true ? true : accepted === false ? false : 'unknown';
+    for (const version of versions) {
+      const accepted = await serviceRpc<unknown>(env, 'apm_service_coach_live_notice_accepted', { p_user_id: userId, p_notice_version: version });
+      if (accepted === true) return true;
+      if (accepted !== false) return 'unknown';
+    }
+    return false;
   } catch {
     return 'unknown';
   }
 }
 
-/** Stores the member's acceptance of the CURRENT notice version only; an old or forged version is refused. */
+/** Stores the notice the member was shown: the current one, or the one store build 1.0.4 carries. Any other version is refused. */
 export async function acceptLiveNotice(env: ApiEnv, userId: string, noticeVersion: string): Promise<{ ok: true; acceptedAt: string } | { ok: false; status: 409 | 503; error: string }> {
-  if (noticeVersion !== COACH_LIVE_NOTICE_VERSION) return { ok: false, status: 409, error: 'notice_version_changed' };
+  if (noticeVersion !== COACH_LIVE_NOTICE_VERSION && noticeVersion !== COACH_LIVE_NOTICE_OLD_VERSION) return { ok: false, status: 409, error: 'notice_version_changed' };
   try {
-    const row = await serviceRpc<{ accepted?: unknown; acceptedAt?: unknown }>(env, 'apm_service_coach_accept_live_notice', { p_user_id: userId, p_notice_version: COACH_LIVE_NOTICE_VERSION });
+    const row = await serviceRpc<{ accepted?: unknown; acceptedAt?: unknown }>(env, 'apm_service_coach_accept_live_notice', { p_user_id: userId, p_notice_version: noticeVersion });
     if (row?.accepted !== true || typeof row.acceptedAt !== 'string') return { ok: false, status: 503, error: 'notice_not_saved' };
     return { ok: true, acceptedAt: row.acceptedAt };
   } catch {
@@ -370,6 +374,8 @@ export async function startLiveCall(input: {
   graph?: LifeGraphSnapshot;
   /** plan_year: the Plan your year opener (her ask 11 Dec 2026), inside the member's own minutes. */
   purpose?: LiveCallPurpose;
+  /** The notice version the caller's build carries; builds up to 1.0.4 send none. */
+  noticeVersion?: string;
   callbackUrl: string;
   now?: Date;
   fetcher?: typeof fetch;
@@ -393,8 +399,11 @@ export async function startLiveCall(input: {
   const provider = liveCallProviderFor(input.callMode);
 
   // The one-tap notice (her ruling 4 Dec 2026): no vendor sees anything until the member has
-  // accepted the CURRENT notice version. A failed read refuses; it never lets the call through.
-  const notice = await liveNoticeAccepted(env, input.userId);
+  // accepted it. A failed read refuses; it never lets the call through. A build that carries the
+  // current notice is asked to show it. An installed build that carries the old one keeps calling
+  // as before: no model reads a call yet (2 Jan 2027).
+  const currentOnly = input.noticeVersion === COACH_LIVE_NOTICE_VERSION;
+  const notice = await liveNoticeAccepted(env, input.userId, currentOnly ? [COACH_LIVE_NOTICE_VERSION] : [COACH_LIVE_NOTICE_VERSION, COACH_LIVE_NOTICE_OLD_VERSION]);
   if (notice !== true) {
     return notice === 'unknown'
       ? { ok: false, status: 503, error: 'live_notice_unreadable', message: 'Live calls are unavailable for a moment. Text coaching keeps working.' }

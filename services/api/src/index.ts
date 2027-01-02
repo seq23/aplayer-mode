@@ -2619,6 +2619,8 @@ app.post('/v1/apm/coach/live/start', async (c) => {
     clientRequestId: z.string().regex(/^[A-Za-z0-9_-]{8,80}$/),
     /** plan_year: Cindy opens the call as the Plan your year session (same minutes, same caps). */
     purpose: z.enum(['coaching', 'plan_year']).optional(),
+    /** The live-call notice this build carries; builds up to 1.0.4 send none. */
+    noticeVersion: z.string().max(40).optional(),
   }).strict().safeParse((await c.req.json().catch(() => ({}))) ?? {});
   if (!parsed.success) return c.json({ error: 'invalid_request' }, 400);
   const state = await buildUserState(c.env, user.accessToken, user.id);
@@ -2635,6 +2637,7 @@ app.post('/v1/apm/coach/live/start', async (c) => {
       operatingMode: state.mode.mode,
       graph: state.graph,
       ...(parsed.data.purpose ? { purpose: parsed.data.purpose } : {}),
+      ...(parsed.data.noticeVersion ? { noticeVersion: parsed.data.noticeVersion } : {}),
       callbackUrl: `${new URL(c.req.url).origin}/v1/webhooks/tavus`,
     });
     if (!started.ok) {
@@ -2666,7 +2669,7 @@ app.post('/v1/apm/coach/live/notice', async (c) => {
   if (!parsed.success) return c.json({ error: 'invalid_request' }, 400);
   const saved = await acceptLiveNotice(c.env, user.id, parsed.data.noticeVersion);
   if (!saved.ok) return c.json({ error: saved.error, noticeVersion: COACH_LIVE_NOTICE_VERSION }, saved.status);
-  return c.json({ noticeVersion: COACH_LIVE_NOTICE_VERSION, accepted: true, acceptedAt: saved.acceptedAt });
+  return c.json({ noticeVersion: parsed.data.noticeVersion, accepted: true, acceptedAt: saved.acceptedAt });
 });
 
 // Hang-up. The app sends no call length: the server ends the vendor session and reads the
