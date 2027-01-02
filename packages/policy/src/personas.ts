@@ -90,13 +90,16 @@ export function liveCallGreeting(displayName: string, input: { mode: string; pur
  * bumping the version asks everyone again. Keep every line true: the live-call context sends
  * only the fields named here (services/api/src/coach/liveCalls.ts buildLiveCallContext).
  */
-export const COACH_LIVE_NOTICE_VERSION = '2026-12-04.1';
+export const COACH_LIVE_NOTICE_VERSION = '2027-01-02.1';
+/** The notice installed store build 1.0.4 carries. It stays true while no model reads a call, so the server takes it until then. */
+export const COACH_LIVE_NOTICE_OLD_VERSION = '2026-12-04.1';
 export const COACH_LIVE_NOTICE = {
-  title: 'Before your first live call',
+  title: 'Before your live call',
   lines: [
     'Live calls run on two outside services: ElevenLabs carries the voice and Tavus carries the video.',
     'So your coach knows you, they receive your north star goal and your current focus. Nothing else from your account is sent: no journal, notes, check-ins or calendar.',
     'They also receive what you say on the call, and on a video call your camera picture.',
+    'After the call, an AI model reads the words you and your coach said to check one thing: whether you said you are under 18.',
     'Those services may keep call data, such as recordings and transcripts, under their own policies.',
   ],
   continueLabel: 'Continue to the call',

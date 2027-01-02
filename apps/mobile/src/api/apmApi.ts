@@ -1004,7 +1004,7 @@ export function coachClipMediaUrl(clipId: string): string | undefined {
   return `${baseUrl}/v1/apm/coach/clips/${encodeURIComponent(clipId)}/media`;
 }
 export async function startLiveCall(
-  input: { personaId?: CoachPersonaId; mode: 'voice' | 'video'; clientRequestId: string; purpose?: LiveCallPurpose },
+  input: { personaId?: CoachPersonaId; mode: 'voice' | 'video'; clientRequestId: string; purpose?: LiveCallPurpose; noticeVersion?: string },
   accessToken: string,
 ): Promise<LiveCallStartResponse> {
   return request<LiveCallStartResponse>('/v1/apm/coach/live/start', accessToken, { method: 'POST', body: JSON.stringify(input) });

@@ -106,7 +106,7 @@ export async function startVideoOrVoice(
 export type HangUpReason = 'button' | 'limit' | 'background' | 'closed' | 'vendor_closed' | 'vendor_error' | 'safety';
 
 export interface CoachCallDeps {
-  start: (input: { mode: CoachCallMode; personaId?: CoachPersonaId; purpose?: LiveCallPurpose }, accessToken: string) => Promise<LiveCallStartResponse>;
+  start: (input: { mode: CoachCallMode; personaId?: CoachPersonaId; purpose?: LiveCallPurpose; noticeVersion?: string }, accessToken: string) => Promise<LiveCallStartResponse>;
   end: (callId: string, input: { safetyTriggered?: boolean }, accessToken: string) => Promise<LiveCallEndResponse>;
   acceptNotice: (noticeVersion: string, accessToken: string) => Promise<unknown>;
   connectVoice: (join: VoiceJoin, handlers: LiveVoiceHandlers, opts: { isCancelled: () => boolean }) => Promise<LiveVoiceConnection>;
@@ -203,7 +203,7 @@ export class CoachCallController {
 
     let started: LiveCallStartResponse;
     try {
-      started = await this.deps.start({ mode: this.input.mode, personaId: this.input.personaId, ...(this.input.purpose ? { purpose: this.input.purpose } : {}) }, this.input.accessToken);
+      started = await this.deps.start({ mode: this.input.mode, personaId: this.input.personaId, ...(this.input.purpose ? { purpose: this.input.purpose } : {}), noticeVersion: COACH_LIVE_NOTICE_VERSION }, this.input.accessToken);
     } catch (cause) {
       if (cause instanceof ApiError && cause.code === 'live_notice_required') return this.set({ phase: 'notice' });
       if (this.input.mode === 'video' && cause instanceof ApiError && cause.fallback === 'voice') {
