@@ -48,6 +48,31 @@ jobs:
       - run: npm install --legacy-peer-deps --no-audit --no-fund
       - name: Prove the App Store Connect check on fixtures
         run: node scripts/asc-build-check.mjs --self-check
+      # Makes or refreshes the App Store provisioning profile with the App Store Connect key. A change to the app's
+      # capabilities on Apple's side makes the stored profile invalid, and a non-interactive build without the key cannot
+      # make a new one. The key file lives in RUNNER_TEMP (outside the project, so it is never in eas-cli's project
+      # archive) and is removed when the step ends, pass or fail. EAS_LOCAL_BUILD_PLUGIN_PATH=/usr/bin/true builds
+      # nothing here. Each run takes one build number of its own. The app has no extension, so there is no certificate
+      # to link (peace-be-still's widget needed that).
+      - name: Signing profiles (App Store Connect key, removed after)
+        working-directory: apps/mobile
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          ASC_P8: ${{ secrets.ASC_API_KEY_P8 }}
+          EXPO_ASC_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          EXPO_ASC_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
+          EXPO_APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          EXPO_APPLE_TEAM_TYPE: INDIVIDUAL
+          EXPO_NO_CAPABILITY_SYNC: '1'
+        run: |
+          [ -n "$EXPO_APPLE_TEAM_ID" ] || { echo "NAMED STOP [APPLE_TEAM_ID_MISSING] set the APPLE_TEAM_ID repo variable"; exit 1; }
+          KEY="$RUNNER_TEMP/signing-key.p8"
+          trap 'rm -f "$KEY"' EXIT
+          (umask 077 && printf '%s' "$ASC_P8" > "$KEY")
+          unset ASC_P8
+          export EXPO_ASC_API_KEY_PATH="$KEY" EAS_LOCAL_BUILD_PLUGIN_PATH=/usr/bin/true
+          npx --yes "$EAS_CLI" build --platform ios --profile production --local --non-interactive
+          echo "OUTPUT signing: profiles checked with the App Store Connect key"
       - name: Build the store .ipa
         working-directory: apps/mobile
         env:
