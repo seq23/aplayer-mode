@@ -33,6 +33,15 @@ test.after(async () => { if (outDir) await rm(outDir, { recursive: true, force: 
 
 const usd = (cents) => policy.formatUsdCents(cents);
 
+test('the welcome page calls the team five people, run by AI', () => {
+  for (const distribution of ['web', 'store']) {
+    const welcome = sell.welcomeText(distribution);
+    assert.match(welcome, /Your five-person AI executive team plans your day/);
+    assert.match(welcome, /Your five-person AI executive team\. One app\./);
+    assert.doesNotMatch(welcome, /five-role/i);
+  }
+});
+
 test('the welcome page states the starting price and its terms beside Start; the grids and the higher tiers live on the plan screen', () => {
   assert.equal(sell.WELCOME_TIERS_TEASER.line, 'Executive Roundtable plans and coaches you · Executive Suite acts when you tap yes · Autopilot handles it inside your rules');
   assert.equal(sell.WELCOME_TIERS_TEASER.line, ['chief_of_staff', 'life_os', 'autopilot'].map((p) => `${policy.PLAN_PRICES[p].displayName} ${policy.PLAN_PRICES[p].tagline}`).join(' · '), 'derived from PLAN_PRICES');
