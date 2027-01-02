@@ -10,13 +10,11 @@ export interface VoiceBudgetRead extends PayingMembers {
   checked: boolean;
   /** What coach voice notes have spent this month. Unread = 0, which leaves calls less room. */
   noteMicroUsd: number;
-  /** Voice calls open now; null when unread, and then a new call is held at the burst price. */
-  openCalls: number | null;
 }
 
 const count = (value: unknown): value is number => Number.isInteger(value) && (value as number) >= 0;
 
-async function readBudget(env: ApiEnv, fetcher: typeof fetch): Promise<Partial<Record<'coach' | 'autopilot' | 'noteMicroUsd' | 'openCalls', unknown>> | null> {
+async function readBudget(env: ApiEnv, fetcher: typeof fetch): Promise<Partial<Record<'coach' | 'autopilot' | 'noteMicroUsd', unknown>> | null> {
   const { url } = requireSupabaseConfig(env);
   const secret = env.SUPABASE_SECRET_KEY;
   if (!secret) throw new Error('no service credential');
@@ -34,12 +32,11 @@ export async function payingVoiceMembers(env: ApiEnv, fetcher: typeof fetch = fe
       return {
         coach: answer.coach, autopilot: answer.autopilot, checked: true,
         noteMicroUsd: count(answer.noteMicroUsd) ? answer.noteMicroUsd : 0,
-        openCalls: count(answer.openCalls) ? answer.openCalls : null,
       };
     }
   } catch {
     // Falls through to "couldn't check".
   }
   console.warn("coach voice limit: couldn't check who is paying; the base limit applies");
-  return { coach: 0, autopilot: 0, checked: false, noteMicroUsd: 0, openCalls: null };
+  return { coach: 0, autopilot: 0, checked: false, noteMicroUsd: 0 };
 }

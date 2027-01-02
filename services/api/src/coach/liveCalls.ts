@@ -128,6 +128,13 @@ interface OpenResult {
   personaId?: CoachPersonaId;
   mode?: LiveCallMode;
   openCallId?: string;
+  /** A provider_cap refusal: the vendor whose limit it is (a video call draws on a second one). */
+  capProvider?: LiveCallProvider['id'];
+  /** What that vendor's limit has already spent this window. */
+  spentMicroUsd?: number;
+  /** Set by openCall when the month is used up: the day calls reopen, and whether voice still fits. */
+  reopens?: string;
+  voiceFits?: boolean;
 }
 
 export type FinishOutcome =
@@ -252,9 +259,8 @@ async function openCall(env: ApiEnv, args: { callId: string; userId: string; pro
   const budget = args.provider.id === 'elevenlabs' || draws?.provider === 'elevenlabs' ? await payingVoiceMembers(env) : null;
   const cap = (provider: 'tavus' | 'elevenlabs') => coachCallOpenCapMicroUsd(env, provider, budget ?? NOBODY_PAYING, budget?.noteMicroUsd ?? 0);
   // Beside another open call this one may be above the plan's concurrency, which ElevenLabs bills
-  // double: held at that price. A call on its own is never doubled.
-  const burst = args.bursting && budget?.openCalls !== 0 ? ELEVENLABS_BURST_MULTIPLIER : 1;
-  return serviceRpc<OpenResult>(env, 'apm_service_coach_open_live_call_drawing', {
+  // double: 0137 holds it at that price, deciding under the lock that takes the money.
+  const opened = await serviceRpc<OpenResult>(env, 'apm_service_coach_open_live_call_burst', {
     p_call_id: args.callId,
     p_user_id: args.userId,
     p_provider: args.provider.id,
@@ -262,7 +268,7 @@ async function openCall(env: ApiEnv, args: { callId: string; userId: string; pro
     p_persona_id: args.personaId,
     p_client_request_id: args.clientRequestId,
     p_max_seconds: args.maxSeconds,
-    p_microusd_per_second: args.provider.microUsdPerSecond * burst,
+    p_microusd_per_second: args.provider.microUsdPerSecond,
     // The money held is for as long as the vendor can run it, never less than our own length.
     p_min_billed_seconds: Math.max(args.provider.minBilledSeconds, args.vendorSeconds),
     p_cap_microusd: cap(args.provider.id),
@@ -272,7 +278,24 @@ async function openCall(env: ApiEnv, args: { callId: string; userId: string; pro
     p_draw_microusd_per_second: draws?.microUsdPerSecond ?? null,
     p_draw_cap_microusd: draws ? cap(draws.provider) : null,
     p_draw_floor_microusd: draws ? voiceFallbackFloorMicroUsd() : null,
+    p_burst_multiplier: args.bursting ? ELEVENLABS_BURST_MULTIPLIER : 1,
   });
+  // Calls are full for the rest of the month only when what is already SPENT leaves no room for this
+  // call at its single price; money merely held by open calls comes back. Unread payers claim nothing.
+  const limited = opened.capProvider ?? args.provider.id;
+  if (opened.reason !== 'provider_cap' || limited !== 'elevenlabs' || !budget?.checked) return opened;
+  const need = opened.capProvider && draws
+    ? args.maxSeconds * draws.microUsdPerSecond + voiceFallbackFloorMicroUsd()
+    : Math.max(args.maxSeconds, args.provider.minBilledSeconds, args.vendorSeconds) * args.provider.microUsdPerSecond;
+  const left = cap('elevenlabs') - Number(opened.spentMicroUsd);
+  if (!(need > left)) return opened;
+  return { ...opened, reopens: nextMonthFirst(new Date()), voiceFits: voiceFallbackFloorMicroUsd() <= left };
+}
+
+/** "February 1": the ElevenLabs limit is a UTC calendar month (0128). */
+function nextMonthFirst(now: Date): string {
+  const first = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+  return first.toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' });
 }
 
 /** true, false, or 'unknown' when the store cannot be read (refused, never approved). */
@@ -401,6 +424,18 @@ export async function startLiveCall(input: {
     // Out of the plan's minutes (provider_cap) or another member on the one video stream
     // (provider_busy): no vendor session was created, nothing is reserved, voice is offered.
     if (opened.reason === 'provider_cap' || opened.reason === 'provider_busy') {
+      if (opened.reopens) {
+        const video = input.callMode === 'video';
+        return {
+          ok: false,
+          status: 429,
+          error: video ? 'live_video_capacity' : 'live_voice_capacity',
+          message: video
+            ? `Video calls are full for this month and reopen on ${opened.reopens}. No minutes were used. ${opened.voiceFits ? 'Try a voice call, or use text coaching.' : 'Text coaching keeps working.'}`
+            : `Live calls are full for this month and reopen on ${opened.reopens}. Text coaching keeps working, and no minutes were used.`,
+          ...(video && opened.voiceFits ? { fallback: 'voice' as const } : {}),
+        };
+      }
       return {
         ok: false,
         status: 429,

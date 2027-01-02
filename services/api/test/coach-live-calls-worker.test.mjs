@@ -148,6 +148,8 @@ function backend({ coachingInterview, notice = true, entitled = true, tavusCreat
     }
     if (href.includes('/rpc/apm_service_coach_open_live_call')) {
       calls.open.push(body);
+      const beside = [...rows.values()].some((r) => r.provider === 'elevenlabs' && (r.status === 'opening' || r.status === 'active'));
+      const rate = body.p_microusd_per_second * (body.p_provider === 'elevenlabs' && beside ? body.p_burst_multiplier : 1);
       const existing = [...rows.values()].find((r) => r.userId === body.p_user_id && r.clientRequestId === body.p_client_request_id);
       if (existing) return json({ opened: existing.status !== 'settled', replayed: true, callId: existing.callId, status: existing.status, providerSessionId: existing.providerSessionId, reservedSeconds: existing.reservedSeconds, join: existing.join, personaId: existing.personaId, mode: existing.mode, reason: existing.status === 'settled' ? 'call_already_ended' : existing.status === 'opening' ? 'call_starting' : null });
       const open = [...rows.values()].find((r) => r.userId === body.p_user_id && (r.status === 'opening' || r.status === 'active'));
@@ -159,12 +161,12 @@ function backend({ coachingInterview, notice = true, entitled = true, tavusCreat
       const drawHold = body.p_draw_provider ? body.p_max_seconds * body.p_draw_microusd_per_second : 0;
       if (body.p_draw_provider) {
         const drawInFlight = [...rows.values()].filter((r) => r.status !== 'settled').reduce((a, r) => a + (r.provider === body.p_draw_provider ? r.reserve : 0) + (r.drawProvider === body.p_draw_provider ? r.drawHold : 0), 0);
-        if (drawSpentMicroUsd + drawInFlight + drawHold + body.p_draw_floor_microusd > body.p_draw_cap_microusd) return json({ opened: false, replayed: false, reason: 'provider_cap', capProvider: body.p_draw_provider });
+        if (drawSpentMicroUsd + drawInFlight + drawHold + body.p_draw_floor_microusd > body.p_draw_cap_microusd) return json({ opened: false, replayed: false, reason: 'provider_cap', capProvider: body.p_draw_provider, spentMicroUsd: drawSpentMicroUsd });
       }
       const heldHere = [...rows.values()].filter((r) => r.status !== 'settled' && r.drawProvider === body.p_provider).reduce((a, r) => a + r.drawHold, 0);
       const inFlight = [...rows.values()].filter((r) => r.provider === body.p_provider && r.status !== 'settled').reduce((a, r) => a + r.reserve, 0);
-      const reserve = Math.max(body.p_max_seconds, body.p_min_billed_seconds) * body.p_microusd_per_second;
-      if (spentMicroUsd + inFlight + reserve > Math.max(body.p_cap_microusd - heldHere, 0)) return json({ opened: false, replayed: false, reason: 'provider_cap' });
+      const reserve = Math.max(body.p_max_seconds, body.p_min_billed_seconds) * rate;
+      if (spentMicroUsd + inFlight + reserve > Math.max(body.p_cap_microusd - heldHere, 0)) return json({ opened: false, replayed: false, reason: 'provider_cap', spentMicroUsd });
       if (balance <= 0) return json({ opened: false, replayed: false, reason: 'minutes_depleted' });
       const reserved = Math.min(balance, body.p_max_seconds);
       calls.reserve.push(reserve);
@@ -530,6 +532,46 @@ test('every promised minute fits under the per-user cap even when all of it is v
   assert.equal(L.liveCallMaxOpen.tavus, 1, 'Tavus Starter runs one conversation at a time');
 });
 
+test('a month that is used up says when calls reopen; money only held by open calls says "right now"', async () => {
+  const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  const reopens = `reopen on ${months[(new Date().getUTCMonth() + 1) % 12]} 1.`;
+  const oneCall = 900 * 2000; // the money held for one voice call alone: this plan's longest
+  const floor = 945 * provider.ELEVENLABS_LIVE_MICROUSD_PER_SECOND;
+  const refused = async (options, mode) => {
+    const m = backend(options);
+    try {
+      const res = await start({ mode, clientRequestId: 'tap-reopen-001' });
+      assert.equal(res.status, 429);
+      return await res.json();
+    } finally { m.restore(); }
+  };
+
+  let body = await refused({ spentMicroUsd: 4_000_000 - oneCall + 1 }, 'voice');
+  assert.equal(body.message, `Live calls are full for this month and ${reopens} Text coaching keeps working, and no minutes were used.`);
+
+  // Exactly one call's worth unspent: only the other open call (burst price) stands in the way.
+  body = await refused({ spentMicroUsd: 4_000_000 - oneCall, otherOpen: [{ provider: 'elevenlabs' }] }, 'voice');
+  assert.match(body.message, /^Live calls are full right now\./);
+
+  // Who is paying unread: the limit may be higher than we can see, so no date is claimed.
+  body = await refused({ spentMicroUsd: 4_000_000, paying: 'down' }, 'voice');
+  assert.match(body.message, /^Live calls are full right now\./);
+
+  // Video's ElevenLabs voice is used up for the month, and a voice call still fits.
+  body = await refused({ drawSpentMicroUsd: 4_000_000 - floor }, 'video');
+  assert.equal(body.message, `Video calls are full for this month and ${reopens} No minutes were used. Try a voice call, or use text coaching.`);
+  assert.equal(body.fallback, 'voice');
+
+  // Not even one voice call is left: none is offered.
+  body = await refused({ drawSpentMicroUsd: 4_000_000 - floor + 1 }, 'video');
+  assert.equal(body.message, `Video calls are full for this month and ${reopens} No minutes were used. Text coaching keeps working.`);
+  assert.equal(body.fallback, undefined);
+
+  // Tavus's own limit runs over a rolling 31 days: no calendar date for it.
+  body = await refused({ spentMicroUsd: 6_000_000 }, 'video');
+  assert.match(body.message, /^Video calls are full right now/);
+});
+
 test('Tavus Starter runs one stream: a second member tapping video gets voice, and no vendor session is made', async () => {
   let m = backend({ otherOpen: [{ provider: 'tavus' }] });
   try {
@@ -698,8 +740,9 @@ test('the ElevenLabs draw rate matches the model Cindy\'s Tavus persona is set t
   const script = await readFile(fileURLToPath(new URL('../../../scripts/tavus-cindy-pal.mjs', import.meta.url)), 'utf8');
   assert.equal(provider.TAVUS_ELEVENLABS_TTS_MODEL, 'eleven_flash_v2_5', 'the rate assumes Flash (half the standard per-character price)');
   assert.ok(script.includes(`tts_model_name: '${provider.TAVUS_ELEVENLABS_TTS_MODEL}'`), 'a dearer model in the PAL script needs a new draw rate');
-  // 18 characters a second x 0.5 credit a character x the cap's own credit price ($4.00 / 23,736 credits).
-  assert.ok(provider.TAVUS_ELEVENLABS_DRAW_MICROUSD_PER_SECOND >= Math.ceil(18 * 0.5 * 4_000_000 / 23_736));
+  // At least 18 characters a second x 0.5 credit a character x today's credit price, and never below the 1,520 booked.
+  assert.ok(provider.TAVUS_ELEVENLABS_DRAW_MICROUSD_PER_SECOND >= 18 * 0.5 * provider.ELEVENLABS_MICROUSD_PER_CREDIT);
+  assert.equal(provider.TAVUS_ELEVENLABS_DRAW_MICROUSD_PER_SECOND, 1_520);
 });
 
 // Her ask 11 Dec 2026: Cindy opens Plan your year in her video face, inside the member's own
@@ -791,12 +834,14 @@ test('a voice call beside another open one is held and billed at the burst price
     ['beside another call, bursting on', { otherOpen: other, agentBursting: true }, 4000],
     ['beside another call, bursting off', { otherOpen: other, agentBursting: false }, 2000],
     ['a video call is not a voice line', { otherOpen: [{ provider: 'tavus' }] }, 2000],
-    ['the count of open calls unread', { paying: { coach: 1, autopilot: 0, openCalls: null } }, 4000],
   ]) {
     const m = backend(options);
     try {
       assert.equal((await start({ mode: 'voice', clientRequestId: 'tap-burst-0001' })).status, 200, label);
-      assert.equal(m.calls.open.at(-1).p_microusd_per_second, rate, label);
+      const sent = m.calls.open.at(-1);
+      assert.equal(sent.p_microusd_per_second, 2000, `${label}: the price sent is the single one; the database doubles it`);
+      assert.equal(sent.p_burst_multiplier, options.agentBursting === false ? 1 : 2, label);
+      assert.equal(m.calls.reserve.at(-1) / Math.max(sent.p_max_seconds, sent.p_min_billed_seconds), rate, label);
     } finally { m.restore(); }
   }
   // ElevenLabs says which calls it billed as burst: the settle books double, by read and by webhook.
