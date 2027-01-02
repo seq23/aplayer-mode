@@ -249,6 +249,8 @@ export async function sendOwnerAlert(env: ApiEnv, key: string, email: { subject:
   try {
     const response = await fetcher('https://api.resend.com/emails', {
       method: 'POST',
+      // A member's refused call waits on this send.
+      signal: AbortSignal.timeout(5_000),
       headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json', 'idempotency-key': key },
       body: JSON.stringify({ from: REMINDER_FROM, to: [VOICE_CAP_ALERT_TO], ...email }),
     });
@@ -258,6 +260,16 @@ export async function sendOwnerAlert(env: ApiEnv, key: string, email: { subject:
     console.error('NAMED STOP [VOICE_CAP_ALERT_NOT_SENT]', { key, message: error instanceof Error ? error.message : String(error) });
   }
   return false;
+}
+
+/**
+ * A call was refused on a limit that could not be checked. The same email, key and day as the cron's,
+ * so it is one a day however many members meet it. Never throws; production only emails.
+ */
+export async function alertVoiceCapUnreadable(env: ApiEnv, now: Date, fetcher: typeof fetch = fetch): Promise<void> {
+  console.error('NAMED STOP [VOICE_CAP_UNREADABLE]', { message: 'paying_members_unread_at_call_start' });
+  if (runtimeEnvironment() !== 'production') return;
+  await send(env, `apm-voice-cap/unreadable/${now.toISOString().slice(0, 10)}`, VOICE_CAP_UNREADABLE_EMAIL, fetcher);
 }
 
 async function readStatus(env: ApiEnv): Promise<VoiceCapStatus> {
