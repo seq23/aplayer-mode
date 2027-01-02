@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { COACH_CHAT_AGE_NOTICE, COACH_CHAT_AGE_NOTICE_VERSION } from '@apm/policy';
 import { acceptChatNotice, fetchChatNotice } from '../../api/apmApi';
-import { plainError } from '../../api/errors';
 import { showChatNotice } from '../../content/coachEngine';
 import { Body, Button, Card, CardTitle, Muted } from '../ui';
 
@@ -18,7 +17,7 @@ export function ChatAgeNotice({ accessToken }: { accessToken: string | undefined
     if (!accessToken) { setShow(false); return; }
     let active = true;
     // Unread means no card now; the server still reads nothing without a stored tap.
-    void fetchChatNotice(accessToken).then((res) => { if (active) setShow(showChatNotice(res)); }).catch(() => {});
+    void fetchChatNotice(accessToken).then((res) => { if (active) setShow(showChatNotice(res, COACH_CHAT_AGE_NOTICE_VERSION)); }).catch(() => {});
     return () => { active = false; };
   }, [accessToken]);
 
@@ -29,8 +28,8 @@ export function ChatAgeNotice({ accessToken }: { accessToken: string | undefined
     try {
       await acceptChatNotice(COACH_CHAT_AGE_NOTICE_VERSION, accessToken);
       setShow(false);
-    } catch (error) {
-      setFailed(plainError(error, 'That did not save. Try again.'));
+    } catch {
+      setFailed('That did not save. Try again.');
     } finally {
       setSaving(false);
     }

@@ -1,6 +1,10 @@
-/** The chat age notice shows only when the server says a reader is on and this member has not tapped it. */
-export function showChatNotice(notice: { required: boolean; accepted: boolean }): boolean {
-  return notice.required === true && notice.accepted !== true;
+/**
+ * The chat age notice shows only when the server says a reader is on, this member has not tapped it,
+ * and it is the notice this app carries: a tap on a replaced one is refused, so it is not offered.
+ * Nothing is read until the current notice is tapped.
+ */
+export function showChatNotice(notice: { required: boolean; accepted: boolean; noticeVersion: string }, carried: string): boolean {
+  return notice.required === true && notice.accepted !== true && notice.noticeVersion === carried;
 }
 
 // The line under a scripted coaching reply that says what happened to the person's words (promise audit

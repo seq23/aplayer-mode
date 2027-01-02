@@ -80,11 +80,21 @@ test('coaching: a reply whose message only the under-18 check read says so under
 });
 
 test('coaching: the chat age notice shows only while the server says a reader is on and it is not yet tapped', async () => {
-  assert.equal(showChatNotice({ required: false, accepted: false }), false, 'readers off: nothing is shown');
-  assert.equal(showChatNotice({ required: true, accepted: true }), false);
-  assert.equal(showChatNotice({ required: true, accepted: false }), true);
-  assert.match(await read('apps/mobile/src/components/coach/ChatAgeNotice.tsx'), /setShow\(showChatNotice\(res\)\)/);
+  const show = (required, accepted, noticeVersion = 'v2') => showChatNotice({ required, accepted, noticeVersion }, 'v2');
+  assert.equal(show(false, false), false, 'readers off: nothing is shown');
+  assert.equal(show(true, true), false);
+  assert.equal(show(true, false), true);
+  // A changed notice: this app holds the old text and its tap would be refused, so it shows no card.
+  assert.equal(show(true, false, 'v3'), false);
+  assert.match(await read('apps/mobile/src/components/coach/ChatAgeNotice.tsx'), /setShow\(showChatNotice\(res, COACH_CHAT_AGE_NOTICE_VERSION\)\)/);
   assert.match(await read('apps/mobile/app/(tabs)/apm.tsx'), /<ChatAgeNotice accessToken=\{accessToken\} \/>/);
+});
+
+test('coaching: a failed tap on the chat age notice says only the approved line', async () => {
+  const card = await read('apps/mobile/src/components/coach/ChatAgeNotice.tsx');
+  // An API or network error carries its own words; none of them may replace the approved line.
+  assert.match(card, /catch \{\s*setFailed\('That did not save\. Try again\.'\);\s*\}/);
+  assert.doesNotMatch(card, /plainError/);
 });
 
 // The production switches decide what the plan copy may promise (services/api/wrangler.jsonc).
