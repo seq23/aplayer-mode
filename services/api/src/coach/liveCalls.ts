@@ -3,6 +3,7 @@ import { COACH_ADULTS_ONLY_REPLY, COACH_AI_DISCLOSURE_LINE, COACH_LIVE_NOTICE_VE
 import type { ApiEnv } from '../env';
 import { coachCallOpenCapMicroUsd, NOBODY_PAYING } from '../env';
 import { payingVoiceMembers } from './voiceCap';
+import { alertVoiceCapUnreadable } from './voiceCapAlert';
 import { serviceRpc } from '../db';
 import { coachSpokeHelp, recordHelpShown } from './helpRecord';
 import { claimCoachMediaCall } from '../paidCalls';
@@ -134,6 +135,10 @@ interface OpenResult {
   reopens?: string;
   inFlightMicroUsd?: number;
   voiceRoomMicroUsd?: number;
+  /** Set by openCall: voice calls running when who is paying was read (null = unread). */
+  voiceOpenCalls?: number | null;
+  /** Set by openCall: the ElevenLabs limit refused, and who is paying could not be read. */
+  unchecked?: boolean;
 }
 
 export type FinishOutcome =
@@ -157,15 +162,16 @@ export type StartLiveCallResult =
     }
   | Refusal;
 
-function mapStartRefusal(mode: LiveCallMode, error: 'provider_not_configured' | 'provider_unavailable' | 'provider_out_of_minutes'): Refusal {
-  const fallback = mode === 'video' ? { fallback: 'voice' as const } : {};
+function mapStartRefusal(mode: LiveCallMode, error: 'provider_not_configured' | 'provider_unavailable' | 'provider_out_of_minutes', offerVoice = true): Refusal {
+  const fallback = mode === 'video' && offerVoice ? { fallback: 'voice' as const } : {};
+  const instead = (words: string) => (offerVoice ? words : 'Text coaching keeps working.');
   if (error === 'provider_not_configured') {
-    return { ok: false, status: 503, error: mode === 'video' ? 'live_video_not_configured' : 'live_voice_not_configured', message: mode === 'video' ? 'Video calls are not switched on yet. Try a voice call.' : 'Live voice coaching is not configured yet. Text coaching keeps working.', ...fallback };
+    return { ok: false, status: 503, error: mode === 'video' ? 'live_video_not_configured' : 'live_voice_not_configured', message: mode === 'video' ? `Video calls are not switched on yet. ${instead('Try a voice call.')}` : 'Live voice coaching is not configured yet. Text coaching keeps working.', ...fallback };
   }
   if (error === 'provider_out_of_minutes') {
-    return { ok: false, status: 503, error: 'live_video_capacity', message: 'Video calls are full right now, and no minutes were used. Try a voice call, or use text coaching.', ...fallback };
+    return { ok: false, status: 503, error: 'live_video_capacity', message: `Video calls are full right now, and no minutes were used. ${instead('Try a voice call, or use text coaching.')}`, ...fallback };
   }
-  return { ok: false, status: 502, error: mode === 'video' ? 'live_video_provider_unavailable' : 'live_voice_provider_unavailable', message: mode === 'video' ? 'Could not start video right now. No minutes were used. Try a voice call.' : 'Could not connect live voice right now. No minutes were deducted.', ...fallback };
+  return { ok: false, status: 502, error: mode === 'video' ? 'live_video_provider_unavailable' : 'live_voice_provider_unavailable', message: mode === 'video' ? `Could not start video right now. No minutes were used. ${instead('Try a voice call.')}` : 'Could not connect live voice right now. No minutes were deducted.', ...fallback };
 }
 
 async function settleCall(env: ApiEnv, callId: string, userSeconds: number, billedSeconds: number, costMicroUsd: number, source: string) {
@@ -248,12 +254,26 @@ export function voiceFallbackFloorMicroUsd(): number {
   return (longest + (liveCallProviderById('tavus')?.unseenSessionWorstSeconds ?? 0)) * (voice?.microUsdPerSecond ?? 0);
 }
 
-/** Whether a voice call's own hold (its length, or the agent's if longer) fits in the money left. */
-async function voiceCallFits(env: ApiEnv, personaId: CoachPersonaId, maxSeconds: number, roomMicroUsd: number, fetcher: typeof fetch): Promise<boolean> {
+/**
+ * The ElevenLabs money a video call's passed voice check proved free: its own voice plus the fallback
+ * floor (0115 refuses a video call before Tavus is looked at unless both fit).
+ */
+function provenVoiceRoomMicroUsd(maxSeconds: number): number {
+  return maxSeconds * (liveCallProviderById('tavus')?.draws?.microUsdPerSecond ?? 0) + voiceFallbackFloorMicroUsd();
+}
+
+/**
+ * Whether a voice call's own hold (its length, or the agent's if longer) fits in the money left, at the
+ * price 0137 would hold it: double beside another voice call, unless the agent says bursting is off.
+ * An unread open-call count is treated as another call.
+ */
+async function voiceCallFits(env: ApiEnv, personaId: CoachPersonaId, maxSeconds: number, roomMicroUsd: number, openCalls: number | null, fetcher: typeof fetch): Promise<boolean> {
   const voice = liveCallProviderById('elevenlabs');
   if (!voice?.vendorSettings) return false;
-  const seconds = (await voice.vendorSettings(env, personaId, fetcher)).maxSeconds ?? LIVE_CALL_VENDOR_MAX_SECONDS;
-  return seconds <= LIVE_CALL_VENDOR_MAX_SECONDS && Math.max(maxSeconds, seconds) * voice.microUsdPerSecond <= roomMicroUsd;
+  const settings = await voice.vendorSettings(env, personaId, fetcher);
+  const seconds = settings.maxSeconds ?? LIVE_CALL_VENDOR_MAX_SECONDS;
+  const rate = voice.microUsdPerSecond * (settings.bursting && openCalls !== 0 ? ELEVENLABS_BURST_MULTIPLIER : 1);
+  return seconds <= LIVE_CALL_VENDOR_MAX_SECONDS && Math.max(maxSeconds, seconds) * rate <= roomMicroUsd;
 }
 
 async function openCall(env: ApiEnv, args: { callId: string; userId: string; provider: LiveCallProvider; personaId: CoachPersonaId; clientRequestId: string; maxSeconds: number; vendorSeconds: number; bursting: boolean }): Promise<OpenResult> {
@@ -267,7 +287,7 @@ async function openCall(env: ApiEnv, args: { callId: string; userId: string; pro
   const cap = (provider: 'tavus' | 'elevenlabs') => coachCallOpenCapMicroUsd(env, provider, budget ?? NOBODY_PAYING, budget?.noteMicroUsd ?? 0);
   // Beside another open call this one may be above the plan's concurrency, which ElevenLabs bills
   // double: 0137 holds it at that price, deciding under the lock that takes the money.
-  const opened = await serviceRpc<OpenResult>(env, 'apm_service_coach_open_live_call_burst', {
+  const answer = await serviceRpc<OpenResult>(env, 'apm_service_coach_open_live_call_burst', {
     p_call_id: args.callId,
     p_user_id: args.userId,
     p_provider: args.provider.id,
@@ -287,6 +307,7 @@ async function openCall(env: ApiEnv, args: { callId: string; userId: string; pro
     p_draw_floor_microusd: draws ? voiceFallbackFloorMicroUsd() : null,
     p_burst_multiplier: args.bursting ? ELEVENLABS_BURST_MULTIPLIER : 1,
   });
+  const opened: OpenResult = { ...answer, voiceOpenCalls: budget?.openCalls ?? null };
   // Calls are full for the rest of the month only when what is already SPENT leaves no room for this
   // call at its single price; money merely held by open calls comes back. Unread payers claim nothing.
   const limited = opened.capProvider ?? args.provider.id;
@@ -294,8 +315,10 @@ async function openCall(env: ApiEnv, args: { callId: string; userId: string; pro
   const left = cap('elevenlabs') - Number(opened.spentMicroUsd);
   // Video gets no date: the database names only the first full limit, so Tavus's own may be full too.
   // What is left after open calls' holds decides whether a voice call can be offered instead.
-  if (draws) return { ...opened, voiceRoomMicroUsd: left - Number(opened.inFlightMicroUsd ?? 0) };
-  if (!budget?.checked) return opened;
+  // Unread payers got the base limit, never more: a refusal on it is "couldn't check", not "full".
+  const unchecked = !budget?.checked;
+  if (draws) return { ...opened, unchecked, voiceRoomMicroUsd: left - Number(opened.inFlightMicroUsd ?? 0) };
+  if (unchecked) return { ...opened, unchecked };
   const need = Math.max(args.maxSeconds, args.provider.minBilledSeconds, args.vendorSeconds) * args.provider.microUsdPerSecond;
   if (!(need > left)) return opened;
   return { ...opened, reopens: nextMonthFirst(new Date()) };
@@ -442,7 +465,19 @@ export async function startLiveCall(input: {
         };
       }
       const video = input.callMode === 'video';
-      const offerVoice = video && (opened.voiceRoomMicroUsd === undefined || await voiceCallFits(env, persona, maxSeconds, opened.voiceRoomMicroUsd, fetcher));
+      // A Tavus refusal names no ElevenLabs figure: only what its passed voice check proved is counted.
+      const offerVoice = video && await voiceCallFits(env, persona, maxSeconds, opened.voiceRoomMicroUsd ?? provenVoiceRoomMicroUsd(maxSeconds), opened.voiceOpenCalls ?? null, fetcher);
+      if (opened.unchecked) {
+        await alertVoiceCapUnreadable(env, now, fetcher);
+        return {
+          ok: false,
+          status: 503,
+          // Not the "full" codes: the app words those as "full".
+          error: video ? 'live_video_provider_unavailable' : 'live_voice_provider_unavailable',
+          message: `${video ? 'Video' : 'Voice'} calls are not available right now, and no minutes were used. ${offerVoice ? 'Try a voice call, or use text coaching.' : 'Try again later. Text coaching keeps working.'}`,
+          ...(offerVoice ? { fallback: 'voice' as const } : {}),
+        };
+      }
       return {
         ok: false,
         status: 429,
@@ -465,7 +500,8 @@ export async function startLiveCall(input: {
     // book that session's worst case (Tavus: its 45 s absent timeout) against the cap.
     const ghost = started.error === 'provider_not_configured' ? 0 : provider.unseenSessionWorstSeconds;
     await settleCall(env, callId, 0, ghost, ghost * provider.microUsdPerSecond, `start_failed:${started.error}`).catch(() => undefined);
-    return mapStartRefusal(input.callMode, started.error);
+    const offerVoice = input.callMode !== 'video' || await voiceCallFits(env, persona, maxSeconds, provenVoiceRoomMicroUsd(maxSeconds), opened.voiceOpenCalls ?? null, fetcher);
+    return mapStartRefusal(input.callMode, started.error, offerVoice);
   }
 
   const attached = await serviceRpc<boolean>(env, 'apm_service_coach_attach_live_call', { p_call_id: callId, p_provider_session_id: started.providerSessionId, p_join: started.join });

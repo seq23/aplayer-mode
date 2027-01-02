@@ -19,7 +19,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 
 const srcDir = fileURLToPath(new URL('../src/', import.meta.url));
-let outDir; let entry; let live; let envMod; let provider; let policy; let paid;
+let outDir; let entry; let prodEntry; let live; let envMod; let provider; let policy; let paid;
 
 test.before(async () => {
   outDir = await mkdtemp(join(tmpdir(), 'apm-live-calls-'));
@@ -28,6 +28,12 @@ test.before(async () => {
     bundle: true, format: 'esm', platform: 'neutral', outdir: outDir, logLevel: 'silent',
   });
   entry = (await import(pathToFileURL(join(outDir, 'entry.js')).href)).default;
+  // The same Worker as deployed to production, where the couldn't-check alert is really sent.
+  await build({
+    entryPoints: { entry: join(srcDir, 'entry.ts') }, bundle: true, format: 'esm', platform: 'neutral', outdir: join(outDir, 'prod'), logLevel: 'silent',
+    define: { __APM_RUNTIME_ENVIRONMENT__: '"production"' },
+  });
+  prodEntry = (await import(pathToFileURL(join(outDir, 'prod', 'entry.js')).href)).default;
   live = await import(pathToFileURL(join(outDir, 'live.js')).href);
   envMod = await import(pathToFileURL(join(outDir, 'env.js')).href);
   provider = await import(pathToFileURL(join(outDir, 'provider.js')).href);
@@ -531,10 +537,6 @@ test('a month that is used up says when calls reopen; money only held by open ca
   body = await refused({ spentMicroUsd: 4_000_000 - oneCall, otherOpen: [{ provider: 'elevenlabs' }] }, 'voice');
   assert.match(body.message, /^Live calls are full right now\./);
 
-  // Who is paying unread: the limit may be higher than we can see, so no date is claimed.
-  body = await refused({ spentMicroUsd: 4_000_000, paying: 'down' }, 'voice');
-  assert.match(body.message, /^Live calls are full right now\./);
-
   // Video: no date, ever. Voice is offered while a voice call's own hold (900 s here) still fits.
   const now = 'Video calls are full right now, and no minutes were used.';
   const offered = `${now} Try a voice call, or use text coaching.`;
@@ -566,6 +568,115 @@ test('a month that is used up says when calls reopen; money only held by open ca
   body = await refused({ spentMicroUsd: 6_000_000 }, 'video');
   assert.equal(body.message, offered);
   assert.equal(body.fallback, 'voice');
+});
+
+const voiceBeside = [{ provider: 'elevenlabs', reserve: 1 }];
+const unreadOpenCalls = { coach: 0, autopilot: 0, openCalls: null };
+
+test('a refused video call never offers a voice call that double pricing would refuse', async () => {
+  // $3.50 left on ElevenLabs: one voice call ($1.80) fits, the same call at double ($3.60) does not.
+  const room = { spentMicroUsd: 500_000, drawSpentMicroUsd: 500_000 };
+  const cases = [
+    ['beside a voice call, bursting unread', { otherOpen: voiceBeside }, false],
+    ['beside a voice call, bursting on', { otherOpen: voiceBeside, agentBursting: true }, false],
+    ['beside a voice call, bursting off', { otherOpen: voiceBeside, agentBursting: false }, true],
+    ['no other voice call', { agentBursting: true }, true],
+    ['open-call count unread, bursting on', { paying: unreadOpenCalls, agentBursting: true }, false],
+    ['open-call count unread, bursting off', { paying: unreadOpenCalls, agentBursting: false }, true],
+    ['an agent allowed to run too long', { agentSeconds: 901 }, false],
+  ];
+  const text = 'Video calls are full right now, and no minutes were used.';
+  for (const [label, options, offered] of cases) {
+    // Tavus's one stream is taken by another member; then Tavus's own limit is used up.
+    for (const [refusal, extra] of [['busy', room], ['full', { drawSpentMicroUsd: 500_000, spentMicroUsd: 6_000_000 }]]) {
+      const taken = refusal === 'busy' ? [{ provider: 'tavus' }] : [];
+      const m = backend({ ...extra, ...options, otherOpen: [...(options.otherOpen ?? []), ...taken] });
+      try {
+        const res = await start({ mode: 'video', clientRequestId: 'tap-double-001' });
+        assert.equal(res.status, 429, `${label}, ${refusal}`);
+        const body = await res.json();
+        assert.equal(body.message, `${text} ${offered ? 'Try a voice call, or use text coaching.' : 'Text coaching keeps working.'}`, `${label}, ${refusal}`);
+        assert.equal(body.fallback, offered ? 'voice' : undefined, `${label}, ${refusal}`);
+        // The offer is true: the voice call it points at starts; the one held back is refused.
+        if (refusal === 'busy' && !options.paying && !options.agentSeconds) {
+          const voice = await start({ mode: 'voice', clientRequestId: 'tap-double-002' });
+          assert.equal(voice.status, offered ? 200 : 429, `${label}: the voice call itself`);
+        }
+      } finally { m.restore(); }
+    }
+  }
+});
+
+test('a video call that fails to start offers voice only when a voice call can start', async () => {
+  const failures = [
+    ['Tavus down', { tavusCreate: 500 }, 'Could not start video right now. No minutes were used.', 'Try a voice call.'],
+    ['Tavus out of minutes', { tavusCreate: 400, tavusCreateMessage: 'Out of conversational minutes for your plan' }, 'Video calls are full right now, and no minutes were used.', 'Try a voice call, or use text coaching.'],
+  ];
+  for (const [label, failure, said, invite] of failures) {
+    for (const [beside, offered] of [[[], true], [voiceBeside, false]]) {
+      const m = backend({ ...failure, drawSpentMicroUsd: 500_000, otherOpen: beside });
+      try {
+        const body = await (await start({ mode: 'video', clientRequestId: 'tap-failed-001' })).json();
+        assert.equal(body.message, `${said} ${offered ? invite : 'Text coaching keeps working.'}`, label);
+        assert.equal(body.fallback, offered ? 'voice' : undefined, label);
+      } finally { m.restore(); }
+    }
+  }
+});
+
+test('when who is paying cannot be read, a refusal says "not available", never "full", opens nothing extra and raises the alert', async () => {
+  const oneCall = 900 * 2000;
+  const notNow = (kind) => `${kind} calls are not available right now, and no minutes were used.`;
+  const later = 'Try again later. Text coaching keeps working.';
+  const cases = [
+    ['voice', { spentMicroUsd: 4_000_000 }, `${notNow('Voice')} ${later}`, 'live_voice_provider_unavailable', undefined],
+    ['video', { drawSpentMicroUsd: 4_000_000 }, `${notNow('Video')} ${later}`, 'live_video_provider_unavailable', undefined],
+    ['video', { drawSpentMicroUsd: 4_000_000 - oneCall, agentBursting: false }, `${notNow('Video')} Try a voice call, or use text coaching.`, 'live_video_provider_unavailable', 'voice'],
+    // The open-call count is unread too, so a voice call is priced as one beside another.
+    ['video', { drawSpentMicroUsd: 4_000_000 - oneCall }, `${notNow('Video')} ${later}`, 'live_video_provider_unavailable', undefined],
+  ];
+  for (const [mode, options, message, code, fallback] of cases) {
+    for (const deployed of [true, false]) {
+      const m = backend({ ...options, paying: 'down' });
+      const inner = globalThis.fetch;
+      const mails = [];
+      const logged = [];
+      const { error } = console;
+      console.error = (...args) => { logged.push(String(args[0])); };
+      globalThis.fetch = async (url, init) => {
+        if (String(url) !== 'https://api.resend.com/emails') return inner(url, init);
+        mails.push(init);
+        return new Response('{"id":"mail_1"}', { status: 200, headers: { 'content-type': 'application/json' } });
+      };
+      try {
+        const worker = deployed ? prodEntry : entry;
+        const res = await worker.fetch(new Request('https://api.aplayermode.com/v1/apm/coach/live/start', { method: 'POST', headers: auth, body: JSON.stringify({ mode, clientRequestId: 'tap-unread-001' }) }), env({ RESEND_API_KEY: 're_test' }));
+        assert.equal(res.status, 503, message);
+        const body = await res.json();
+        assert.equal(body.message, message);
+        assert.equal(body.error, code);
+        assert.equal(body.fallback, fallback, message);
+        assert.equal(m.calls.reserve.length, 0, 'nothing reserved');
+        assert.equal(m.calls.tavusCreate.length + m.calls.elSigned.length, 0, 'no vendor session');
+        const open = m.calls.open[0];
+        assert.equal(mode === 'voice' ? open.p_cap_microusd : open.p_draw_cap_microusd, 4_000_000, 'an unread count opens no extra budget');
+        assert.ok(logged.includes('NAMED STOP [VOICE_CAP_UNREADABLE]'), 'logged everywhere');
+        assert.equal(mails.length, deployed ? 1 : 0, 'only production emails');
+        if (deployed) {
+          assert.equal(mails[0].headers['idempotency-key'], `apm-voice-cap/unreadable/${new Date().toISOString().slice(0, 10)}`, 'one a day, shared with the cron');
+          assert.match(JSON.parse(mails[0].body).subject, /couldn't check the voice-call allowance/);
+          assert.ok(mails[0].signal, 'the send cannot hold the member forever');
+        }
+      } finally { console.error = error; m.restore(); }
+    }
+  }
+  // Tavus's own limit does not depend on who is paying: that one is still "full".
+  const m = backend({ spentMicroUsd: 6_000_000, paying: 'down' });
+  try {
+    const body = await (await start({ mode: 'video', clientRequestId: 'tap-unread-002' })).json();
+    assert.equal(body.error, 'live_video_capacity');
+    assert.match(body.message, /^Video calls are full right now/);
+  } finally { m.restore(); }
 });
 
 test('Tavus Starter runs one stream: a second member tapping video gets voice, and no vendor session is made', async () => {
