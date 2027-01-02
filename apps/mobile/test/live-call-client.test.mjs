@@ -108,6 +108,7 @@ test('notice gate: no stored acceptance = the notice, and nothing connects; a SA
   assert.equal(r.calls.notice.length, 1);
   assert.match(COACH_LIVE_NOTICE_VERSION, /^\d{4}-\d{2}-\d{2}\.\d+$/);
   assert.equal(r.calls.notice[0], COACH_LIVE_NOTICE_VERSION, 'the app accepts the current notice version');
+  assert.equal(r.calls.start[0].noticeVersion, COACH_LIVE_NOTICE_VERSION, 'the start says which notice this build carries, so an old acceptance is asked again');
   assert.equal(r.calls.start.length, 2, 'the call starts again only after the server stored the tap');
   assert.equal(c.current.phase, 'live');
   assert.equal(r.calls.connect.length, 1);
