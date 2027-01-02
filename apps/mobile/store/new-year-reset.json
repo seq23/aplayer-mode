@@ -45,6 +45,8 @@
   },
   "google": {
     "listingUrlParam": "new-year-reset",
+    "icon": "google-play/icon-512.png",
+    "featureGraphic": "google-play/feature-graphic.png",
     "title": "A Player Mode: AI Exec Coach",
     "shortDescription": "Plan your next 12 months in one sitting, then talk it out with an AI coach.",
     "opening": "Plan your next 12 months in one sitting.\nOne step at a time. About 25 minutes. One page at the end, in your own words, and your first quarter starts in your day as soon as you save it.\nThen keep it alive: say what is stuck out loud on a live call with AI coach Cindy Mercer, and review your week in five minutes.\n\nLive calls come with Autopilot, Virtual AI Coach, or both together.",

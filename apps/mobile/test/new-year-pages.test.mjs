@@ -47,6 +47,12 @@ test('the Google New Year listing is its opening on top of the main text, less t
   assert.doesNotMatch(fullDescription, /Live minutes|live minutes/);
 });
 
+test('the Google New Year listing names the main listing\u2019s icon and banner, both committed', async () => {
+  const { icon, featureGraphic } = page.google;
+  assert.deepEqual([icon, featureGraphic], [play.graphics.icon, play.graphics.featureGraphic]);
+  for (const file of [icon, featureGraphic]) await access(new URL(`../store/${file}`, import.meta.url));
+});
+
 test('the New Year words carry no price, no rival and no comparison with a human coach', () => {
   for (const words of [page.apple.promotionalText, page.google.shortDescription, page.google.opening]) {
     assert.doesNotMatch(words, /\$|BetterUp|real coach/i);
