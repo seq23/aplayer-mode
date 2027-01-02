@@ -280,6 +280,7 @@ async function liveCalendar(t) {
         const { p_user_id, p_connection_id, p_provider, p_from, p_to, p_events } = body;
         return json(Number((await h.service('select public.apm_service_replace_calendar_window($1, $2, $3, $4, $5, $6) as n', [p_user_id, p_connection_id, p_provider, p_from, p_to, JSON.stringify(p_events)])).rows[0].n));
       }
+      if (url.pathname.endsWith('/apm_service_account_stop')) return json((await h.service('select * from public.apm_service_account_stop($1)', [body.p_user_id])).rows);
       if (url.pathname.endsWith('/apm_service_suite_flexible_events')) {
         return json((await h.service('select public.apm_service_suite_flexible_events($1, $2) as ids', [body.p_user_id, body.p_eligible_only])).rows[0].ids);
       }

@@ -43,7 +43,7 @@ const env = () => ({
 });
 
 /** `row` is what the stop read answers; `down` names the calls that fail. */
-function backend({ row = OPEN_ROW, down = [] } = {}) {
+function backend({ row = OPEN_ROW, down = [], openCalls = [] } = {}) {
   const seen = [];
   const original = globalThis.fetch;
   globalThis.fetch = async (url, init = {}) => {
@@ -59,8 +59,10 @@ function backend({ row = OPEN_ROW, down = [] } = {}) {
     }
     if (href.endsWith('/rpc/apm_my_account_stop') || href.endsWith('/rpc/apm_service_account_stop')) return json([row]);
     if (href.endsWith('/rpc/apm_service_age_signal') || href.endsWith('/rpc/apm_service_parent_off')) {
-      return json({ ...OPEN_ROW, apple_stopped: href.endsWith('age_signal'), parent_off: href.endsWith('parent_off'), live_call_ids: [] });
+      return json({ ...OPEN_ROW, apple_stopped: href.endsWith('age_signal'), parent_off: href.endsWith('parent_off'), live_call_ids: openCalls });
     }
+    if (href.endsWith('/rpc/apm_service_account_stop_state')) return json({ ...row, live_call_ids: openCalls });
+    if (href.includes('/rest/v1/coach_said_minor?')) return json(row.chat_said_minor ? [{ user_id: USER }] : []);
     if (method === 'HEAD') return new Response(null, { status: 206, headers: { 'content-range': '0-0/0' } });
     return json([]);
   };
@@ -143,6 +145,17 @@ test('a stopped account that says it is in danger is still given the crisis line
   }
 });
 
+test('an account marked under 18 in chat has its open call hung up by the chat reply', async () => {
+  const m = backend({ row: REASONS.chat, openCalls: ['open-call-1'] });
+  try {
+    const response = await quiet(() => send('POST', '/v1/apm/coach', { message: 'help me plan my week' }));
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).reply.adultsOnly, true);
+    const read = m.seen.filter((call) => call.href.endsWith('/rpc/apm_service_coach_get_live_call')).map((call) => JSON.parse(call.body).p_call_id);
+    assert.deepEqual(read, ['open-call-1']);
+  } finally { m.restore(); }
+});
+
 test('the store answer is written for the signed-in person only, and the age goes nowhere else', async () => {
   const m = backend();
   try {
@@ -153,6 +166,17 @@ test('the store answer is written for the signed-in person only, and the age goe
     assert.deepEqual(writes.map((call) => JSON.parse(call.body)), [{ p_user_id: USER, p_answer: 'under_18', p_store: 'apple', p_check_again: false }]);
     assert.deepEqual(m.seen.filter((call) => call.body.includes('under_18')), writes, 'no log, audit or analytics row carries the age');
   } finally { m.restore(); }
+});
+
+test('a store answer or a parent stop hangs up the open calls it is told about', async () => {
+  for (const [path, body] of [['/v1/account/age-signal', { answer: 'under_18', store: 'apple' }], ['/v1/account/parent-off', { confirm: true }]]) {
+    const m = backend({ openCalls: ['open-call-1', 'open-call-2'] });
+    try {
+      assert.equal((await send('POST', path, body)).status, 200, path);
+      const read = m.seen.filter((call) => call.href.endsWith('/rpc/apm_service_coach_get_live_call')).map((call) => JSON.parse(call.body).p_call_id);
+      assert.deepEqual(read, ['open-call-1', 'open-call-2'], path);
+    } finally { m.restore(); }
+  }
 });
 
 test('a made-up answer, another account id or an unconfirmed parent stop writes nothing', async () => {
