@@ -71,6 +71,7 @@ function fakeBackend(t, { token = () => json({ access_token: 'fixture-access-tok
         const id = sessions[new Headers(request.headers).get('authorization')?.replace('Bearer ', '')];
         return id ? json({ id }) : json({ error: 'bad jwt' }, 401);
       }
+      if (url.pathname === '/rest/v1/rpc/apm_my_account_stop') return json([]);
       if (url.pathname === '/rest/v1/rpc/apm_my_consents') return json({ ageConfirmedAt: '2026-01-01T00:00:00Z' });
       if (url.pathname.startsWith('/rest/v1/rpc/')) return json(null);
       assert.equal(new Headers(request.headers).get('apikey'), env.SUPABASE_SECRET_KEY, 'flow rows are server-only');

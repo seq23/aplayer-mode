@@ -114,14 +114,15 @@ export async function costSince(env: ApiEnv, userId: string, since: string): Pro
 }
 
 /** Exact row count of ai_usage_events since `since` (optionally one user's), with the service key. */
-export async function usageCount(env: ApiEnv, since: string, userId?: string, taskTypes?: readonly string[]): Promise<number> {
+export async function usageCount(env: ApiEnv, since: string, userId?: string, taskTypes?: readonly string[], exceptTaskType?: string): Promise<number> {
   const { url } = requireSupabaseConfig(env);
   const secret = env.SUPABASE_SECRET_KEY;
   if (!secret) throw new Error('no service credential');
   const headers = new Headers({ apikey: secret, prefer: 'count=exact', range: '0-0', 'range-unit': 'items' });
   if (secret.split('.').length === 3) headers.set('authorization', `Bearer ${secret}`);
   const filter = `created_at=gte.${encodeURIComponent(since)}${userId ? `&user_id=eq.${encodeURIComponent(userId)}` : ''}`
-    + (taskTypes?.length ? `&task_type=in.(${taskTypes.map(encodeURIComponent).join(',')})` : '');
+    + (taskTypes?.length ? `&task_type=in.(${taskTypes.map(encodeURIComponent).join(',')})` : '')
+    + (exceptTaskType ? `&task_type=neq.${encodeURIComponent(exceptTaskType)}` : '');
   const response = await fetch(`${url}/rest/v1/ai_usage_events?select=id&${filter}`, { method: 'HEAD', headers });
   if (!response.ok && response.status !== 206) throw new Error(`count failed ${response.status}`);
   const total = Number((response.headers.get('content-range') ?? '').split('/')[1]);
@@ -129,17 +130,20 @@ export async function usageCount(env: ApiEnv, since: string, userId?: string, ta
   return total;
 }
 
+/** The read of a call's words for the caller's age: a child-safety check, never the member's own use. */
+export const CALL_AGE_TASK = 'coaching_spoken_age';
+
 /** Throws PaidCallRefused unless this user, and everyone together, are under today's ceilings and this user under the month's backstop. */
-export async function claimPaidCall(env: ApiEnv, userId: string, now: Date = new Date()): Promise<void> {
+export async function claimPaidCall(env: ApiEnv, userId: string, now: Date = new Date(), taskType?: string): Promise<void> {
   const since = utcDayStart(now);
   let mine: number; let all: number; let month: number;
   try {
-    [mine, all, month] = await Promise.all([usageCount(env, since, userId), usageCount(env, since), costSince(env, userId, utcMonthStart(now))]);
+    [mine, all, month] = await Promise.all([usageCount(env, since, userId, undefined, CALL_AGE_TASK), usageCount(env, since), costSince(env, userId, utcMonthStart(now))]);
   } catch {
     throw new PaidCallRefused('limit_unreadable');
   }
   if (all >= PAID_CALL_LIMITS.globalPerDay) throw new PaidCallRefused('global_daily_limit');
-  if (mine >= PAID_CALL_LIMITS.perUserPerDay) throw new PaidCallRefused('user_daily_limit');
+  if (taskType !== CALL_AGE_TASK && mine >= PAID_CALL_LIMITS.perUserPerDay) throw new PaidCallRefused('user_daily_limit');
   if (month >= PAID_CALL_LIMITS.perUserMonthlyMicroUsd) throw new PaidCallRefused('user_monthly_backstop');
 }
 

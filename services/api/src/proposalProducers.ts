@@ -1,5 +1,6 @@
 import type { ActionRecord, IntegrationConnection, LifeGraphSnapshot, RadarItem } from '@apm/domain';
 import { buildRadarItems } from '@apm/radar';
+import { accountIsStopped } from './accountStop';
 import { z } from 'zod';
 import { approveAndMaybeExecuteAction, authorizeAction, prepareAction, executeStandingConnectorAction } from './actionEngine';
 import { ConnectorStop, connectorCall, getValidConnectorToken, handleConnectorFailure } from './connectors/oauth';
@@ -459,6 +460,8 @@ export async function runSuiteProposals(env: ApiEnv, now: Date): Promise<string 
   const stops = new Set<string>();
   for (const userId of users) {
     try {
+      // Nothing is prepared or moved for a stopped account.
+      if (await accountIsStopped(env, userId)) continue;
       const graph = await getLifeGraph(env, SERVICE_ROLE_TOKEN, userId);
       const { prepared, autopilot, stops: userStops } = await prepareSuiteProposals(env, graph, now);
       total += prepared;

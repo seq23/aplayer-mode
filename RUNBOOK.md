@@ -29,13 +29,30 @@ The one review account (`appreview@aplayermode.com`, `APP_REVIEW_EMAIL` in `serv
 
 ## A person marked under 18 by mistake
 
-A chat message that reads as "I am under 18" marks the account: chat and live calls stop for good. The reply gives support@aplayermode.com. Only support clears a mark, never the person in chat.
+An account stops (no chat, calls, plans or scheduled work) when it says it is under 18 in chat (or on a live call, once the call age reader below is on), when the phone's app store reports an age under 18, or when a parent turns the account off. The reply gives support@aplayermode.com. Only support reopens it, never the person in chat; a store stop is also lifted when that same store is asked again and answers 18 or older. A crisis message is still answered, and deleting the account and asking for a copy of the data still work.
 
 1. Confirm the account: the request comes from that account's own email address.
-2. In the Supabase SQL editor (project `klzbnchgoqmnwsgolwoe`), delete its one row, with their address in place of `ADDRESS`:
-   `delete from public.coach_said_minor where user_id = (select id from auth.users where lower(email) = lower('ADDRESS'));`
-   It must report 1 row. 0 means that address has no mark: check the address; change nothing else.
-3. Reply: tell them to open the coach and tap **Start a new session**. The yearly help count keeps its number.
+2. Ask one question: "Are you the account holder, and 18 or older?" Never ask for ID, a birth date or a photo.
+3. On a yes, in the Supabase SQL editor (project `klzbnchgoqmnwsgolwoe`), with their address and a short reason (no personal details):
+   `select public.apm_support_reopen_account('ADDRESS', 'reason');`
+   `reopened` clears every stop on that address. It also removes that address's `mark_unsaved` follow-up rows, whatever it answers, so nothing re-marks the adult. `not_stopped` or `no_account`: check the address; change nothing else. The API cannot call this; only the SQL editor can.
+4. Reply: tell them to close the app, open it again, and in the coach tap **Start a new session**. The yearly help count keeps its number.
+
+A later statement or store answer stops the account again.
+
+### The call age reader (off)
+
+`COACH_CALL_AGE_READER` in `services/api/wrangler.jsonc` is `"false"`. While it is not exactly `"true"`, no words from a live call go to any model and no call marks an account. Turn it on only after BOTH are live: the public privacy page says call words are read for age, and the notice shown before a call (`COACH_LIVE_NOTICE`, `packages/policy/src/personas.ts`) says so too. Both need the owner's legal yes. Changing the value and deploying the API is the whole switch.
+
+### Age follow-ups
+
+Two things are never counted as an adult answer: a live call whose words were not all read (`call_unread`, only while the reader is on), and an under-18 mark that did not save after three tries (`mark_unsaved`). Each is kept in `private.age_follow_ups` (account, kind, call, time; never words) and the owner gets one email a day per kind, which names no account. To look:
+
+`select u.email, f.kind, f.call_id, f.at from private.age_follow_ups f join auth.users u on u.id = f.user_id order by f.at desc;`
+
+- `mark_unsaved`: mark the account yourself, `select public.apm_service_coach_record_said_minor('USER_ID');`, then delete its row from `private.age_follow_ups`.
+- `call_unread`: a later resend that reads the whole call removes the row. One that stays was not read; decide with the account holder, and delete the row when done.
+- A `NAMED STOP [AGE_FOLLOW_UP_NOT_SAVED]` log line means the row itself did not save; the email still went.
 
 ## Named stops
 

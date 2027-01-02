@@ -4,6 +4,7 @@
 // logs carry an outcome or an error name, nothing from the message.
 import { MAIL_FORWARDING_CONSENT_VERSION } from '@apm/planning';
 import { NoEligibleModelRouteError } from '@apm/ai';
+import { accountIsStopped } from './accountStop';
 import PostalMime, { addressParser } from 'postal-mime';
 import headerParser from 'mailauth/lib/parse-dkim-headers';
 import { z } from 'zod';
@@ -307,6 +308,8 @@ export async function handleForwardedEmail(message: ForwardedMessage, env: ApiEn
       return message.setReject(REFUSAL);
     }
     const userId = admitted.userId;
+    // A stopped account's mail is not read. A stop that cannot be read is a temporary failure.
+    if (await accountIsStopped(env, userId)) return await refuse('refused_plan');
     if (!(await entitled(env, userId))) return await refuse('refused_plan');
     // Consent comes before the message is read at all.
     if (!(await consented(env, userId))) return await refuse('refused_consent');

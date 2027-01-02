@@ -39,6 +39,7 @@ function harness({ mine = 0, all = 0, countStatus = 206, monthCost = 0, costStat
     const href = String(url); const method = init.method ?? 'GET'; const headers = new Headers(init.headers);
     const json = (v, status = 200) => new Response(JSON.stringify(v), { status, headers: { 'content-type': 'application/json' } });
     if (href.endsWith('/auth/v1/user')) return headers.get('authorization') === 'Bearer user-jwt' ? json({ id: USER }) : json({ message: 'bad jwt' }, 401);
+    if (href.includes('/rest/v1/rpc/apm_my_account_stop')) return json([]);
     if (href.includes('/rest/v1/rpc/apm_my_consents')) return json({ ageConfirmedAt: '2026-10-08T00:00:00Z', healthData: null });
     if (href.includes('/rest/v1/model_routes')) return json([routeRow]);
     if (href.includes('/rest/v1/rpc/apm_ai_cost_microusd_since')) {

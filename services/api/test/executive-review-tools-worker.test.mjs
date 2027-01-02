@@ -492,6 +492,7 @@ function workerHarness({ mode = 'executive_review' } = {}) {
     const path = href.replace(env.SUPABASE_URL, '');
 
     if (path === '/auth/v1/user') return json({ id: MAYA, email: 'maya@example.test' });
+    if (path.startsWith('/rest/v1/rpc/apm_my_account_stop')) return json([]);
     if (path.startsWith('/rest/v1/rpc/apm_my_consents')) return json({ ageConfirmedAt: '2026-11-27T12:00:00.000Z', healthData: { decision: 'declined', recordedAt: '2026-11-27T12:00:00.000Z', policyVersion: '2026-10-08' } });
     if (path.startsWith('/rest/v1/user_consents')) return json([{ user_id: MAYA, age_confirmed_at: '2026-11-27T12:00:00.000Z', health_data_decision: 'declined', health_data_recorded_at: '2026-11-27T12:00:00.000Z', health_policy_version: '2026-10-08' }]);
     if (path.startsWith('/rest/v1/user_profiles')) return json([{ user_id: MAYA, display_name: 'Maya', timezone: 'America/Chicago', current_season: 'Q1 trials', becoming: 'a focused founder' }]);

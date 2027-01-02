@@ -127,7 +127,7 @@ export async function runUserInference<T>(input: {
 }): Promise<T> {
   if (input.suiteMail) await claimSuiteMailCall(input.env, input.userId, input.task.taskType);
   // Per-user and global daily ceilings before anything billed is called (src/paidCalls.ts).
-  await claimPaidCall(input.env, input.userId);
+  await claimPaidCall(input.env, input.userId, new Date(), input.task.taskType);
   const routes = routesForTask(await modelRoutesForRuntime(input.env, input.accessToken), input.suiteMail === true);
   if (input.suiteMail && !routes.length) throw new SuiteMailStop('SUITE_MAIL_ROUTE_NOT_APPROVED');
   const started = Date.now();

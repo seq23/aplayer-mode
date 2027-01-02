@@ -6,8 +6,9 @@ import { z } from 'zod';
 import { buildDailyPlan, reprintAgenda, weeklyDebrief, weekStartFor, localDayOf, carryForwardProblem, continuityView, dayInsight, midDayReplanDecision, scoreAgendaDay, selectForeground, buildOnePagePlan, quarterWindows, validateYearPlan, yearHabitPractice, INTERVIEW_FIELDS, INTERVIEW_FIELD_LIMIT, interviewValueProblem, buildNextSaleView, SALES_BUYER_SIGNAL_TYPES, SALES_EVIDENCE_SOURCE_KINDS, SALES_OPPORTUNITY_STATUSES, SALES_RELATIONSHIP_KINDS, validateSalesOpportunityInput } from '@apm/planning';
 import { buildRadarItems } from '@apm/radar';
 import { AREA_KEYS, neverHadPlan, toAreaKey, type ActionRecord, type AutonomyLevel, type OperatingModeKey, type SubscriptionEntitlement } from '@apm/domain';
-import { autonomyLabels, BILLING_PRODUCTS, capabilitiesForPlan, COACH_ADULTS_ONLY_MISTAKE_LINE, COACH_ADULTS_ONLY_REPLY, COACH_AI_DISCLOSURE_LINE, COACH_BILLING_PRODUCTS, COACH_BUNDLE_PRICE, COACH_LIVE_NOTICE_VERSION, coachPlanCatalog, COACH_MEDIA_LIMITS, COACH_PERSONA_IDS, COACH_REVENUECAT_CONFIG, coachSessionDisclosure, formatUsdCents, PLAN_PRICES, REVENUECAT_CONFIG, VIRTUAL_COACH_ADDON_PRICE, type CoachPersonaId, type PaidPlan, forbiddenStandingActions, localMoment, maxAutonomyForPlan, planHasCapability, planPriceLabels, productPlanPolicies, standingActionClasses, STANDING_RULE_MAX_DAYS, validateStandingConstraints, type ActionDomain, type ProductPlan } from '@apm/policy';
+import { autonomyLabels, BILLING_PRODUCTS, capabilitiesForPlan, COACH_AI_DISCLOSURE_LINE, COACH_BILLING_PRODUCTS, COACH_BUNDLE_PRICE, COACH_LIVE_NOTICE_VERSION, coachPlanCatalog, COACH_MEDIA_LIMITS, COACH_PERSONA_IDS, COACH_REVENUECAT_CONFIG, coachSessionDisclosure, formatUsdCents, PLAN_PRICES, REVENUECAT_CONFIG, VIRTUAL_COACH_ADDON_PRICE, type CoachPersonaId, type PaidPlan, forbiddenStandingActions, localMoment, maxAutonomyForPlan, planHasCapability, planPriceLabels, productPlanPolicies, standingActionClasses, STANDING_RULE_MAX_DAYS, validateStandingConstraints, type ActionDomain, type ProductPlan } from '@apm/policy';
 import { authenticateRequest, devBypassMisconfigured, verifyAccessToken } from './auth';
+import { AccountStopped, AccountStopUnknown, accountStopCalls, accountStoppedBody, accountStopView, carryAccountStop, myAccountStop, recordAgeSignal, recordParentOff, stopAllows, STOP_OPEN_ROUTES, STOP_UNKNOWN_BODY, type AccountStopWrite } from './accountStop';
 import { claimIntakeInstall, deleteAuthUser, finishIntakeInstall, getIntakeDraft, hasServiceCredential, mergeAnonymousDraft, saveIntakeDraft } from './intakeRepository';
 import { synthesizeIntake } from './intakeSynthesis';
 import { AGE_GATE_OPEN_ROUTES, AGE_REQUIRED_BODY, AgeConfirmationRequired, ageConfirmed, carryConsents, CONSUMER_HEALTH_POLICY_VERSION, getConsentState, HEALTH_REQUIRED_BODY, healthConsentActive, recordConsent, withoutHealthData } from './consent';
@@ -53,7 +54,7 @@ import { completeConnectorFlow, connectorCallback, connectorConfigStop, connecto
 import { clearDeviceCalendar, syncCloudCalendar, syncDeviceCalendar } from './connectors/calendar';
 import { syncEmailSignals } from './connectors/email';
 import { emailActionsEnabled, mailReadEnabled } from './features';
-import { closeCoachingSession, coach, saidMinorBefore } from './coaching';
+import { closeCoachingSession, coach } from './coaching';
 import { createDynamicClip, getDynamicClipForUser, handleAvatarWebhook, serializeDynamicClip } from './avatar';
 import { synthesizeVoiceNote } from './voice';
 import { acceptLiveNotice, endLiveCall, handleElevenLabsWebhook, handleTavusWebhook, liveNoticeAccepted, startLiveCall } from './coach/liveCalls';
@@ -633,12 +634,33 @@ function loopFailure(c: any, error: unknown) {
 async function requireUser(c: any) {
   const user = await authenticateRequest(c.req.raw, c.env as ApiEnv);
   if (!user) return null;
+  // The local dev bypass (development only, auth.ts) has no real session to look either up with.
+  if (user.accessToken === 'apm-dev-bypass') return user;
+  // The account stop (migration 0138): read fresh on every request, before anything else. A
+  // stopped account keeps only what stopAllows names, and a read that fails refuses.
+  const route = `${c.req.method} ${c.req.routePath}`;
+  if (!STOP_OPEN_ROUTES.has(route)) {
+    const stop = await myAccountStop(c.env as ApiEnv, user.accessToken);
+    if (!stopAllows(stop, route)) throw new AccountStopped(stop);
+  }
   // 18+ (migration 0093): every account route refuses until the confirmation is on file.
-  // The local dev bypass (development only, auth.ts) has no real session to look it up with.
-  if (user.accessToken !== 'apm-dev-bypass' && !AGE_GATE_OPEN_ROUTES.has(c.req.routePath) && !(await ageConfirmed(c.env as ApiEnv, user))) {
+  if (!AGE_GATE_OPEN_ROUTES.has(c.req.routePath) && !(await ageConfirmed(c.env as ApiEnv, user))) {
     throw new AgeConfirmationRequired();
   }
   return user;
+}
+
+/** A stop that was just written: hang up the person's open coach calls, then answer. */
+async function endCallsAndAnswer(c: any, userId: string, written: AccountStopWrite) {
+  await endStoppedCalls(c.env as ApiEnv, userId, written.liveCallIds);
+  return c.json(accountStopView(written.stop));
+}
+
+async function endStoppedCalls(env: ApiEnv, userId: string, callIds: string[]): Promise<void> {
+  for (const callId of callIds) {
+    await endLiveCall({ env, userId, callId })
+      .catch((error: unknown) => console.error('APM stopped account call not ended', { callId, message: error instanceof Error ? error.message : String(error) }));
+  }
 }
 
 /** A user-actor audit row, written by the Worker through the service-role allow-list (0043). */
@@ -723,6 +745,33 @@ app.delete('/v1/mail-forwarding/facts/:id', async (c) => {
   return c.json({ deleted: true });
 });
 
+// ---------------------------------------------------------------- account stop (migration 0138)
+// The person is always the verified session's: no user id is read from a request, so nobody can
+// stop another account. Nothing here reopens a parent stop (support only, RUNBOOK).
+app.get('/v1/account/stop', async (c) => {
+  const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
+  return c.json(accountStopView(await myAccountStop(c.env, user.accessToken)));
+});
+
+// What the phone's store said: under 18, or adult. Declined, unknown and failed checks are not
+// sent, and are refused here. `checkAgain` is the person asking for a fresh read on the stop screen.
+app.post('/v1/account/age-signal', async (c) => {
+  const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
+  const parsed = z.object({ answer: z.enum(['under_18', 'adult']), store: z.enum(['apple', 'google']), checkAgain: z.boolean().optional() }).strict().safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: 'invalid_request' }, 400);
+  if (!hasServiceCredential(c.env)) return c.json(STOP_UNKNOWN_BODY, 503);
+  return endCallsAndAnswer(c, user.id, await recordAgeSignal(c.env, user.id, parsed.data));
+});
+
+// Settings, "For parents". No proof is asked; only support reopens.
+app.post('/v1/account/parent-off', async (c) => {
+  const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
+  const parsed = z.object({ confirm: z.literal(true) }).strict().safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: 'invalid_request' }, 400);
+  if (!hasServiceCredential(c.env)) return c.json(STOP_UNKNOWN_BODY, 503);
+  return endCallsAndAnswer(c, user.id, await recordParentOff(c.env, user.id));
+});
+
 // ---------------------------------------------------------------- consents (migration 0093)
 app.get('/v1/consents', async (c) => {
   const user = await requireUser(c); if (!user) return c.json({ error: 'unauthorized' }, 401);
@@ -744,6 +793,11 @@ app.post('/v1/consents/health-data', async (c) => {
   if (!parsed.success) return c.json({ error: 'invalid_request' }, 400);
   if (parsed.data.decision === 'granted' && parsed.data.policyVersion !== CONSUMER_HEALTH_POLICY_VERSION) {
     return c.json({ error: 'policy_version_outdated', message: 'The Consumer Health Data Privacy Policy has changed. Read the current version, then agree again.', healthPolicyVersion: CONSUMER_HEALTH_POLICY_VERSION }, 409);
+  }
+  // A stopped account may withdraw, never grant (the route is open to it for the withdrawal).
+  if (parsed.data.decision === 'granted') {
+    const stop = await myAccountStop(c.env as ApiEnv, user.accessToken);
+    if (stop.stopped) throw new AccountStopped(stop);
   }
   return c.json({ consents: await recordConsent(c.env, user, 'consumer_health_data', parsed.data.decision), healthPolicyVersion: CONSUMER_HEALTH_POLICY_VERSION });
 });
@@ -1095,6 +1149,8 @@ app.post('/v1/intake/draft/merge', async (c) => {
   if (!hasServiceCredential(c.env)) return c.json({ error: 'merge_unavailable' }, 503);
   const anonymous = await verifyAccessToken(parsed.data.anonymousAccessToken, c.env);
   if (!anonymous || !anonymous.isAnonymous || anonymous.id === user.id) return c.json({ error: 'invalid_anonymous_session' }, 403);
+  // A stop the anonymous session carries moves to the account before that session is deleted.
+  await carryAccountStop(c.env, anonymous.id, user.id);
   // The account takes the anonymous session's 18+ and health-data decisions it lacks, first,
   // so the merged answers are kept or stripped by the same decision the person just made.
   const consents = await carryConsents(c.env, anonymous.id, user.id);
@@ -2104,13 +2160,21 @@ async function coachTurnRoute(c: any, helpKey: string): Promise<Response> {
     personaId: effectivePersonaId,
   });
   let today: Awaited<ReturnType<typeof buildUserState>> | undefined;
-  if (turn.modeRequest) {
+  // Said to be under 18 in chat: the whole account is stopped now (accountStop.ts). Hang up any
+  // open call; the reply with the help lines goes out either way, and nothing else is done or counted.
+  if (reply.adultsOnly) {
+    await accountStopCalls(c.env, user.id)
+      .then((written) => endStoppedCalls(c.env, user.id, written.liveCallIds))
+      .catch((error: unknown) => console.error('APM stopped account calls not read', error instanceof Error ? error.name : 'error'));
+  }
+  if (turn.modeRequest && !reply.adultsOnly) {
     // Deep Work ended early / Executive Review closed: the same deterministic
     // transition rules apply, and the client gets the rebuilt Today with it.
     const changed = await changeMode(c.env, user.accessToken, user.id, turn.modeRequest);
     if (changed.ok) today = await stateWithPlanProposals(c.env, user.accessToken, user.id);
   }
-  await recordAnalyticsEvent(c.env, user.accessToken, user.id, 'coaching_turn', { mode: reply.mode, phase: reply.phase, engine: reply.engine, step: reply.step });
+  // The age never reaches analytics: a stopped account's turn is not counted at all.
+  if (!reply.adultsOnly) await recordAnalyticsEvent(c.env, user.accessToken, user.id, 'coaching_turn', { mode: reply.mode, phase: reply.phase, engine: reply.engine, step: reply.step });
   const voiceNoteUrl = parsed.data.voiceNote && reply.step !== 'safety_stop' && !reply.adultsOnly && reply.turnId && effectivePersonaId
     ? `/v1/apm/coach/turns/${reply.turnId}/audio?personaId=${encodeURIComponent(effectivePersonaId)}`
     : null;
@@ -2557,8 +2621,6 @@ app.post('/v1/apm/coach/live/start', async (c) => {
     purpose: z.enum(['coaching', 'plan_year']).optional(),
   }).strict().safeParse((await c.req.json().catch(() => ({}))) ?? {});
   if (!parsed.success) return c.json({ error: 'invalid_request' }, 400);
-
-  if (await saidMinorBefore(c.env, user.accessToken, user.id)) return c.json({ error: 'adults_only', message: `${COACH_ADULTS_ONLY_REPLY}\n${COACH_ADULTS_ONLY_MISTAKE_LINE}` }, 403);
   const state = await buildUserState(c.env, user.accessToken, user.id);
   const coachAccess = await fetchCoachAccessSummary(c.env, user.accessToken, user.id, state.graph.entitlement);
   try {
@@ -3252,6 +3314,8 @@ app.post('/v1/analytics/event', async (c) => {
 });
 
 app.onError((error, c) => {
+  if (error instanceof AccountStopped) return c.json(accountStoppedBody(error.stop), 403);
+  if (error instanceof AccountStopUnknown) return c.json(STOP_UNKNOWN_BODY, 503);
   if (error instanceof AgeConfirmationRequired) return c.json(AGE_REQUIRED_BODY, 403);
   const requestId = c.res.headers.get('x-request-id') ?? 'unknown';
   console.error('APM API error', { requestId, name: error.name, message: error.message });

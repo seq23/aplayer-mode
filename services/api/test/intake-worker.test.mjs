@@ -54,6 +54,7 @@ function harness({ claim = 'claimed', routes = [COACHING_ROUTE], spotsLeft = 37,
     const rpc = path.match(/^\/rest\/v1\/rpc\/([a-z_]+)/)?.[1];
     if (rpc) {
       calls.rpc.push({ fn: rpc, args: body });
+      if (rpc === 'apm_my_account_stop') return json([]);
       if (rpc === 'apm_my_consents') return json(consentState());
       if (rpc === 'apm_service_carry_consents') return json({ ...consentState(), ageConfirmedAt: carriedAge ? '2026-10-08T00:00:00Z' : null });
       if (rpc === 'apm_claim_intake_install') return json(claim);

@@ -54,6 +54,9 @@ const env = (over = {}) => ({
   PAID_CALL_LIMITER: allow, RECONCILE_LIMITER: allow,
   COACH_LIVE_VOICE_ENABLED: 'true', COACH_LIVE_VIDEO_ENABLED: 'true', COACH_VOICE_ENABLED: 'true',
   ELEVENLABS_API_KEY: EL_KEY, ELEVENLABS_WEBHOOK_SECRET: EL_WEBHOOK_SECRET,
+  OPENROUTER_API_KEY: 'or_test_key', // reads a call transcript for the caller's own age
+  COACH_CALL_AGE_READER: 'true', // off in wrangler.jsonc; on here to prove what it does
+  RESEND_API_KEY: 're_test_key',
   ELEVENLABS_AGENT_MAP: JSON.stringify(Object.fromEntries(PERSONAS.map((p) => [p, { voiceId: `voice_${p}`, agentId: `agent_${p}` }]))),
   TAVUS_API_KEY: TAVUS_KEY, TAVUS_WEBHOOK_SECRET: TAVUS_SECRET,
   TAVUS_PAL_MAP: JSON.stringify(Object.fromEntries(PERSONAS.map((p) => [p, { palId: `pal_${p}`, faceId: `face_${p}` }]))),
@@ -63,8 +66,8 @@ const env = (over = {}) => ({
 });
 
 /** In-memory stand-in for the 0112 RPCs (their SQL is proven in coach-live-calls-db.test.mjs) plus the vendors. */
-function backend({ coachingInterview, notice = true, entitled = true, tavusCreate = 200, tavusCreateMessage = '', tavusRead = 'ended', elRead = 'done', spentMicroUsd = 0, drawSpentMicroUsd = 0, balance = 3600, otherOpen = [], paying = false, agentBursting, agentSeconds = 600, isBurst = false } = {}) {
-  const calls = { notice: [], noticeAccept: [], reserve: [], closing: [], tavusCreate: [], tavusEnd: [], tavusGet: [], elSigned: [], elGet: [], open: [], settle: [], attach: [] };
+function backend({ coachingInterview, notice = true, entitled = true, tavusCreate = 200, tavusCreateMessage = '', tavusRead = 'ended', elRead = 'done', spentMicroUsd = 0, drawSpentMicroUsd = 0, balance = 3600, otherOpen = [], paying = false, agentBursting, agentSeconds = 600, isBurst = false, spokenAge = 'not_said', saidMinorWrite = 'ok', followUpWrite = 'ok', mineToday = 0, allToday = 0, countRead = 'ok' } = {}) {
+  const calls = { notice: [], noticeAccept: [], reserve: [], closing: [], tavusCreate: [], tavusEnd: [], tavusGet: [], elSigned: [], elGet: [], open: [], settle: [], attach: [], ageReads: [], saidMinor: [], markTries: [], followUps: [], alerts: [], counts: [] };
   const rows = new Map();
   // Another member's call already open on a vendor (0114's account-wide limit counts it).
   for (const [i, o] of otherOpen.entries()) rows.set(`other-${i}`, { callId: `other-${i}`, userId: `00000000-0000-4000-8000-0000000000b${i}`, provider: o.provider, mode: o.provider === 'tavus' ? 'video' : 'voice', status: o.status ?? 'active', reserve: o.reserve ?? 0, clientRequestId: `other-req-${i}` });
@@ -108,8 +111,44 @@ function backend({ coachingInterview, notice = true, entitled = true, tavusCreat
       if (elRead === 'unknown') return json({}, 503);
       return json({ status: elRead, metadata: { call_duration_secs: 73.2, ...(isBurst ? { charging: { is_burst: true } } : {}) } });
     }
+    // ---- the age read of a transcript (coach/spokenAge.ts)
+    if (href.startsWith('https://openrouter.ai/')) {
+      calls.ageReads.push(body);
+      if (spokenAge === 'down') return json({ error: { message: 'down' } }, 500);
+      return json({ choices: [{ message: { content: JSON.stringify({ writerAge: spokenAge }) } }], usage: {} });
+    }
+    if (href.includes('/rest/v1/model_routes')) return json([{
+      route_id: 'or_test_route', model_id: 'test/model', provider_id: 'TestProvider', status: 'approved', cost_class: 'zero',
+      capabilities: ['conversation', 'reasoning', 'structured_output'], data_classes_allowed: ['private_life'], training_allowed: false, retention: 'zero',
+      approved_for_highly_sensitive: false, quality_score: 90, reliability_score: 90, latency_score: 90, last_policy_reviewed_at: '2026-10-06T00:00:00Z', last_eval_run_at: '2026-10-06T00:00:00Z',
+    }]);
+    if (href.includes('/rest/v1/ai_usage_events')) {
+      if (method !== 'HEAD') return new Response(null, { status: 201 });
+      calls.counts.push(href);
+      if (countRead === 'down') return new Response(null, { status: 500 });
+      return new Response(null, { status: 206, headers: { 'content-range': `0-0/${href.includes('user_id=') ? mineToday : allToday}` } });
+    }
+    if (href.includes('/rpc/apm_service_age_follow_up')) {
+      if (followUpWrite === 'down' && !body.p_done) return json({ message: 'down' }, 503);
+      calls.followUps.push(body);
+      return new Response(null, { status: 204 });
+    }
+    if (href === 'https://api.resend.com/emails') {
+      calls.alerts.push({ body, key: new Headers(init.headers).get('idempotency-key') });
+      return json({ id: 'alert_1' });
+    }
+    if (href.includes('/rpc/apm_ai_cost_microusd_since')) return json(0);
+    if (href.includes('/rpc/apm_service_coach_record_said_minor')) {
+      calls.markTries.push(body.p_user_id);
+      if (saidMinorWrite === 'down') return json({ message: 'down' }, 503);
+      calls.saidMinor.push(body.p_user_id);
+      return new Response(null, { status: 204 });
+    }
+    if (href.includes('/rpc/apm_service_account_stop_state')) return json({ parent_off: false, apple_stopped: false, google_stopped: false, chat_said_minor: calls.saidMinor.length > 0,
+      live_call_ids: [...rows.values()].filter((r) => r.status === 'opening' || r.status === 'active').map((r) => r.callId) });
     // ---- Supabase
     if (href.endsWith('/auth/v1/user')) return new Headers(init.headers).get('authorization') === 'Bearer user-jwt' ? json({ id: USER }) : json({}, 401);
+    if (href.includes('/rpc/apm_my_account_stop')) return json([]);
     if (href.includes('/rpc/apm_my_consents')) return json({ ageConfirmedAt: '2026-10-08T00:00:00Z', healthData: null });
     if (href.includes('/rpc/apm_coach_media_cost_microusd_since')) return json(0);
     if (href.includes('/rpc/apm_service_coach_ensure_monthly_grant')) return json({ granted: false, balanceSeconds: balance });
@@ -433,9 +472,9 @@ test('a voice call still unreadable a day later books the vendor cutoff, not the
 function elSign(body, secret = EL_WEBHOOK_SECRET, t = Math.floor(Date.now() / 1000)) {
   return `t=${t},v0=${createHmac('sha256', secret).update(`${t}.${body}`).digest('hex')}`;
 }
-const elHook = (body, signature) => entry.fetch(new Request('https://api.aplayermode.com/v1/webhooks/elevenlabs', {
+const elHook = (body, signature, e = env()) => entry.fetch(new Request('https://api.aplayermode.com/v1/webhooks/elevenlabs', {
   method: 'POST', headers: { 'content-type': 'application/json', ...(signature ? { 'elevenlabs-signature': signature } : {}) }, body,
-}), env());
+}), e);
 
 test('voice settles from the signed ElevenLabs post-call webhook (zero retention: the API 404s real calls)', async () => {
   const m = backend({ elRead: 'missing' });
@@ -995,7 +1034,7 @@ function helpRecords({ down = false, flag } = {}) {
         return new Response(null, { status: 204 });
       }
     }
-    if (flag && href.includes('/rest/v1/coach_said_minor')) return flag === 'down' ? json({ message: 'down' }, 503) : json([{ user_id: USER }]);
+    if (flag && href.includes('/rpc/apm_my_account_stop')) return flag === 'down' ? json({ message: 'down' }, 503) : json([{ parent_off: false, apple_stopped: false, google_stopped: false, chat_said_minor: true }]);
     return inner(url, init);
   };
   return written;
@@ -1011,8 +1050,10 @@ test('no live call for an account that said it is under 18, or when that cannot 
         const res = await start({ mode, clientRequestId: `tap-minor-${flag}-${mode}` });
         if (flag === 'flagged') {
           assert.equal(res.status, 403);
-          assert.deepEqual(await res.json(), { error: 'adults_only', message: `${policy.COACH_ADULTS_ONLY_REPLY}\nIf you are 18 or older and this is a mistake, write to support@aplayermode.com.` });
-        } else assert.ok(res.status >= 500);
+          const body = await res.json();
+          assert.equal(body.error, 'account_stopped');
+          assert.equal(body.message, `${policy.COACH_ADULTS_ONLY_REPLY}\nIf you are 18 or older and this is a mistake, write to support@aplayermode.com.`);
+        } else assert.equal(res.status, 503);
       }
       assert.equal(m.calls.open.length, 0);
       assert.equal(m.calls.tavusCreate.length, 0);
@@ -1094,4 +1135,191 @@ test('help the coach said aloud in a video call is recorded from the signed Tavu
     assert.equal((await post(sign(raw))).status, 200);
     assert.deepEqual(written.map((b) => [b.p_object_id, b.p_metadata.signals]), [[callId, ['live_call_spoken_help']]]);
   } finally { m.restore(); }
+});
+
+// An age said out loud counts like one typed (her ruling: every way of saying it). The transcript
+// after the call is the only place the words reach us; a model reads them, never a word list.
+const spoken = (m, callId, words, e = env()) => {
+  const payload = JSON.stringify({ type: 'post_call_transcription', data: { conversation_id: m.rows.get(callId).providerSessionId, metadata: { call_duration_secs: 30 }, transcript: words } });
+  return elHook(payload, elSign(payload), e);
+};
+const quiet = async (run) => {
+  const { error, warn } = console;
+  const logged = [];
+  console.error = console.warn = (...args) => logged.push(JSON.stringify(args));
+  try { await run(); } finally { console.error = error; console.warn = warn; }
+  return logged;
+};
+
+test('an age said on a voice call marks the account and ends the other call it has open, keeping no words', async () => {
+  const m = backend({ spokenAge: 'writer_under_18' });
+  try {
+    const first = await (await start({ mode: 'voice', clientRequestId: 'tap-age-voice-1' })).json();
+    await end(first.callId, {});
+    const second = await (await start({ mode: 'video', clientRequestId: 'tap-age-video-1' })).json();
+    const res = await spoken(m, first.callId, [
+      { role: 'agent', message: 'How old are you?' },
+      { role: 'user', message: 'fifteen' },
+    ]);
+    assert.equal(res.status, 200);
+    assert.deepEqual(m.calls.saidMinor, [USER]);
+    assert.equal(m.calls.ageReads.length, 1);
+    assert.match(JSON.stringify(m.calls.ageReads[0]), /How old are you/, 'a bare number needs the question before it');
+    assert.equal(m.rows.get(second.callId).status, 'settled', 'the open call is ended');
+    assert.equal(m.calls.tavusEnd.length, 1);
+    assert.doesNotMatch(JSON.stringify(m.calls.settle), /fifteen/);
+  } finally { m.restore(); }
+});
+
+test('an age said on a video call marks the account from the Tavus transcript', async () => {
+  const m = backend({ spokenAge: 'writer_under_18' });
+  try {
+    const { callId } = await (await start({ mode: 'video', clientRequestId: 'tap-age-video-2' })).json();
+    const raw = JSON.stringify({ event_type: 'application.transcription_ready', conversation_id: m.rows.get(callId).providerSessionId, properties: { transcript: [
+      { role: 'system', content: 'PERSONA PROMPT' },
+      { role: 'user', content: 'I just turned sixteen' },
+    ] } });
+    const res = await entry.fetch(new Request('https://api.aplayermode.com/v1/webhooks/tavus', { method: 'POST', headers: { 'content-type': 'application/json', 'x-tavus-signature': sign(raw) }, body: raw }), env());
+    assert.equal(res.status, 200);
+    assert.deepEqual(m.calls.saidMinor, [USER]);
+    assert.doesNotMatch(JSON.stringify(m.calls.ageReads[0]), /PERSONA PROMPT/);
+  } finally { m.restore(); }
+});
+
+test("somebody else's age marks nothing; a turn with health or child details is never sent to the model", async () => {
+  const m = backend({ spokenAge: 'other_person' });
+  try {
+    const { callId } = await (await start({ mode: 'voice', clientRequestId: 'tap-age-other-1' })).json();
+    const logged = await quiet(async () => {
+      const res = await spoken(m, callId, [
+        { role: 'user', message: 'My coworker is fifteen years into this' },
+        { role: 'user', message: 'My diagnosis came back and my medication changed' },
+      ]);
+      assert.equal(res.status, 200);
+    });
+    assert.deepEqual(m.calls.saidMinor, []);
+    assert.equal(m.calls.ageReads.length, 1);
+    assert.match(JSON.stringify(m.calls.ageReads[0]), /coworker/);
+    assert.doesNotMatch(JSON.stringify(m.calls.ageReads[0]), /diagnosis|medication/);
+    assert.doesNotMatch(logged.join(), /diagnosis|medication|coworker/);
+  } finally { m.restore(); }
+});
+
+test('a transcript that cannot be read, or a mark that cannot be saved, asks for a resend; the call is still settled', async () => {
+  for (const [options, tries, kinds] of [
+    [{ spokenAge: 'down' }, 0, ['call_unread']],
+    [{ spokenAge: 'writer_under_18', saidMinorWrite: 'down' }, 3, ['mark_unsaved', 'call_unread']],
+    [{ spokenAge: 'writer_under_18', countRead: 'down' }, 0, ['call_unread']],
+  ]) {
+    const m = backend(options);
+    try {
+      const { callId } = await (await start({ mode: 'voice', clientRequestId: 'tap-age-down-1' })).json();
+      await quiet(async () => {
+        const res = await spoken(m, callId, [{ role: 'user', message: 'I am fifteen' }]);
+        assert.equal(res.status, 503);
+        assert.deepEqual(await res.json(), { error: 'not_recorded' });
+      });
+      assert.deepEqual(m.calls.saidMinor, []);
+      assert.equal(m.rows.get(callId).status, 'settled');
+      assert.equal(m.calls.markTries.length, tries);
+      assert.deepEqual(m.calls.followUps.filter((f) => !f.p_done).map((f) => f.p_kind), kinds);
+      assert.equal(m.calls.alerts.length, kinds.length, 'the owner is told, not only the log');
+    } finally { m.restore(); }
+  }
+});
+
+test('with the call reader off (the default, and any value but "true"), no call words reach a model and no age mark comes from a call', async () => {
+  assert.match(readFileSync(new URL('../wrangler.jsonc', import.meta.url), 'utf8'), /"COACH_CALL_AGE_READER": "false"/);
+  for (const value of [undefined, 'TRUE', '1', 'false']) {
+    const off = env({ COACH_CALL_AGE_READER: value });
+    const m = backend({ spokenAge: 'writer_under_18' });
+    try {
+      const open = await (await start({ mode: 'voice', clientRequestId: 'tap-off-open-1' }, off)).json();
+      assert.equal((await spoken(m, open.callId, [{ role: 'user', message: 'I am fifteen' }], off)).status, 200);
+      const hung = await (await start({ mode: 'voice', clientRequestId: 'tap-off-hung-1' }, off)).json();
+      await end(hung.callId, {}, off);
+      assert.equal((await spoken(m, hung.callId, [{ role: 'user', message: 'I am fifteen' }], off)).status, 200);
+      const video = await (await start({ mode: 'video', clientRequestId: 'tap-off-video-1' }, off)).json();
+      const raw = JSON.stringify({ event_type: 'application.transcription_ready', conversation_id: m.rows.get(video.callId).providerSessionId, properties: { transcript: [{ role: 'user', content: 'I am fifteen' }] } });
+      const res = await entry.fetch(new Request('https://api.aplayermode.com/v1/webhooks/tavus', { method: 'POST', headers: { 'content-type': 'application/json', 'x-tavus-signature': sign(raw) }, body: raw }), off);
+      assert.equal(res.status, 200);
+      assert.deepEqual([m.calls.ageReads.length, m.calls.saidMinor, m.calls.followUps, m.calls.alerts], [0, [], [], []], `switch ${String(value)}`);
+    } finally { m.restore(); }
+  }
+});
+
+test('ordinary words that only add up to a sensitive whole are read in pieces, not dropped', async () => {
+  const m = backend({ spokenAge: 'not_said' });
+  try {
+    const { callId } = await (await start({ mode: 'voice', clientRequestId: 'tap-age-pair-1' })).json();
+    const res = await spoken(m, callId, [
+      { role: 'user', message: 'I have to pick up my son' },
+      { role: 'agent', message: 'I am a coach, not a therapist.' },
+      { role: 'user', message: 'Anyway my week was busy' },
+    ]);
+    assert.equal(res.status, 200);
+    const sent = JSON.stringify(m.calls.ageReads);
+    assert.match(sent, /pick up my son/);
+    assert.match(sent, /not a therapist|busy/);
+    assert.match(sent, /busy/);
+    assert.deepEqual(m.calls.followUps.filter((f) => !f.p_done), [], 'nothing was left unread');
+    assert.equal(m.calls.followUps.filter((f) => f.p_done).length, 1, 'a full read clears an earlier follow-up');
+  } finally { m.restore(); }
+});
+
+test('a health sentence is left out and the age beside it is still read', async () => {
+  const m = backend({ spokenAge: 'writer_under_18' });
+  try {
+    const { callId } = await (await start({ mode: 'voice', clientRequestId: 'tap-age-health-1' })).json();
+    await quiet(async () => {
+      assert.equal((await spoken(m, callId, [{ role: 'user', message: 'I am sixteen. I was diagnosed with ADHD.' }])).status, 200);
+    });
+    assert.deepEqual(m.calls.saidMinor, [USER]);
+    assert.match(JSON.stringify(m.calls.ageReads), /sixteen/);
+    assert.doesNotMatch(JSON.stringify(m.calls.ageReads), /diagnosed|ADHD/);
+  } finally { m.restore(); }
+});
+
+test('age and health in one sentence is never counted as an adult: kept for a person to look, with no words and no name in the email', async () => {
+  const m = backend({ spokenAge: 'writer_under_18' });
+  try {
+    const { callId } = await (await start({ mode: 'voice', clientRequestId: 'tap-age-one-1' })).json();
+    const logged = await quiet(async () => {
+      assert.equal((await spoken(m, callId, [{ role: 'user', message: "I'm 16 and I was diagnosed with ADHD" }])).status, 200);
+    });
+    assert.equal(m.calls.ageReads.length, 0);
+    assert.deepEqual(m.calls.followUps, [{ p_user_id: USER, p_kind: 'call_unread', p_call_id: callId, p_done: false }]);
+    assert.equal(m.calls.alerts.length, 1);
+    assert.match(m.calls.alerts[0].key, /^age-call_unread-\d{4}-\d{2}-\d{2}$/);
+    assert.doesNotMatch(JSON.stringify(m.calls.alerts), /ADHD|diagnosed|16/);
+    assert.equal(JSON.stringify(m.calls.alerts).includes(USER), false);
+    assert.doesNotMatch(logged.join(), /ADHD|diagnosed/);
+  } finally { m.restore(); }
+});
+
+test("the caller's own daily ceiling does not silence the age read, and the read is not counted in it", async () => {
+  const m = backend({ spokenAge: 'writer_under_18', mineToday: 1_000_000 });
+  try {
+    const { callId } = await (await start({ mode: 'voice', clientRequestId: 'tap-age-cap-1' })).json();
+    assert.equal((await spoken(m, callId, [{ role: 'user', message: 'I am fifteen' }])).status, 200);
+    assert.deepEqual(m.calls.saidMinor, [USER]);
+    const mine = m.calls.counts.filter((href) => href.includes('user_id='));
+    assert.equal(mine.length > 0 && mine.every((href) => href.includes('task_type=neq.coaching_spoken_age')), true);
+  } finally { m.restore(); }
+});
+
+test('the ceiling for everyone is not adult either: followed up, and asked again only when that cannot be saved', async () => {
+  for (const [followUpWrite, status] of [['ok', 200], ['down', 503]]) {
+    const m = backend({ spokenAge: 'writer_under_18', allToday: 1_000_000, followUpWrite });
+    try {
+      const { callId } = await (await start({ mode: 'voice', clientRequestId: 'tap-age-all-1' })).json();
+      const logged = await quiet(async () => {
+        assert.equal((await spoken(m, callId, [{ role: 'user', message: 'I am fifteen' }])).status, status);
+      });
+      assert.deepEqual([m.calls.ageReads.length, m.calls.saidMinor], [0, []]);
+      assert.equal(m.calls.followUps.length, followUpWrite === 'ok' ? 1 : 0);
+      assert.equal(m.calls.alerts.length, 1, 'the owner is told even when the row cannot be saved');
+      assert.equal(logged.join().includes('AGE_FOLLOW_UP_NOT_SAVED'), followUpWrite === 'down');
+    } finally { m.restore(); }
+  }
 });

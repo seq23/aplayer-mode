@@ -142,6 +142,7 @@ function harness({ timezone = 'America/Chicago', withYearPlan = true, legacyRevi
     const body = init.body ? JSON.parse(init.body) : undefined;
     const json = (value, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } });
     const rpc = path.match(/^\/rest\/v1\/rpc\/([a-z0-9_]+)/)?.[1];
+    if (rpc === 'apm_my_account_stop') return json([]);
     if (rpc === 'apm_my_consents') return json({ ageConfirmedAt: '2026-10-08T00:00:00Z', healthData: { decision: 'granted', recordedAt: '2026-10-08T00:00:00Z', policyVersion: '2026-10-08' } });
     if (rpc === 'apm_service_record_audit') {
       calls.audits.push({ event_type: body.p_event_type, actor_type: body.p_actor_type, metadata: body.p_metadata });
