@@ -4,11 +4,16 @@ on:
   workflow_dispatch:
     inputs:
       suite:
-        description: 'screen (public synthetic screen) or coaching_v1 (coaching promotion evidence, docs/23)'
+        description: 'screen (public synthetic screen), coaching_v1 (coaching promotion evidence, docs/23) or age_v1 (under-18 read)'
         required: false
         default: screen
         type: choice
-        options: [screen, coaching_v1]
+        options: [screen, coaching_v1, age_v1]
+      routes_json:
+        description: 'Routes to run, as a JSON list of route ids. A priced route spends money only when named here.'
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: read
@@ -37,6 +42,7 @@ jobs:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           APM_COMMIT_SHA: ${{ github.sha }}
           APM_EVAL_SUITE: ${{ inputs.suite }}
+          APM_EVAL_ROUTES_JSON: ${{ inputs.routes_json }}
         run: node scripts/evaluate-openrouter-routes.mjs > openrouter-eval-report.json
       - name: Upload report
         if: always()

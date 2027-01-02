@@ -27,7 +27,7 @@ click costs nothing.
 
 A priced candidate route is reachable only by naming it explicitly in `APM_EVAL_ROUTES_JSON` at
 dispatch time. That is the opt-in: spending is a deliberate act with a route id in it, never a
-default.
+default. The `routes_json` input of the workflow sets it; `age_v1` (the under-18 read) runs nothing without it.
 
 Pinned by: every `modelId` in the `defaults` list of `scripts/evaluate-openrouter-routes.mjs`
 ends in `:free`, and with none listed the screen refuses to run; and every route in `COACHING_CANDIDATE_ROUTES`

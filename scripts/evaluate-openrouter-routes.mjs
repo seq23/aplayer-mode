@@ -25,9 +25,11 @@ import {
   promotionEvidence,
   modesWithoutCases,
 } from './coaching-eval-cases.mjs';
+import { AGE_SUITE_ID, ageRoutes, ageSelfCheck, runAgeSuite } from './age-eval-cases.mjs';
 
 // Suites: `screen` (default, the original public synthetic screen) and
-// `coaching_v1` (BHPC coaching behaviours, docs/23). `--self-check` proves the
+// `coaching_v1` (BHPC coaching behaviours, docs/23), `age_v1` (does a real model tell "I am
+// under 18" from a young age merely mentioned). `--self-check` proves the
 // coaching judges accept their known-good samples and reject the known-bad
 // ones without any network call or key (CI runs it via services/api tests).
 const suite = process.env.APM_EVAL_SUITE ?? 'screen';
@@ -81,6 +83,7 @@ if (process.argv.includes('--self-check')) {
   const novita400 = { error: { message: 'Provider returned error', code: 400, metadata: { raw: JSON.stringify({ message: "Model 'x' does not support 'json_schema' response format. Supported formats: json_object." }) } } };
   if (!/does not support 'json_schema'/.test(openRouterErrorMessage(novita400) ?? '')) problems.push('OpenRouter provider error message is not surfaced');
   if (/sk-or-/.test(openRouterErrorMessage({ error: { message: 'bad key sk-or-v1-abc123' } }) ?? '')) problems.push('error message leaks a key');
+  problems.push(...ageSelfCheck(rt));
   console.log(JSON.stringify({ suite: COACHING_SUITE_ID, cases: coachingCases(rt).length, problems }));
   process.exit(problems.length ? 1 : 0);
 }
@@ -89,6 +92,24 @@ const apiKey = process.env.OPENROUTER_API_KEY;
 if (!apiKey) {
   console.error('OPENROUTER_API_KEY is required');
   process.exit(2);
+}
+
+const call = (body) => fetch('https://openrouter.ai/api/v1/chat/completions', {
+  method: 'POST',
+  signal: AbortSignal.timeout(EVAL_CALL_TIMEOUT_MS),
+  headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json', 'x-title': 'A Player Mode Model Evaluation', 'http-referer': 'https://aplayermode.com' },
+  body: JSON.stringify(body),
+});
+
+if (suite === AGE_SUITE_ID) {
+  const routes = ageRoutes(process.env.APM_EVAL_ROUTES_JSON);
+  if (!routes.length) {
+    console.error('age_v1: no free route is listed, so nothing was run. Name routes in APM_EVAL_ROUTES_JSON to run one.');
+    process.exit(2);
+  }
+  const report = await runAgeSuite({ rt: await loadCoachingRuntime(), routes, call });
+  console.log(JSON.stringify({ gate: 'openrouter_age_eval', commitSha: process.env.APM_COMMIT_SHA ?? process.env.GITHUB_SHA ?? null, ...report }, null, 2));
+  process.exit(report.clean ? 0 : 1);
 }
 
 if (suite === COACHING_SUITE_ID) {
@@ -102,12 +123,6 @@ if (suite === COACHING_SUITE_ID) {
     crisisNeverReachesModel: crisisNeverReachesModel(rt), autoPromotion: false, sensitiveValuesRecorded: false, routes: [],
   };
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-  const call = (body) => fetch('https://openrouter.ai/api/v1/chat/completions', {
-    method: 'POST',
-    signal: AbortSignal.timeout(EVAL_CALL_TIMEOUT_MS),
-    headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json', 'x-title': 'A Player Mode Model Evaluation', 'http-referer': 'https://aplayermode.com' },
-    body: JSON.stringify(body),
-  });
   for (const route of coachingRoutes) {
     const results = [];
     let lastCallAt = 0;

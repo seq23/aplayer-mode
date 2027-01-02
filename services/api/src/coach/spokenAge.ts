@@ -75,7 +75,7 @@ const ageSchema = {
   additionalProperties: false,
 };
 
-function spokenAgeTask(conversation: SpokenTurn[]): InferenceTask {
+export function spokenAgeTask(conversation: SpokenTurn[]): InferenceTask {
   return {
     taskType: CALL_AGE_TASK,
     dataClass: COACHING_ROUTE_REQUEST.dataClass,
