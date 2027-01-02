@@ -1,5 +1,7 @@
 -- The account stop (decided 1 Jan 2027). A Player Mode is for adults: when Apple or Google says
--- the person is under 18, or a parent uses "For parents", the whole account stops on every device.
+-- the person is under 18, a parent uses "For parents", or the person says in chat they are under
+-- 18 (public.coach_said_minor, 0135), the whole account stops on every device. Accounts already
+-- marked in chat before this migration are stopped by it too: that is the decision.
 -- Export, delete, cancel and support stay open (the Worker keeps that list, accountStop.ts).
 --
 -- One row per account, in the private schema: the app reaches it only through the functions
@@ -26,30 +28,35 @@ create table private.account_age_stops (
 alter table private.account_age_stops enable row level security;
 revoke all on private.account_age_stops from public, anon, authenticated;
 
--- The signed-in person's own stop. No row means not stopped.
+-- The signed-in person's own stop: one row, every reason. The chat mark is read where it is
+-- kept, never copied, so support clearing it lifts the stop.
 create function public.apm_my_account_stop()
-returns table (parent_off boolean, apple_stopped boolean, google_stopped boolean)
+returns table (parent_off boolean, apple_stopped boolean, google_stopped boolean, chat_said_minor boolean)
 language sql
 stable
 security definer
 set search_path = ''
 as $$
-  select s.parent_off_at is not null, s.apple_stopped_at is not null, s.google_stopped_at is not null
-    from private.account_age_stops s where s.user_id = auth.uid();
+  select s.parent_off_at is not null, s.apple_stopped_at is not null, s.google_stopped_at is not null,
+         exists (select 1 from public.coach_said_minor m where m.user_id = auth.uid())
+    from (select 1) one
+    left join private.account_age_stops s on s.user_id = auth.uid();
 $$;
 revoke all on function public.apm_my_account_stop() from public, anon;
 grant execute on function public.apm_my_account_stop() to authenticated;
 
 -- The same, for the Worker's own jobs (morning notification, proposals, calendars, mail).
 create function public.apm_service_account_stop(p_user_id uuid)
-returns table (parent_off boolean, apple_stopped boolean, google_stopped boolean)
+returns table (parent_off boolean, apple_stopped boolean, google_stopped boolean, chat_said_minor boolean)
 language sql
 stable
 security definer
 set search_path = ''
 as $$
-  select s.parent_off_at is not null, s.apple_stopped_at is not null, s.google_stopped_at is not null
-    from private.account_age_stops s where s.user_id = p_user_id;
+  select s.parent_off_at is not null, s.apple_stopped_at is not null, s.google_stopped_at is not null,
+         exists (select 1 from public.coach_said_minor m where m.user_id = p_user_id)
+    from (select 1) one
+    left join private.account_age_stops s on s.user_id = p_user_id;
 $$;
 revoke all on function public.apm_service_account_stop(uuid) from public, anon, authenticated;
 grant execute on function public.apm_service_account_stop(uuid) to service_role;
@@ -62,19 +69,35 @@ stable
 security definer
 set search_path = ''
 as $$
+  with stop as (
+    select * from public.apm_service_account_stop(p_user_id)
+  )
   select jsonb_build_object(
-    'parent_off', coalesce(s.parent_off_at is not null, false),
-    'apple_stopped', coalesce(s.apple_stopped_at is not null, false),
-    'google_stopped', coalesce(s.google_stopped_at is not null, false),
+    'parent_off', stop.parent_off,
+    'apple_stopped', stop.apple_stopped,
+    'google_stopped', stop.google_stopped,
+    'chat_said_minor', stop.chat_said_minor,
     'live_call_ids', case
-      when coalesce(s.parent_off_at, s.apple_stopped_at, s.google_stopped_at) is null then '[]'::jsonb
+      when not (stop.parent_off or stop.apple_stopped or stop.google_stopped or stop.chat_said_minor) then '[]'::jsonb
       else coalesce((select jsonb_agg(c.call_id) from private.coach_live_calls c
                       where c.user_id = p_user_id and c.status in ('opening','active')), '[]'::jsonb)
     end)
-    from (select 1) one
-    left join private.account_age_stops s on s.user_id = p_user_id;
+    from stop;
 $$;
 revoke all on function private.account_stop_state(uuid) from public, anon, authenticated;
+
+-- For the chat mark, which has its own writer (0135): the Worker reads the calls to end.
+create function public.apm_service_account_stop_state(p_user_id uuid)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select private.account_stop_state(p_user_id);
+$$;
+revoke all on function public.apm_service_account_stop_state(uuid) from public, anon, authenticated;
+grant execute on function public.apm_service_account_stop_state(uuid) to service_role;
 
 -- A store's answer. Only "under_18" and "adult" exist: anything else is refused, so a declined,
 -- failed or empty check writes nothing. An adult answer lifts a stop only when the person asked
@@ -154,13 +177,17 @@ begin
     google_stopped_at = coalesce(s.google_stopped_at, excluded.google_stopped_at),
     parent_off_at = coalesce(s.parent_off_at, excluded.parent_off_at),
     updated_at = now();
+  insert into public.coach_said_minor (user_id, said_at)
+  select p_to, m.said_at from public.coach_said_minor m where m.user_id = p_from
+  on conflict (user_id) do nothing;
 end;
 $$;
 revoke all on function public.apm_service_carry_account_stop(uuid, uuid) from public, anon, authenticated;
 grant execute on function public.apm_service_carry_account_stop(uuid, uuid) to service_role;
 
 -- Support reopens an account, from the SQL editor only (RUNBOOK). No API role may run it.
--- The store's last answer is cleared with the stop; a later under-18 answer stops it again.
+-- It clears every reason, the chat mark included (a mistake or a joke), and records the date and
+-- reason. The store's last answer is cleared too; a later under-18 answer or statement stops again.
 create function public.apm_support_reopen_account(p_email text, p_reason text)
 returns text
 language plpgsql
@@ -174,12 +201,20 @@ begin
   if p_reason is null or char_length(btrim(p_reason)) = 0 then return 'reason_required'; end if;
   select array_agg(u.id) into v_ids from auth.users u where lower(u.email) = lower(btrim(p_email));
   if v_ids is null then return 'no_account'; end if;
-  update private.account_age_stops set
+  with said as (
+    delete from public.coach_said_minor m where m.user_id = any(v_ids) returning m.user_id
+  ), cleared as (
+    select said.user_id from said
+    union
+    select s.user_id from private.account_age_stops s
+     where s.user_id = any(v_ids) and coalesce(s.apple_stopped_at, s.google_stopped_at, s.parent_off_at) is not null
+  )
+  insert into private.account_age_stops (user_id, reopened_at, reopened_reason)
+  select cleared.user_id, now(), left(btrim(p_reason), 300) from cleared
+  on conflict (user_id) do update set
     apple_stopped_at = null, google_stopped_at = null, parent_off_at = null,
     store_answer = null, store_answer_store = null, store_answer_at = null,
-    reopened_at = now(), reopened_reason = left(btrim(p_reason), 300), updated_at = now()
-   where user_id = any(v_ids)
-     and coalesce(apple_stopped_at, google_stopped_at, parent_off_at) is not null;
+    reopened_at = excluded.reopened_at, reopened_reason = excluded.reopened_reason, updated_at = now();
   get diagnostics v_reopened = row_count;
   return case when v_reopened > 0 then 'reopened' else 'not_stopped' end;
 end;

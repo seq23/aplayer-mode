@@ -30,6 +30,8 @@ export interface ConsentState {
 export const AGE_GATE_OPEN_ROUTES: ReadonlySet<string> = new Set([
   '/v1/consents', '/v1/consents/age', '/v1/consents/health-data',
   '/v1/privacy/export', '/v1/privacy/delete', '/v1/push/unregister', '/v1/intake/draft/merge',
+  // The account stop (accountStop.ts): a store's answer and "For parents" need no confirmation first.
+  '/v1/account/stop', '/v1/account/age-signal', '/v1/account/parent-off',
 ]);
 
 export class AgeConfirmationRequired extends Error {

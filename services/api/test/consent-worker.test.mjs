@@ -47,6 +47,7 @@ function harness({ user = id(1), anonymous = false, age = false, health = null, 
     }
     calls.push({ path, method: init.method ?? 'GET', body });
     const rpc = path.match(/^\/rest\/v1\/rpc\/([a-z_]+)/)?.[1];
+    if (rpc === 'apm_my_account_stop') return json([]);
     if (rpc === 'apm_my_consents') return json(consents());
     if (rpc === 'apm_record_consent') {
       if (body.p_kind === 'age_18_plus') state.age = true; else state.health = body.p_decision;
@@ -77,7 +78,7 @@ test('18+: account routes refuse with 403 and touch no data until the confirmati
       const res = await h.request(route, init);
       assert.equal(res.status, 403, `${init.method ?? 'GET'} ${route}`);
       assert.equal((await res.json()).error, 'age_confirmation_required');
-      assert.deepEqual(h.calls.slice(before).map((c) => c.path), ['/rest/v1/rpc/apm_my_consents'], `${route}: only the consent lookup ran`);
+      assert.deepEqual(h.calls.slice(before).map((c) => c.path), ['/rest/v1/rpc/apm_my_account_stop', '/rest/v1/rpc/apm_my_consents'], `${route}: only the stop and consent lookups ran`);
     }
     assert.equal((await h.request('/v1/consents')).status, 200);
     const deletion = await h.request('/v1/privacy/delete', { method: 'POST', body: JSON.stringify({ confirmation: 'DELETE' }) });

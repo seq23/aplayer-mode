@@ -31,6 +31,7 @@ function fakeSupabase(profiles) {
     const href = String(url); const method = init.method ?? 'GET';
     const headers = new Headers(init.headers);
     if (href.endsWith('/auth/v1/user')) return headers.get('authorization') === 'Bearer user-jwt' ? json({ id: USER, email: 'sally@example.com' }) : json({}, 401);
+    if (href.includes('/rpc/apm_my_account_stop')) return json([]);
     if (href.includes('/rpc/apm_my_consents')) return json({ ageConfirmedAt: '2026-10-08T00:00:00Z', healthData: null });
     if (href.includes('/rest/v1/user_profiles') && method === 'POST') {
       writes.push({ href, prefer: headers.get('prefer'), auth: headers.get('authorization'), body: JSON.parse(init.body) });

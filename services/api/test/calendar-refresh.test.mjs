@@ -173,6 +173,7 @@ function signedIn(t, tables) {
     const table = url.pathname.split('/').pop();
     if (table === 'model_routes' && tables.model_routes === 'down') return json({}, 500);
     // Every account route is behind the 18+ gate; this member has confirmed.
+    if (table === 'apm_my_account_stop') return json([]);
     if (table === 'apm_my_consents') return json({ ageConfirmedAt: '2026-01-01T00:00:00Z' });
     return json(tables[table] ?? []);
   });

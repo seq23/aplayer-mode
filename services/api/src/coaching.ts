@@ -315,7 +315,7 @@ async function enhanceWithModel(input: {
 }
 
 /** Said earlier, in any chat: coaching does not come back. A failed read throws, so no one is coached unsure. */
-export async function saidMinorBefore(env: ApiEnv, accessToken: string, userId: string): Promise<boolean> {
+async function saidMinorBefore(env: ApiEnv, accessToken: string, userId: string): Promise<boolean> {
   const rows = await supabaseRest<Array<{ user_id: string }>>(env, accessToken, `/rest/v1/coach_said_minor?user_id=eq.${encodeURIComponent(userId)}&select=user_id&limit=1`);
   return Array.isArray(rows) && rows.length > 0;
 }

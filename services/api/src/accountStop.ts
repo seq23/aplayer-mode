@@ -1,17 +1,19 @@
 /**
  * The account stop (migration 0138, decided 1 Jan 2027). A Player Mode is for adults: a store
- * answer under 18, or a parent using "For parents", stops the whole account on every device.
+ * answer under 18, a parent using "For parents", or the person saying in chat they are under 18
+ * stops the whole account on every device.
  *
  * Every signed-in route reads the stop fresh, never from a cache, and refuses with 403
  * `account_stopped` unless it is in STOP_OPEN_ROUTES. A read that fails refuses too: an account
  * nobody could check is never treated as open. The age itself goes nowhere but the database:
  * not into logs, audit rows, analytics or the purchase SDK.
  */
+import { COACH_ADULTS_ONLY_MISTAKE_LINE, COACH_ADULTS_ONLY_REPLY } from '@apm/policy';
 import type { ApiEnv } from './env';
 import { serviceRpc, supabaseRest } from './db';
 
 export type StoreName = 'apple' | 'google';
-export interface AccountStop { stopped: boolean; reason: 'parent' | 'store' | null; store: StoreName | null }
+export interface AccountStop { stopped: boolean; reason: 'parent' | 'store' | 'chat' | null; store: StoreName | null }
 
 /**
  * What a stopped person can still do (method and route): read the stop, send the store's answer
@@ -33,17 +35,26 @@ export const STOP_OPEN_ROUTES: ReadonlySet<string> = new Set([
   'POST /v1/apm/coach/live/:callId/end',
 ]);
 
+/**
+ * When the only reason is the chat mark, the coach still answers: with the age words and the
+ * call and text buttons, every time, and no model reads the words (coach/adultsOnly.ts). With no
+ * model reading them there is no telling which message needs the help lines.
+ */
+export const STOP_CHAT_OPEN_ROUTES: ReadonlySet<string> = new Set(['POST /v1/apm/coach']);
+
+export function stopAllows(stop: AccountStop, route: string): boolean {
+  return !stop.stopped || STOP_OPEN_ROUTES.has(route) || (stop.reason === 'chat' && STOP_CHAT_OPEN_ROUTES.has(route));
+}
+
 /** The words the stop screen shows; an app too old to have that screen shows them as its error. */
 export function accountStoppedBody(stop: AccountStop) {
   const store = stop.store === 'google' ? 'Google' : 'Apple';
-  return {
-    error: 'account_stopped',
-    reason: stop.reason,
-    store: stop.store,
-    message: stop.reason === 'parent'
-      ? 'This account was turned off from the For parents screen.'
-      : `Your ${store} account shows an age under 18, so this account is stopped.`,
-  } as const;
+  const message = stop.reason === 'parent'
+    ? 'This account was turned off from the For parents screen.'
+    : stop.reason === 'chat'
+      ? `${COACH_ADULTS_ONLY_REPLY}\n${COACH_ADULTS_ONLY_MISTAKE_LINE}`
+      : `Your ${store} account shows an age under 18, so this account is stopped.\n${COACH_ADULTS_ONLY_MISTAKE_LINE}`;
+  return { error: 'account_stopped', reason: stop.reason, store: stop.store, message } as const;
 }
 
 /** What the app is told about its own account: the same words whether it asks or is refused. */
@@ -66,16 +77,17 @@ export class AccountStopUnknown extends Error {
   constructor() { super('account_check_unavailable'); this.name = 'AccountStopUnknown'; }
 }
 
-interface StopRow { parent_off: boolean; apple_stopped: boolean; google_stopped: boolean }
+interface StopRow { parent_off: boolean; apple_stopped: boolean; google_stopped: boolean; chat_said_minor: boolean }
 
 function toStop(row: unknown): AccountStop {
   const value = row as Partial<StopRow> | null;
-  if (!value || typeof value.parent_off !== 'boolean' || typeof value.apple_stopped !== 'boolean' || typeof value.google_stopped !== 'boolean') {
+  if (!value || [value.parent_off, value.apple_stopped, value.google_stopped, value.chat_said_minor].some((flag) => typeof flag !== 'boolean')) {
     throw new AccountStopUnknown();
   }
   if (value.parent_off) return { stopped: true, reason: 'parent', store: null };
   if (value.apple_stopped) return { stopped: true, reason: 'store', store: 'apple' };
   if (value.google_stopped) return { stopped: true, reason: 'store', store: 'google' };
+  if (value.chat_said_minor) return { stopped: true, reason: 'chat', store: null };
   return { stopped: false, reason: null, store: null };
 }
 
@@ -121,6 +133,11 @@ export function recordAgeSignal(env: ApiEnv, userId: string, signal: { answer: '
 
 export function recordParentOff(env: ApiEnv, userId: string): Promise<AccountStopWrite> {
   return write(env, 'apm_service_parent_off', { p_user_id: userId });
+}
+
+/** The stop with the calls still open, for a stop written elsewhere (the chat mark). */
+export function accountStopCalls(env: ApiEnv, userId: string): Promise<AccountStopWrite> {
+  return write(env, 'apm_service_account_stop_state', { p_user_id: userId });
 }
 
 /** Service role, after both sessions are proven: the account takes the anonymous session's stops. */

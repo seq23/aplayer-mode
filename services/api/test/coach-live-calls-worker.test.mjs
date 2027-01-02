@@ -104,6 +104,7 @@ function backend({ coachingInterview, notice = true, entitled = true, tavusCreat
     }
     // ---- Supabase
     if (href.endsWith('/auth/v1/user')) return new Headers(init.headers).get('authorization') === 'Bearer user-jwt' ? json({ id: USER }) : json({}, 401);
+    if (href.includes('/rpc/apm_my_account_stop')) return json([]);
     if (href.includes('/rpc/apm_my_consents')) return json({ ageConfirmedAt: '2026-10-08T00:00:00Z', healthData: null });
     if (href.includes('/rpc/apm_coach_media_cost_microusd_since')) return json(0);
     if (href.includes('/rpc/apm_service_coach_ensure_monthly_grant')) return json({ granted: false, balanceSeconds: balance });
@@ -821,7 +822,7 @@ function helpRecords({ down = false, flag } = {}) {
         return new Response(null, { status: 204 });
       }
     }
-    if (flag && href.includes('/rest/v1/coach_said_minor')) return flag === 'down' ? json({ message: 'down' }, 503) : json([{ user_id: USER }]);
+    if (flag && href.includes('/rpc/apm_my_account_stop')) return flag === 'down' ? json({ message: 'down' }, 503) : json([{ parent_off: false, apple_stopped: false, google_stopped: false, chat_said_minor: true }]);
     return inner(url, init);
   };
   return written;
@@ -837,8 +838,10 @@ test('no live call for an account that said it is under 18, or when that cannot 
         const res = await start({ mode, clientRequestId: `tap-minor-${flag}-${mode}` });
         if (flag === 'flagged') {
           assert.equal(res.status, 403);
-          assert.deepEqual(await res.json(), { error: 'adults_only', message: `${policy.COACH_ADULTS_ONLY_REPLY}\nIf you are 18 or older and this is a mistake, write to support@aplayermode.com.` });
-        } else assert.ok(res.status >= 500);
+          const body = await res.json();
+          assert.equal(body.error, 'account_stopped');
+          assert.equal(body.message, `${policy.COACH_ADULTS_ONLY_REPLY}\nIf you are 18 or older and this is a mistake, write to support@aplayermode.com.`);
+        } else assert.equal(res.status, 503);
       }
       assert.equal(m.calls.open.length, 0);
       assert.equal(m.calls.tavusCreate.length, 0);

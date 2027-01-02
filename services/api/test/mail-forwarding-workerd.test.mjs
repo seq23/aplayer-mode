@@ -68,6 +68,7 @@ async function postgrest(url, method, headers, body) {
   const path = url.pathname.replace('/rest/v1/', '');
   const params = [...url.searchParams];
   const prefer = headers.get('prefer') ?? '';
+  if (path === 'rpc/apm_my_account_stop') return json([]);
   if (path === 'rpc/apm_my_consents') return json({ ageConfirmedAt: '2026-01-01T00:00:00Z', healthData: null });
   if (path.startsWith('rpc/')) {
     const args = JSON.parse(body || '{}'); const keys = Object.keys(args);

@@ -6,9 +6,9 @@ import { z } from 'zod';
 import { buildDailyPlan, reprintAgenda, weeklyDebrief, weekStartFor, localDayOf, carryForwardProblem, continuityView, dayInsight, midDayReplanDecision, scoreAgendaDay, selectForeground, buildOnePagePlan, quarterWindows, validateYearPlan, yearHabitPractice, INTERVIEW_FIELDS, INTERVIEW_FIELD_LIMIT, interviewValueProblem, buildNextSaleView, SALES_BUYER_SIGNAL_TYPES, SALES_EVIDENCE_SOURCE_KINDS, SALES_OPPORTUNITY_STATUSES, SALES_RELATIONSHIP_KINDS, validateSalesOpportunityInput } from '@apm/planning';
 import { buildRadarItems } from '@apm/radar';
 import { AREA_KEYS, neverHadPlan, toAreaKey, type ActionRecord, type AutonomyLevel, type OperatingModeKey, type SubscriptionEntitlement } from '@apm/domain';
-import { autonomyLabels, BILLING_PRODUCTS, capabilitiesForPlan, COACH_ADULTS_ONLY_MISTAKE_LINE, COACH_ADULTS_ONLY_REPLY, COACH_AI_DISCLOSURE_LINE, COACH_BILLING_PRODUCTS, COACH_BUNDLE_PRICE, COACH_LIVE_NOTICE_VERSION, coachPlanCatalog, COACH_MEDIA_LIMITS, COACH_PERSONA_IDS, COACH_REVENUECAT_CONFIG, coachSessionDisclosure, formatUsdCents, PLAN_PRICES, REVENUECAT_CONFIG, VIRTUAL_COACH_ADDON_PRICE, type CoachPersonaId, type PaidPlan, forbiddenStandingActions, localMoment, maxAutonomyForPlan, planHasCapability, planPriceLabels, productPlanPolicies, standingActionClasses, STANDING_RULE_MAX_DAYS, validateStandingConstraints, type ActionDomain, type ProductPlan } from '@apm/policy';
+import { autonomyLabels, BILLING_PRODUCTS, capabilitiesForPlan, COACH_AI_DISCLOSURE_LINE, COACH_BILLING_PRODUCTS, COACH_BUNDLE_PRICE, COACH_LIVE_NOTICE_VERSION, coachPlanCatalog, COACH_MEDIA_LIMITS, COACH_PERSONA_IDS, COACH_REVENUECAT_CONFIG, coachSessionDisclosure, formatUsdCents, PLAN_PRICES, REVENUECAT_CONFIG, VIRTUAL_COACH_ADDON_PRICE, type CoachPersonaId, type PaidPlan, forbiddenStandingActions, localMoment, maxAutonomyForPlan, planHasCapability, planPriceLabels, productPlanPolicies, standingActionClasses, STANDING_RULE_MAX_DAYS, validateStandingConstraints, type ActionDomain, type ProductPlan } from '@apm/policy';
 import { authenticateRequest, devBypassMisconfigured, verifyAccessToken } from './auth';
-import { AccountStopped, AccountStopUnknown, accountStoppedBody, accountStopView, carryAccountStop, myAccountStop, recordAgeSignal, recordParentOff, STOP_OPEN_ROUTES, STOP_UNKNOWN_BODY, type AccountStopWrite } from './accountStop';
+import { AccountStopped, AccountStopUnknown, accountStopCalls, accountStoppedBody, accountStopView, carryAccountStop, myAccountStop, recordAgeSignal, recordParentOff, stopAllows, STOP_OPEN_ROUTES, STOP_UNKNOWN_BODY, type AccountStopWrite } from './accountStop';
 import { claimIntakeInstall, deleteAuthUser, finishIntakeInstall, getIntakeDraft, hasServiceCredential, mergeAnonymousDraft, saveIntakeDraft } from './intakeRepository';
 import { synthesizeIntake } from './intakeSynthesis';
 import { AGE_GATE_OPEN_ROUTES, AGE_REQUIRED_BODY, AgeConfirmationRequired, ageConfirmed, carryConsents, CONSUMER_HEALTH_POLICY_VERSION, getConsentState, HEALTH_REQUIRED_BODY, healthConsentActive, recordConsent, withoutHealthData } from './consent';
@@ -54,7 +54,7 @@ import { completeConnectorFlow, connectorCallback, connectorConfigStop, connecto
 import { clearDeviceCalendar, syncCloudCalendar, syncDeviceCalendar } from './connectors/calendar';
 import { syncEmailSignals } from './connectors/email';
 import { emailActionsEnabled, mailReadEnabled } from './features';
-import { closeCoachingSession, coach, saidMinorBefore } from './coaching';
+import { closeCoachingSession, coach } from './coaching';
 import { createDynamicClip, getDynamicClipForUser, handleAvatarWebhook, serializeDynamicClip } from './avatar';
 import { synthesizeVoiceNote } from './voice';
 import { acceptLiveNotice, endLiveCall, handleElevenLabsWebhook, handleTavusWebhook, liveNoticeAccepted, startLiveCall } from './coach/liveCalls';
@@ -637,10 +637,11 @@ async function requireUser(c: any) {
   // The local dev bypass (development only, auth.ts) has no real session to look either up with.
   if (user.accessToken === 'apm-dev-bypass') return user;
   // The account stop (migration 0138): read fresh on every request, before anything else. A
-  // stopped account keeps only STOP_OPEN_ROUTES, and a read that fails refuses.
-  if (!STOP_OPEN_ROUTES.has(`${c.req.method} ${c.req.routePath}`)) {
+  // stopped account keeps only what stopAllows names, and a read that fails refuses.
+  const route = `${c.req.method} ${c.req.routePath}`;
+  if (!STOP_OPEN_ROUTES.has(route)) {
     const stop = await myAccountStop(c.env as ApiEnv, user.accessToken);
-    if (stop.stopped) throw new AccountStopped(stop);
+    if (!stopAllows(stop, route)) throw new AccountStopped(stop);
   }
   // 18+ (migration 0093): every account route refuses until the confirmation is on file.
   if (!AGE_GATE_OPEN_ROUTES.has(c.req.routePath) && !(await ageConfirmed(c.env as ApiEnv, user))) {
@@ -651,11 +652,15 @@ async function requireUser(c: any) {
 
 /** A stop that was just written: hang up the person's open coach calls, then answer. */
 async function endCallsAndAnswer(c: any, userId: string, written: AccountStopWrite) {
-  for (const callId of written.liveCallIds) {
-    await endLiveCall({ env: c.env, userId, callId })
+  await endStoppedCalls(c.env as ApiEnv, userId, written.liveCallIds);
+  return c.json(accountStopView(written.stop));
+}
+
+async function endStoppedCalls(env: ApiEnv, userId: string, callIds: string[]): Promise<void> {
+  for (const callId of callIds) {
+    await endLiveCall({ env, userId, callId })
       .catch((error: unknown) => console.error('APM stopped account call not ended', { callId, message: error instanceof Error ? error.message : String(error) }));
   }
-  return c.json(accountStopView(written.stop));
 }
 
 /** A user-actor audit row, written by the Worker through the service-role allow-list (0043). */
@@ -2150,13 +2155,21 @@ async function coachTurnRoute(c: any, helpKey: string): Promise<Response> {
     personaId: effectivePersonaId,
   });
   let today: Awaited<ReturnType<typeof buildUserState>> | undefined;
-  if (turn.modeRequest) {
+  // Said to be under 18 in chat: the whole account is stopped now (accountStop.ts). Hang up any
+  // open call; the reply with the help lines goes out either way, and nothing else is done or counted.
+  if (reply.adultsOnly) {
+    await accountStopCalls(c.env, user.id)
+      .then((written) => endStoppedCalls(c.env, user.id, written.liveCallIds))
+      .catch((error: unknown) => console.error('APM stopped account calls not read', error instanceof Error ? error.name : 'error'));
+  }
+  if (turn.modeRequest && !reply.adultsOnly) {
     // Deep Work ended early / Executive Review closed: the same deterministic
     // transition rules apply, and the client gets the rebuilt Today with it.
     const changed = await changeMode(c.env, user.accessToken, user.id, turn.modeRequest);
     if (changed.ok) today = await stateWithPlanProposals(c.env, user.accessToken, user.id);
   }
-  await recordAnalyticsEvent(c.env, user.accessToken, user.id, 'coaching_turn', { mode: reply.mode, phase: reply.phase, engine: reply.engine, step: reply.step });
+  // The age never reaches analytics: a stopped account's turn is not counted at all.
+  if (!reply.adultsOnly) await recordAnalyticsEvent(c.env, user.accessToken, user.id, 'coaching_turn', { mode: reply.mode, phase: reply.phase, engine: reply.engine, step: reply.step });
   const voiceNoteUrl = parsed.data.voiceNote && reply.step !== 'safety_stop' && !reply.adultsOnly && reply.turnId && effectivePersonaId
     ? `/v1/apm/coach/turns/${reply.turnId}/audio?personaId=${encodeURIComponent(effectivePersonaId)}`
     : null;
@@ -2603,8 +2616,6 @@ app.post('/v1/apm/coach/live/start', async (c) => {
     purpose: z.enum(['coaching', 'plan_year']).optional(),
   }).strict().safeParse((await c.req.json().catch(() => ({}))) ?? {});
   if (!parsed.success) return c.json({ error: 'invalid_request' }, 400);
-
-  if (await saidMinorBefore(c.env, user.accessToken, user.id)) return c.json({ error: 'adults_only', message: `${COACH_ADULTS_ONLY_REPLY}\n${COACH_ADULTS_ONLY_MISTAKE_LINE}` }, 403);
   const state = await buildUserState(c.env, user.accessToken, user.id);
   const coachAccess = await fetchCoachAccessSummary(c.env, user.accessToken, user.id, state.graph.entitlement);
   try {

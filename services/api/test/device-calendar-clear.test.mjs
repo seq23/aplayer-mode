@@ -30,6 +30,7 @@ async function call(body, authorization = 'Bearer user-jwt') {
   globalThis.fetch = async (url, init = {}) => {
     const href = String(url); const headers = new Headers(init.headers);
     if (href.endsWith('/auth/v1/user')) return headers.get('authorization') === 'Bearer user-jwt' ? json({ id: USER }) : json({}, 401);
+    if (href.includes('/rpc/apm_my_account_stop')) return json([]);
     if (href.includes('/rpc/apm_my_consents')) return json({ ageConfirmedAt: '2026-10-08T00:00:00Z', healthData: null });
     if ((init.method ?? 'GET') === 'DELETE') { deletes.push({ href, auth: headers.get('authorization') }); return new Response(null, { status: 204 }); }
     return json([]);
