@@ -321,15 +321,16 @@ async function saidMinorBefore(env: ApiEnv, accessToken: string, userId: string)
 }
 
 /** Kept with the account and time, never the words. This reply stops either way. */
-async function rememberSaidMinor(env: ApiEnv, userId: string): Promise<void> {
+export async function rememberSaidMinor(env: ApiEnv, userId: string): Promise<boolean> {
   for (let attempt = 1; attempt <= 2; attempt += 1) {
     try {
       await serviceRpc(env, 'apm_service_coach_record_said_minor', { p_user_id: userId });
-      return;
+      return true;
     } catch (error) {
       if (attempt === 2) console.error('APM under-18 flag not saved', { message: error instanceof Error ? error.message : String(error) });
     }
   }
+  return false;
 }
 
 /** The calendar day where the person is; UTC when their timezone is missing or unreadable. */

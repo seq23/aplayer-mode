@@ -5,6 +5,8 @@ import { coachCallOpenCapMicroUsd, NOBODY_PAYING } from '../env';
 import { payingVoiceMembers } from './voiceCap';
 import { serviceRpc } from '../db';
 import { coachSpokeHelp, recordHelpShown } from './helpRecord';
+import { readSpokenAge } from './spokenAge';
+import { accountStopCalls } from '../accountStop';
 import { claimCoachMediaCall } from '../paidCalls';
 import { ensureMonthlyLiveAllowance } from '../voice';
 import {
@@ -464,6 +466,23 @@ async function recordSpokenHelp(env: ApiEnv, call: StoredLiveCall, transcript: u
   return recordHelpShown(env, call.userId, { level: 'crisis', signals: ['live_call_spoken_help'] }, { type: 'live_voice_call', id: call.callId }, { helpKey: `call:${call.callId}` });
 }
 
+/**
+ * The age read on a call's transcript. Under 18 stops the account and ends any other call it has
+ * open; this one is over and is settled by its own callback. False asks for a resend.
+ */
+async function stopIfSpokenMinor(env: ApiEnv, call: StoredLiveCall, transcript: unknown, fetcher: typeof fetch): Promise<boolean> {
+  const age = await readSpokenAge(env, call.userId, transcript);
+  if (age !== 'under_18') return age === 'no';
+  try {
+    const { liveCallIds } = await accountStopCalls(env, call.userId);
+    for (const callId of liveCallIds.filter((id) => id !== call.callId)) await endLiveCall({ env, userId: call.userId, callId, fetcher });
+  } catch (error) {
+    console.error('APM stopped account call not ended', { message: error instanceof Error ? error.message : String(error) });
+    return false;
+  }
+  return true;
+}
+
 /** Tavus callback: verified, then the call is settled from the vendor's API (never the callback body's numbers). */
 export async function handleTavusWebhook(env: ApiEnv, request: Request, fetcher: typeof fetch = fetch): Promise<{ status: 200 | 202 | 400 | 401 | 503; body: Record<string, unknown> }> {
   if (!env.TAVUS_WEBHOOK_SECRET || env.TAVUS_WEBHOOK_SECRET.length < 32) return { status: 503, body: { error: 'webhook_not_configured' } };
@@ -477,8 +496,9 @@ export async function handleTavusWebhook(env: ApiEnv, request: Request, fetcher:
   if (event.event_type === 'application.transcription_ready' && typeof event.conversation_id === 'string') {
     const spoken = await serviceRpc<StoredLiveCall | null>(env, 'apm_service_coach_get_live_call_by_session', { p_provider: 'tavus', p_provider_session_id: event.conversation_id });
     if (!spoken || !spoken.callId) return { status: 200, body: { ok: true, ignored: true } };
-    return (await recordSpokenHelp(env, spoken, event.properties?.transcript))
-      ? { status: 200, body: { ok: true } } : { status: 503, body: { error: 'not_recorded' } };
+    const recorded = await recordSpokenHelp(env, spoken, event.properties?.transcript);
+    const aged = await stopIfSpokenMinor(env, spoken, event.properties?.transcript, fetcher);
+    return recorded && aged ? { status: 200, body: { ok: true } } : { status: 503, body: { error: 'not_recorded' } };
   }
   if (event.event_type !== 'system.shutdown' || typeof event.conversation_id !== 'string') return { status: 200, body: { ok: true, ignored: true } };
   const call = await serviceRpc<StoredLiveCall | null>(env, 'apm_service_coach_get_live_call_by_session', { p_provider: 'tavus', p_provider_session_id: event.conversation_id });
@@ -492,7 +512,7 @@ export async function handleTavusWebhook(env: ApiEnv, request: Request, fetcher:
  * HMAC signature (and a 30-minute timestamp window), then settled from the signed length.
  * The person is charged at most what they reserved; the cap books what ElevenLabs bills.
  */
-export async function handleElevenLabsWebhook(env: ApiEnv, request: Request, nowMs: number = Date.now()): Promise<{ status: 200 | 202 | 400 | 401 | 503; body: Record<string, unknown> }> {
+export async function handleElevenLabsWebhook(env: ApiEnv, request: Request, nowMs: number = Date.now(), fetcher: typeof fetch = fetch): Promise<{ status: 200 | 202 | 400 | 401 | 503; body: Record<string, unknown> }> {
   if (!env.ELEVENLABS_WEBHOOK_SECRET || env.ELEVENLABS_WEBHOOK_SECRET.length < 20) return { status: 503, body: { error: 'webhook_not_configured' } };
   const raw = await request.text();
   if (raw.length > 2_000_000) return { status: 400, body: { error: 'too_large' } };
@@ -506,15 +526,19 @@ export async function handleElevenLabsWebhook(env: ApiEnv, request: Request, now
   if (!call || !call.callId) return { status: 200, body: { ok: true, ignored: true } };
   // Before the settled check: the transcript can arrive after the hang-up has already settled the call.
   const recorded = await recordSpokenHelp(env, call, event.data.transcript);
-  if (call.status === 'settled') return recorded ? { status: 200, body: { ok: true, settled: true, replayed: true } } : { status: 503, body: { error: 'not_recorded' } };
+  if (call.status === 'settled') {
+    const aged = await stopIfSpokenMinor(env, call, event.data.transcript, fetcher);
+    return recorded && aged ? { status: 200, body: { ok: true, settled: true, replayed: true } } : { status: 503, body: { error: 'not_recorded' } };
+  }
   const provider = liveCallProviderById('elevenlabs');
   const seconds = Number(event.data.metadata?.call_duration_secs);
   if (!provider || !Number.isFinite(seconds) || seconds < 0) return { status: 400, body: { error: 'invalid_request' } };
   const billed = Math.ceil(seconds);
   const rate = provider.microUsdPerSecond * (event.data.metadata?.charging?.is_burst === true ? ELEVENLABS_BURST_MULTIPLIER : 1);
   await settleCall(env, call.callId, Math.min(billed, call.reservedSeconds), billed, billed * rate, 'webhook');
-  // The call is settled either way; a failed record asks the vendor to send it again.
-  return recorded ? { status: 200, body: { ok: true, settled: true } } : { status: 503, body: { error: 'not_recorded' } };
+  // The call is settled either way; a failed record or age read asks the vendor to send it again.
+  const aged = await stopIfSpokenMinor(env, call, event.data.transcript, fetcher);
+  return recorded && aged ? { status: 200, body: { ok: true, settled: true } } : { status: 503, body: { error: 'not_recorded' } };
 }
 
 /** Cron (every 15 minutes): end and settle every call past its own limit. */

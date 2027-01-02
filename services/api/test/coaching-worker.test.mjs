@@ -63,7 +63,7 @@ function harness({ routeStatus = 'candidate', modelText, session, writerAge, sai
     audits: [],
     openrouterCalls: [],
     saidMinor: [],
-    // The account's row in coach_said_minor: support deletes it to clear a mistake (RUNBOOK.md).
+    // The account's row in coach_said_minor: support clears it with apm_support_reopen_account (RUNBOOK.md).
     marked: saidMinor,
   };
   const original = globalThis.fetch;

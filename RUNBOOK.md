@@ -29,13 +29,16 @@ The one review account (`appreview@aplayermode.com`, `APP_REVIEW_EMAIL` in `serv
 
 ## A person marked under 18 by mistake
 
-A chat message that reads as "I am under 18" marks the account: chat and live calls stop for good. The reply gives support@aplayermode.com. Only support clears a mark, never the person in chat.
+An account stops (no chat, calls, plans or scheduled work) when it says it is under 18 in chat or on a live call, when the phone's app store reports an age under 18, or when a parent turns the account off. The reply gives support@aplayermode.com. Only support reopens it, never the person in chat; a store stop is also lifted when that same store is asked again and answers 18 or older. A crisis message is still answered, and deleting the account and asking for a copy of the data still work.
 
 1. Confirm the account: the request comes from that account's own email address.
-2. In the Supabase SQL editor (project `klzbnchgoqmnwsgolwoe`), delete its one row, with their address in place of `ADDRESS`:
-   `delete from public.coach_said_minor where user_id = (select id from auth.users where lower(email) = lower('ADDRESS'));`
-   It must report 1 row. 0 means that address has no mark: check the address; change nothing else.
-3. Reply: tell them to open the coach and tap **Start a new session**. The yearly help count keeps its number.
+2. Ask one question: "Are you the account holder, and 18 or older?" Never ask for ID, a birth date or a photo.
+3. On a yes, in the Supabase SQL editor (project `klzbnchgoqmnwsgolwoe`), with their address and a short reason (no personal details):
+   `select public.apm_support_reopen_account('ADDRESS', 'reason');`
+   `reopened` clears every stop on that address. `not_stopped` or `no_account`: check the address; change nothing else. The API cannot call this; only the SQL editor can.
+4. Reply: tell them to close the app, open it again, and in the coach tap **Start a new session**. The yearly help count keeps its number.
+
+A later statement or store answer stops the account again.
 
 ## Named stops
 
