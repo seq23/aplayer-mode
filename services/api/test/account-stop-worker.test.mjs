@@ -64,6 +64,11 @@ function backend({ row = OPEN_ROW, down = [], openCalls = [] } = {}) {
     if (href.endsWith('/rpc/apm_service_account_stop_state')) return json({ ...row, live_call_ids: openCalls });
     if (href.includes('/rest/v1/coach_said_minor?')) return json(row.chat_said_minor ? [{ user_id: USER }] : []);
     if (method === 'HEAD') return new Response(null, { status: 206, headers: { 'content-range': '0-0/0' } });
+    // The 18+ gate on the coach routes: this account confirmed its age before it said otherwise.
+    if (href.endsWith('/rpc/apm_my_consents')) return json({ ageConfirmedAt: '2026-10-08T00:00:00Z', healthData: null });
+    if (method === 'POST' && href.includes('/rest/v1/coaching_sessions')) {
+      return json([{ id: '00000000-0000-4000-8000-0000000000d4', user_id: USER, mode: 'normal', status: 'open', phase: 'exploring', turn_count: 0, questions_asked: 0, deeper_rounds: 0, engine: 'scripted' }]);
+    }
     return json([]);
   };
   return { seen, restore: () => { globalThis.fetch = original; } };
@@ -150,7 +155,7 @@ test('an account marked under 18 in chat has its open call hung up by the chat r
   try {
     const response = await quiet(() => send('POST', '/v1/apm/coach', { message: 'help me plan my week' }));
     assert.equal(response.status, 200);
-    assert.equal((await response.json()).reply.adultsOnly, true);
+    assert.equal((await response.json()).adultsOnly, true);
     const read = m.seen.filter((call) => call.href.endsWith('/rpc/apm_service_coach_get_live_call')).map((call) => JSON.parse(call.body).p_call_id);
     assert.deepEqual(read, ['open-call-1']);
   } finally { m.restore(); }
