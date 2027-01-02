@@ -269,7 +269,7 @@ export async function sendOwnerAlert(env: ApiEnv, key: string, email: { subject:
 export async function alertVoiceCapUnreadable(env: ApiEnv, now: Date, fetcher: typeof fetch = fetch): Promise<void> {
   console.error('NAMED STOP [VOICE_CAP_UNREADABLE]', { message: 'paying_members_unread_at_call_start' });
   if (runtimeEnvironment() !== 'production') return;
-  await send(env, `apm-voice-cap/unreadable/${now.toISOString().slice(0, 10)}`, VOICE_CAP_UNREADABLE_EMAIL, fetcher);
+  await sendOwnerAlert(env, `apm-voice-cap/unreadable/${now.toISOString().slice(0, 10)}`, VOICE_CAP_UNREADABLE_EMAIL, fetcher);
 }
 
 async function readStatus(env: ApiEnv): Promise<VoiceCapStatus> {

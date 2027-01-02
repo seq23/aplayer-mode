@@ -133,3 +133,18 @@ test('an unfinished age check is kept once, cleared when the call is read, and o
   await h.admin('delete from auth.users where id = $1', [id]);
   assert.deepEqual(await followUps(id), [], 'and goes with the account');
 });
+
+test('reopening an account drops its unsaved mark, so re-marking from the rows cannot stop the adult again', async () => {
+  const { id, email } = await person();
+  const other = await person();
+  await saidMinor(id);
+  await followUp(id, 'mark_unsaved');
+  await followUp(id, 'call_unread', 'call-a');
+  await followUp(other.id, 'mark_unsaved');
+  assert.equal(await reopen(email), 'reopened');
+  assert.deepEqual(await followUps(id), [{ kind: 'call_unread', call_id: 'call-a' }]);
+  assert.equal((await followUps(other.id)).length, 1);
+  // The mark never saved at all: nothing is stopped, and the row still goes.
+  assert.equal(await reopen(other.email), 'not_stopped');
+  assert.deepEqual(await followUps(other.id), []);
+});

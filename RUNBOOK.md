@@ -35,7 +35,7 @@ An account stops (no chat, calls, plans or scheduled work) when it says it is un
 2. Ask one question: "Are you the account holder, and 18 or older?" Never ask for ID, a birth date or a photo.
 3. On a yes, in the Supabase SQL editor (project `klzbnchgoqmnwsgolwoe`), with their address and a short reason (no personal details):
    `select public.apm_support_reopen_account('ADDRESS', 'reason');`
-   `reopened` clears every stop on that address. `not_stopped` or `no_account`: check the address; change nothing else. The API cannot call this; only the SQL editor can.
+   `reopened` clears every stop on that address. It also removes that address's `mark_unsaved` follow-up rows, whatever it answers, so nothing re-marks the adult. `not_stopped` or `no_account`: check the address; change nothing else. The API cannot call this; only the SQL editor can.
 4. Reply: tell them to close the app, open it again, and in the coach tap **Start a new session**. The yearly help count keeps its number.
 
 A later statement or store answer stops the account again.

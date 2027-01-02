@@ -201,6 +201,8 @@ begin
   if p_reason is null or char_length(btrim(p_reason)) = 0 then return 'reason_required'; end if;
   select array_agg(u.id) into v_ids from auth.users u where lower(u.email) = lower(btrim(p_email));
   if v_ids is null then return 'no_account'; end if;
+  -- The RUNBOOK re-marks from these rows, so one left behind would stop the adult again.
+  delete from private.age_follow_ups f where f.user_id = any(v_ids) and f.kind = 'mark_unsaved';
   with said as (
     delete from public.coach_said_minor m where m.user_id = any(v_ids) returning m.user_id
   ), cleared as (
