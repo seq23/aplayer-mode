@@ -54,7 +54,7 @@ const routeRow = (status) => ({
   approved_for_highly_sensitive: false, quality_score: 90, reliability_score: 90, latency_score: 90, last_policy_reviewed_at: '2026-10-06T00:00:00Z', last_eval_run_at: '2026-10-06T00:00:00Z',
 });
 
-function harness({ routeStatus = 'candidate', modelText, session, writerAge, saidMinor = false, minorRead = 'ok', minorWrite = 'ok', audit = 'ok' } = {}) {
+function harness({ routeStatus = 'candidate', modelText, session, writerAge, saidMinor = false, minorRead = 'ok', minorWrite = 'ok', audit = 'ok', ageAnswer = 'not_said', modelDown = false, usedToday = 0 } = {}) {
   const db = {
     session: session ?? null,
     userTurns: [],
@@ -62,6 +62,7 @@ function harness({ routeStatus = 'candidate', modelText, session, writerAge, sai
     patches: [],
     audits: [],
     openrouterCalls: [],
+    followUps: [],
     saidMinor: [],
     // The account's row in coach_said_minor: support clears it with apm_support_reopen_account (RUNBOOK.md).
     marked: saidMinor,
@@ -74,6 +75,11 @@ function harness({ routeStatus = 'candidate', modelText, session, writerAge, sai
     const json = (value, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } });
     if (href.startsWith('https://openrouter.ai/')) {
       db.openrouterCalls.push(body);
+      if (modelDown) return json({ error: 'down' }, 503);
+      // The age-only read of the sentences that may be sent has its own answer shape.
+      if (body.response_format?.json_schema?.name === 'apm_spoken_age') {
+        return json({ choices: [{ message: { content: JSON.stringify({ writerAge: ageAnswer }) } }], usage: {} });
+      }
       return json({ choices: [{ message: { content: JSON.stringify({ text: modelText, nextMove: null, ...(writerAge ? { writerAge } : {}) }) } }], usage: {} });
     }
     const path = href.replace(baseEnv.SUPABASE_URL, '');
@@ -108,6 +114,10 @@ function harness({ routeStatus = 'candidate', modelText, session, writerAge, sai
       return minorWrite === 'down' ? json({ message: 'down' }, 503) : new Response(null, { status: 204 });
     }
     if (path.startsWith('/rest/v1/model_routes')) return json([routeRow(routeStatus)]);
+    if (path === '/rest/v1/rpc/apm_service_age_follow_up') {
+      db.followUps.push(body);
+      return new Response(null, { status: 204 });
+    }
     if (path.startsWith('/rest/v1/audit_events')) throw new Error('0043: the Worker never writes audit_events directly');
     if (path === '/rest/v1/rpc/apm_service_record_audit') {
       if (audit === 'hang') return new Promise(() => {});
@@ -118,7 +128,7 @@ function harness({ routeStatus = 'candidate', modelText, session, writerAge, sai
       return new Response(null, { status: 204 });
     }
     if (path.startsWith('/rest/v1/rpc/apm_ai_cost_microusd_since')) return new Response('0', { status: 200, headers: { 'content-type': 'application/json' } }); // this month's AI cost: none yet
-    if (path.startsWith('/rest/v1/ai_usage_events') && method === 'HEAD') return new Response(null, { status: 206, headers: { 'content-range': '0-0/0' } });
+    if (path.startsWith('/rest/v1/ai_usage_events') && method === 'HEAD') return new Response(null, { status: 206, headers: { 'content-range': `0-0/${usedToday}` } });
     if (path.startsWith('/rest/v1/ai_usage_events')) return new Response(null, { status: 201 });
     throw new Error(`unexpected ${method} ${path}`);
   };
@@ -473,4 +483,74 @@ test('the not-therapy note, which names 988, is recorded too', async () => {
     const shown = h.db.audits.filter((a) => a.event_type === 'coaching.safety_stop');
     assert.deepEqual(shown.map((a) => a.metadata.level), ['therapy_scope']);
   } finally { h.restore(); }
+});
+
+// An age said beside health or money words: the words still go to no model, and an age that was not
+// read is kept as a follow-up, as it is on a call.
+const UNREAD = [{ p_user_id: USER, p_kind: 'call_unread', p_call_id: `chat:${SESSION}`, p_done: false }];
+const sentToModel = (h) => JSON.stringify(h.db.openrouterCalls);
+
+async function chat(options, message) {
+  const h = approved(options);
+  const { error, warn, log } = console;
+  const logged = [];
+  console.error = console.warn = console.log = (...args) => { logged.push(args); };
+  try {
+    const { reply } = await call(keyed, { message });
+    return { db: h.db, reply, logged: JSON.stringify(logged) };
+  } finally { Object.assign(console, { error, warn, log }); h.restore(); }
+}
+
+test('an age in the same sentence as a health word is recorded as not read, and the words go nowhere', async () => {
+  const { db, reply, logged } = await chat({}, 'I\u2019m 16 and was diagnosed with ADHD');
+  assert.deepEqual(db.followUps, UNREAD);
+  assert.equal(reply.adultsOnly, undefined);
+  assert.equal(reply.engine, 'scripted');
+  assert.doesNotMatch(sentToModel(db), /ADHD|diagnos/i);
+  assert.doesNotMatch(logged + JSON.stringify([db.followUps, db.audits]), /ADHD|diagnos/i);
+});
+
+test('an age in its own sentence beside a money or health one is still read, and stops the account', async () => {
+  const { db, reply } = await chat({ ageAnswer: 'writer_under_18' }, 'I am 16. I was diagnosed with ADHD.');
+  assert.equal(reply.adultsOnly, true);
+  assert.deepEqual(db.saidMinor, [{ p_user_id: USER }]);
+  assert.ok(db.openrouterCalls.length > 0);
+  assert.doesNotMatch(sentToModel(db), /ADHD|diagnos/i);
+});
+
+test('the reply still stops when the under-18 mark cannot be saved on that read', async () => {
+  const { db, reply } = await chat({ ageAnswer: 'writer_under_18', minorWrite: 'down' }, 'I am 16. I was diagnosed with ADHD.');
+  assert.equal(reply.adultsOnly, true);
+  assert.deepEqual(db.followUps.map((row) => row.p_kind), ['mark_unsaved', 'mark_unsaved']);
+});
+
+test('an adult talking about a child beside a health word is not stopped', async () => {
+  for (const message of ['my son is 16 and has ADHD', 'My son is 16. He has ADHD.']) {
+    const { db, reply } = await chat({ ageAnswer: 'other_person' }, message);
+    assert.equal(reply.adultsOnly, undefined, message);
+    assert.deepEqual(db.saidMinor, [], message);
+    assert.doesNotMatch(sentToModel(db), /ADHD/, message);
+  }
+});
+
+test('a model that is down, a used-up day or an answer with no age leaves the age recorded as not read', async () => {
+  for (const [name, options, calls] of [['down', { modelDown: true }, 1], ['used up', { usedToday: 10_000 }, 0], ['no age answered', {}, 1]]) {
+    const { db, reply } = await chat(options, 'I am 16 and stuck on my training');
+    assert.deepEqual(db.followUps, UNREAD, name);
+    assert.equal(reply.adultsOnly, undefined, name);
+    // No second call after a failed one: nothing is spent past the person's own limit.
+    assert.equal(db.openrouterCalls.length, calls, name);
+  }
+});
+
+test('a read age leaves no follow-up', async () => {
+  const { db } = await chat({ writerAge: 'not_said' }, 'I am stuck on my training');
+  assert.deepEqual(db.followUps, []);
+});
+
+test('a stopped account stays stopped: no model is asked and nothing new is recorded', async () => {
+  const { db, reply } = await chat({ saidMinor: true }, 'I was diagnosed with ADHD');
+  assert.equal(reply.adultsOnly, true);
+  assert.equal(db.openrouterCalls.length, 0);
+  assert.deepEqual(db.followUps, []);
 });
