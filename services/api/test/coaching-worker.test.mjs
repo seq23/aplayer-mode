@@ -488,7 +488,7 @@ test('the not-therapy note, which names 988, is recorded too', async () => {
 // An age said beside health or money words: the words still go to no model, and an age that was not
 // read is kept as a follow-up, as it is on a call.
 const UNREAD = [{ p_user_id: USER, p_kind: 'call_unread', p_call_id: `chat:${SESSION}`, p_done: false }];
-const sentToModel = (h) => JSON.stringify(h.db.openrouterCalls);
+const sentToModel = (db) => JSON.stringify(db.openrouterCalls);
 
 async function chat(options, message) {
   const h = approved(options);
@@ -513,7 +513,8 @@ test('an age in the same sentence as a health word is recorded as not read, and 
 test('an age in its own sentence beside a money or health one is still read, and stops the account', async () => {
   const { db, reply } = await chat({ ageAnswer: 'writer_under_18' }, 'I am 16. I was diagnosed with ADHD.');
   assert.equal(reply.adultsOnly, true);
-  assert.deepEqual(db.saidMinor, [{ p_user_id: USER }]);
+  // Marked by the read and again by the turn; the insert is on conflict do nothing.
+  assert.deepEqual(db.saidMinor, [{ p_user_id: USER }, { p_user_id: USER }]);
   assert.ok(db.openrouterCalls.length > 0);
   assert.doesNotMatch(sentToModel(db), /ADHD|diagnos/i);
 });
