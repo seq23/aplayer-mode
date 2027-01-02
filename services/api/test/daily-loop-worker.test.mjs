@@ -65,6 +65,7 @@ function harness({ installed = true, rpcErrors = {}, tracks = [], os = {} } = {}
     const json = (value, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } });
     const rpc = path.match(/^\/rest\/v1\/rpc\/([a-z0-9_]+)/)?.[1];
     // 0093: 18+ confirmed; the health-data consent is granted unless a test withdraws it.
+    if (rpc === 'apm_my_account_stop') return json([]);
     if (rpc === 'apm_my_consents') return json({ ageConfirmedAt: '2026-10-08T00:00:00Z', healthData: store.healthConsent === false ? { decision: 'withdrawn', recordedAt: '2026-10-08T00:00:00Z', policyVersion: '2026-10-08' } : { decision: 'granted', recordedAt: '2026-10-08T00:00:00Z', policyVersion: '2026-10-08' } });
     if (rpc === 'apm_service_record_audit') {
       // Audits go through the service-role allow-list, with the server-only key.

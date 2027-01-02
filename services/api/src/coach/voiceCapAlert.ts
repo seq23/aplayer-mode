@@ -241,7 +241,7 @@ export const VOICE_BALANCE_UNREADABLE_EMAIL = {
   text: "The check on the ElevenLabs balance couldn't read it, so it cannot say whether the balance covers what the voice limit allows. The Worker logs have the reason under NAMED STOP [VOICE_BALANCE_UNREADABLE].",
 };
 
-async function send(env: ApiEnv, key: string, email: { subject: string; text: string }, fetcher: typeof fetch): Promise<boolean> {
+export async function sendOwnerAlert(env: ApiEnv, key: string, email: { subject: string; text: string }, fetcher: typeof fetch): Promise<boolean> {
   if (!env.RESEND_API_KEY) {
     console.error('NAMED STOP [VOICE_CAP_ALERT_NOT_SENT]', { key, message: 'no_email_key' });
     return false;
@@ -269,7 +269,7 @@ async function send(env: ApiEnv, key: string, email: { subject: string; text: st
 export async function alertVoiceCapUnreadable(env: ApiEnv, now: Date, fetcher: typeof fetch = fetch): Promise<void> {
   console.error('NAMED STOP [VOICE_CAP_UNREADABLE]', { message: 'paying_members_unread_at_call_start' });
   if (runtimeEnvironment() !== 'production') return;
-  await send(env, `apm-voice-cap/unreadable/${now.toISOString().slice(0, 10)}`, VOICE_CAP_UNREADABLE_EMAIL, fetcher);
+  await sendOwnerAlert(env, `apm-voice-cap/unreadable/${now.toISOString().slice(0, 10)}`, VOICE_CAP_UNREADABLE_EMAIL, fetcher);
 }
 
 async function readStatus(env: ApiEnv): Promise<VoiceCapStatus> {
@@ -300,7 +300,7 @@ export async function runVoiceCapAlert(env: ApiEnv, now: Date, fetcher: typeof f
   } catch (error) {
     console.error('NAMED STOP [VOICE_CAP_UNREADABLE]', { message: error instanceof Error ? error.message : String(error) });
     result.status = 'unreadable';
-    const sent = await send(env, `apm-voice-cap/unreadable/${today}`, VOICE_CAP_UNREADABLE_EMAIL, fetcher);
+    const sent = await sendOwnerAlert(env, `apm-voice-cap/unreadable/${today}`, VOICE_CAP_UNREADABLE_EMAIL, fetcher);
     (sent ? result.emailed : result.failed).push('unreadable');
     return result;
   }
@@ -311,7 +311,7 @@ export async function runVoiceCapAlert(env: ApiEnv, now: Date, fetcher: typeof f
   const balance = account?.microUsd ?? null;
   const overageOn = account?.overageOn ?? null;
   if (balance === null) {
-    const sent = await send(env, `apm-voice-cap/balance-unreadable/${today}`, VOICE_BALANCE_UNREADABLE_EMAIL, fetcher);
+    const sent = await sendOwnerAlert(env, `apm-voice-cap/balance-unreadable/${today}`, VOICE_BALANCE_UNREADABLE_EMAIL, fetcher);
     (sent ? result.emailed : result.failed).push('unreadable');
   }
   const rate = liveCallProviderById('elevenlabs')!.microUsdPerSecond;
@@ -333,7 +333,7 @@ export async function runVoiceCapAlert(env: ApiEnv, now: Date, fetcher: typeof f
   const due = low.filter((level) => !status.sent.includes(level));
   // Sent first, marked after: a failed send is tried again, never recorded as told.
   const tell = async (levels: VoiceCapLevel[], email: { subject: string; text: string }) => {
-    if (!(await send(env, `apm-voice-cap/${levels.join('+')}/${today}/${status.rearmed}`, email, fetcher))) {
+    if (!(await sendOwnerAlert(env, `apm-voice-cap/${levels.join('+')}/${today}/${status.rearmed}`, email, fetcher))) {
       result.failed.push(...levels);
       return;
     }

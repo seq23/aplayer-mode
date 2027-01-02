@@ -6,6 +6,7 @@ import { getModeState } from './modeRepository';
 import { reconcileModeState, type ModeState } from './coach/modes';
 import { todayLoopState, reconcilePillarRebuilds } from './dailyLoop';
 import { inQuietHours, sendExpoPush } from './push';
+import { accountIsStopped } from './accountStop';
 
 /**
  * BHPC Part V "auto-deliver the Morning Trigger": a Cloudflare Cron Trigger runs this
@@ -72,6 +73,8 @@ export async function runMorningTrigger(env: ApiEnv, now: Date = new Date(), lim
   for (const candidate of candidates) {
     result.considered += 1;
     try {
+      // A stopped account gets no agenda and no notification; a stop that cannot be read is a failure, not a send.
+      if (await accountIsStopped(env, candidate.user_id)) { result.suppressed += 1; continue; }
       const { outcome, printed } = await deliverMorningTrigger(env, candidate, now);
       result[outcome] += 1;
       if (printed) result.printed += 1;

@@ -143,6 +143,9 @@ test.beforeEach((t) => {
           ['user_id','connection_id','provider','external_message_id','signal_type','summary','observed_at','due_at','confidence'].map((key) => body[key]));
         return new Response(null, { status: 204 });
       }
+      if (url.pathname === '/rest/v1/rpc/apm_service_account_stop') {
+        return json((await h.service('select * from public.apm_service_account_stop($1)', [body.p_user_id])).rows);
+      }
       if (url.pathname.startsWith('/rest/v1/rpc/')) {
         const name = url.pathname.split('/').at(-1);
         const args = {
@@ -344,6 +347,21 @@ test('the existing quarter-hour cron assigns each eligible user to one daily slo
   tick.setUTCHours(0, ((slot + 1) % 96) * 15, 0, 0);
   assert.match(await runSuiteProposals(env, tick), /^OUTPUT 0 .*NO_ELIGIBLE_PROPOSALS/);
   assert.match(await runSuiteProposals({}, tick), /^OUTPUT 0 .*SUITE_PROPOSALS_NO_SERVICE_CREDENTIAL/);
+});
+
+test('a stopped account gets nothing prepared: her graph is never read', async () => {
+  const slot = (await h.admin('select mod(mod(hashtext($1),96)+96,96) as slot', [userId])).rows[0].slot;
+  const tick = new Date(now);
+  tick.setUTCHours(Math.floor(slot / 4), (slot % 4) * 15, 0, 0);
+  const run = async () => { calls.length = 0; await runSuiteProposals(env, tick); return calls.map((call) => new URL(call.url).pathname); };
+  const open = await run();
+  assert.ok(open.length > 2, `a member who is not stopped has her graph read: ${open.join(' ')}`);
+  await h.service('select public.apm_service_coach_record_said_minor($1)', [userId]);
+  try {
+    assert.deepEqual(await run(), ['/rest/v1/rpc/apm_service_suite_proposal_candidates', '/rest/v1/rpc/apm_service_account_stop']);
+  } finally {
+    await h.admin('delete from public.coach_said_minor where user_id = $1', [userId]);
+  }
 });
 
 const phaseTime = new Date(at(8));

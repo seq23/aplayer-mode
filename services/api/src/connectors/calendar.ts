@@ -1,5 +1,6 @@
 import type { CalendarEvent, IntegrationProvider } from '@apm/domain';
 import type { ApiEnv } from '../env';
+import { accountIsStopped } from '../accountStop';
 import { SERVICE_ROLE_TOKEN, serviceRpc, supabaseRest } from '../db';
 import { getValidConnectorToken, handleConnectorFailure, ProviderBusy, providerFetch, providerReadError } from './oauth';
 
@@ -157,6 +158,8 @@ export async function runCalendarRefresh(env: ApiEnv, now = new Date()): Promise
         method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ refresh_attempted_at: now.toISOString() }),
       });
       if (!claimed.length) continue;
+      // A stopped account's calendar is not read.
+      if (await accountIsStopped(env, row.user_id)) continue;
       const auth = await getValidConnectorToken(input);
       if (auth.kind !== 'calendar') continue;
       const { from, to } = syncWindow(now.getTime());

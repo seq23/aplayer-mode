@@ -49,7 +49,7 @@ function osRow(extra = {}) {
   };
 }
 
-function harness({ os = {}, prefs = {}, dayRecords = [], lifeAdmin = [], plan = 'life_os' } = {}) {
+function harness({ os = {}, prefs = {}, dayRecords = [], lifeAdmin = [], plan = 'life_os', stopped = false, stopDown = false } = {}) {
   const goalPlan = planning.generateGoalPlan('lose 30 lbs', { roles: [], startDate: '2026-10-01', timezone: TZ });
   const store = {
     user_profiles: [{ user_id: USER, display_name: 'Ana', timezone: TZ }],
@@ -76,6 +76,11 @@ function harness({ os = {}, prefs = {}, dayRecords = [], lifeAdmin = [], plan = 
     const rpc = path.match(/^\/rest\/v1\/rpc\/([a-z_]+)/)?.[1];
     if (rpc) {
       calls.rpc.push({ fn: rpc, args: body });
+      // The under-18 stop read: no row means not stopped.
+      if (rpc === 'apm_service_account_stop') {
+        if (stopDown) return json({ message: 'down' }, 503);
+        return json(stopped ? [{ parent_off: true, apple_stopped: false, google_stopped: false, chat_said_minor: false }] : []);
+      }
       if (rpc === 'apm_service_morning_candidates') return json([{ user_id: USER, timezone: TZ, wake_time: '07:00', local_day: DAY }]);
       if (rpc === 'apm_service_print_agenda') return json(true);
       if (rpc === 'apm_service_claim_notification') {
@@ -160,6 +165,19 @@ test('Deep Work and a protected family block HOLD the push without claiming it',
     assert.equal((await trigger.runMorningTrigger(env, NOW)).held, 1);
     assert.equal(family.calls.expo.length, 0);
   } finally { family.restore(); }
+});
+
+test('a stopped account gets no agenda and no push; a stop that cannot be read sends nothing either', async () => {
+  for (const [options, expected] of [[{ stopped: true }, { suppressed: 1, failed: 0 }], [{ stopDown: true }, { suppressed: 0, failed: 1 }]]) {
+    const h = harness(options);
+    try {
+      const result = await trigger.runMorningTrigger(env, NOW);
+      assert.deepEqual({ suppressed: result.suppressed, failed: result.failed }, expected);
+      assert.deepEqual([result.sent, result.printed], [0, 0]);
+      assert.equal(h.calls.expo.length, 0);
+      assert.deepEqual(h.calls.rpc.map((call) => call.fn), ['apm_service_morning_candidates', 'apm_service_account_stop']);
+    } finally { h.restore(); }
+  }
 });
 
 test('quiet hours on the LOCAL clock and an already-started day suppress the push', async () => {

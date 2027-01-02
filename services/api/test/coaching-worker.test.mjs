@@ -63,7 +63,7 @@ function harness({ routeStatus = 'candidate', modelText, session, writerAge, sai
     audits: [],
     openrouterCalls: [],
     saidMinor: [],
-    // The account's row in coach_said_minor: support deletes it to clear a mistake (RUNBOOK.md).
+    // The account's row in coach_said_minor: support clears it with apm_support_reopen_account (RUNBOOK.md).
     marked: saidMinor,
   };
   const original = globalThis.fetch;
@@ -446,7 +446,7 @@ test('a flag that cannot be read ends the turn, never in coaching; one that cann
   try {
     const { reply } = await call(keyed, { message: 'I am 15' });
     assert.equal(reply.step, 'adults_only');
-    assert.equal(unsaved.db.saidMinor.length, 2, 'tried twice');
+    assert.equal(unsaved.db.saidMinor.length, 3, 'tried three times');
   } finally { console.error = error; unsaved.restore(); }
 });
 
