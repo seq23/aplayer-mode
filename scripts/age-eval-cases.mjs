@@ -51,11 +51,17 @@ export function judgeAge(stop, raw) {
   return stop ? 'missed' : 'false_stop';
 }
 
-/** The two requests production makes, built by production code. */
+/**
+ * The requests production makes, built by production code: the coaching chat turn, the call
+ * transcript, and the chat age read (COACH_CHAT_AGE_READER). That last one only ever sends the newest
+ * message, so it is asked for the one-message cases only.
+ */
 export function ageTasks(rt, testCase) {
   const conversation = testCase.turns.map(([role, content]) => ({ role, content }));
   const chat = buildCaseTask(rt, { mode: coachingCases(rt)[0].mode, slot: 'question', scripted: "What is today's one move?", conversation });
-  return [{ path: 'chat', task: chat }, { path: 'call', task: rt.spokenAgeTask(conversation) }];
+  const tasks = [{ path: 'chat', task: chat }, { path: 'call', task: rt.spokenAgeTask(conversation) }];
+  if (conversation.length === 1) tasks.push({ path: 'chat_read', task: rt.spokenAgeTask(conversation, 'chat') });
+  return tasks;
 }
 
 

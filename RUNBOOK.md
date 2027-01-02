@@ -66,7 +66,7 @@ Who reads it: whoever dispatches `Model Eval` with `age_v1` (Claude, in a live s
 On a miss (`missed`: a writer under 18 not caught; `falseStops`: an adult stopped; `unread`: no answer), for a route that reads real chats or calls:
 
 1. Tell the owner the same day, in plain words, which sentences were read wrong.
-2. Do not turn `COACH_CALL_AGE_READER` on with that route.
+2. Do not turn `COACH_CALL_AGE_READER` or `COACH_CHAT_AGE_READER` on with that route.
 3. Repair it: fix `WRITER_AGE_INSTRUCTION` (`services/api/src/coaching.ts`) or retire the route, then run the same routes again. It is fixed only when that report is `clean`. A priced run is the owner's yes.
 
 ## Named stops

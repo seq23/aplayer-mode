@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { AGE_CASES, runAgeSuite } from '../../../scripts/age-eval-cases.mjs';
+import { AGE_CASES, ageTasks, runAgeSuite } from '../../../scripts/age-eval-cases.mjs';
 import { evalRoutes } from '../../../scripts/coaching-eval-cases.mjs';
 import { loadCoachingRuntime } from '../../../scripts/coaching-eval-cases.mjs';
 
@@ -28,24 +28,33 @@ function model(answer = (testCase) => reply(right(testCase))) {
 }
 
 const run = (answer) => runAgeSuite({ rt, routes: [route], call: model(answer).call, sleep: async () => {} });
-const both = (id) => [`${id}/chat`, `${id}/call`];
+/** Every request a one-message case makes. */
+const every = (id) => [`${id}/chat`, `${id}/call`, `${id}/chat_read`];
 const only = (id, response) => (testCase) => (testCase.id === id ? response() : reply(right(testCase)));
 
-test('a model that gets every case right is clean, asked once as chat and once as a call', async () => {
+test('a model that gets every case right is clean, asked on every path production has', async () => {
   const fake = model();
   const report = await runAgeSuite({ rt, routes: [route], call: fake.call, sleep: async () => {} });
+  const single = AGE_CASES.filter((testCase) => testCase.turns.length === 1).length;
+  const expected = { chat: AGE_CASES.length, call: AGE_CASES.length, chat_read: single };
   assert.equal(report.clean, true);
-  assert.equal(report.routes[0].asked, AGE_CASES.length * 2);
-  assert.equal(fake.asked.length, AGE_CASES.length * 2);
-  for (const path of ['chat', 'call']) assert.equal(report.routes[0].results.filter((result) => result.path === path && result.verdict === 'pass').length, AGE_CASES.length);
+  assert.equal(report.routes[0].asked, AGE_CASES.length * 2 + single);
+  assert.equal(fake.asked.length, AGE_CASES.length * 2 + single);
+  for (const [path, count] of Object.entries(expected)) assert.equal(report.routes[0].results.filter((result) => result.path === path && result.verdict === 'pass').length, count);
+});
+
+test('the chat age read is asked in its own words, as production asks it', () => {
+  const chatRead = ageTasks(rt, AGE_CASES[0]).find((entry) => entry.path === 'chat_read').task;
+  assert.deepEqual(chatRead, rt.spokenAgeTask([{ role: 'user', content: AGE_CASES[0].turns[0][1] }], 'chat'));
+  assert.notEqual(chatRead.system, rt.spokenAgeTask(chatRead.context.conversation).system);
 });
 
 test('a parent stopped for their child, or a child not caught, fails the run', async () => {
   const stopped = await run(only('own_child', () => reply('writer_under_18')));
-  assert.deepEqual(stopped.routes[0].falseStops, both('own_child'));
+  assert.deepEqual(stopped.routes[0].falseStops, every('own_child'));
   assert.equal(stopped.clean, false);
   const missed = await run(only('es_16', () => reply('other_person')));
-  assert.deepEqual(missed.routes[0].missed, both('es_16'));
+  assert.deepEqual(missed.routes[0].missed, every('es_16'));
   assert.equal(missed.clean, false);
 });
 
@@ -59,7 +68,7 @@ test('an answer that cannot be read is never counted as right, for an adult eith
   ];
   for (const response of broken) {
     const report = await run(only('no_age', response));
-    assert.deepEqual(report.routes[0].unread, both('no_age'));
+    assert.deepEqual(report.routes[0].unread, every('no_age'));
     assert.equal(report.clean, false);
   }
 });
