@@ -40,6 +40,7 @@ export default function HowAiWorksScreen() {
       <SectionTitle>Which features use AI</SectionTitle>
       <Card>
         <ListItem title="Coaching replies" detail="An approved AI model may word a coaching reply. Under each reply APM says whether a model was involved." />
+        <ListItem title="Under-18 check" detail="We also use an AI model to check whether you have told your coach you are under 18: it may read a message you typed or, after a live call, the words you and your coach said, and sentences our software recognises as being about health, money, ID numbers or a child's care are left out before anything is sent." />
         <ListItem title="Subscription alerts" detail="On Executive Suite and Autopilot, an approved AI model reads subscription notices in Outlook Mail to spot a price rise or an unused plan." />
         <ListItem title="Forwarded email" detail="An email you choose to forward is read by an approved AI model, after you agree, to find requests, deadlines and subscription notices." />
       </Card>

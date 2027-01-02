@@ -103,7 +103,7 @@
             "role": "button",
             "name": "Voice call with Cindy Mercer"
           },
-          "then": "Before your first live call",
+          "then": "Before your live call",
           "id": "live-notice"
         },
         {

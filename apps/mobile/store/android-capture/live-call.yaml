@@ -31,11 +31,11 @@ appId: com.aplayermode.app
 # The server asks for the one-tap notice only before an account's first live call; it replaces the buttons,
 # and its Continue button sits below the fold on a phone (seen at 320 dp): wait for its title, then scroll.
 - extendedWaitUntil:
-    visible: "(Live voice call · AI coach|Before your first live call)"
+    visible: "(Live voice call · AI coach|Before your live call)"
     timeout: 12000
 - runFlow:
     when:
-      visible: "Before your first live call"
+      visible: "Before your live call"
     commands:
       - scrollUntilVisible:
           element: "Continue to the call"

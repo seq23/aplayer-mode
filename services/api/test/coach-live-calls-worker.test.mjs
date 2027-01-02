@@ -43,6 +43,7 @@ test.before(async () => {
 test.after(async () => { if (outDir) await rm(outDir, { recursive: true, force: true }); });
 
 const USER = '00000000-0000-4000-8000-0000000000a1';
+const OLD_NOTICE_VERSION = '2026-12-04.1';
 const TAVUS_KEY = 'tavus_live_key_do_not_leak_0123456789';
 const EL_KEY = 'el_live_key_do_not_leak_0123456789';
 const TAVUS_SECRET = 'tavus_whsec_0123456789abcdef0123456789abcdef';
@@ -157,6 +158,8 @@ function backend({ coachingInterview, notice = true, entitled = true, tavusCreat
     if (href.includes('/rpc/apm_service_coach_live_notice_accepted')) {
       calls.notice.push(body);
       if (notice === 'down') return json({ message: 'down' }, 503);
+      // 'old': the member accepted only the notice that installed app builds up to 1.0.4 carry.
+      if (notice === 'old') return json(body.p_notice_version === OLD_NOTICE_VERSION);
       return json(notice === true && body.p_notice_version === policy.COACH_LIVE_NOTICE_VERSION);
     }
     if (href.includes('/rpc/apm_service_coach_accept_live_notice')) {
@@ -802,6 +805,21 @@ test('one-tap notice: no vendor session and no reservation until the CURRENT not
 
   const noAuth = await entry.fetch(new Request('https://api.aplayermode.com/v1/apm/coach/live/notice', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ noticeVersion: policy.COACH_LIVE_NOTICE_VERSION }) }), env());
   assert.equal(noAuth.status, 401);
+});
+
+test('an app that still carries the old notice cannot start a live call or record an acceptance', async () => {
+  const m = backend({ notice: 'old' });
+  try {
+    const tap = await notice('POST', { noticeVersion: OLD_NOTICE_VERSION });
+    assert.equal(tap.status, 409, 'the old app posts the version it was built with');
+    assert.equal(m.calls.noticeAccept.length, 0);
+    for (const mode of ['voice', 'video']) {
+      const refused = await start({ mode, clientRequestId: `old-notice-${mode}` });
+      assert.equal(refused.status, 403, 'an acceptance of the old notice starts nothing');
+      assert.equal((await refused.json()).error, 'live_notice_required');
+    }
+    assert.equal(m.calls.tavusCreate.length + m.calls.elSigned.length + m.calls.open.length, 0);
+  } finally { m.restore(); }
 });
 
 test('live-call context sends exactly the goal and focus, nothing else from the member', () => {

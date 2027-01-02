@@ -127,6 +127,13 @@
         },
         {
           "sweep": true
+        },
+        {
+          "goto": "/settings/privacy/how-ai-works"
+        },
+        {
+          "see": "Under-18 check",
+          "id": "how-ai-under-18"
         }
       ]
     },

@@ -54,7 +54,7 @@ test('the legal pages use the app fonts and muted ink, from files on this site',
 });
 
 test('the legal pages are real, dated, and name the entity and contact', async () => {
-  const dated = { 'public/terms/index.html': '2026-12-24', 'public/privacy/index.html': '2026-12-25', 'public/privacy/consumer-health/index.html': '2026-10-08' };
+  const dated = { 'public/terms/index.html': '2026-12-24', 'public/privacy/index.html': '2027-01-02', 'public/privacy/consumer-health/index.html': '2026-10-08' };
   for (const [page, date] of Object.entries(dated)) {
     const html = await read(page);
     assert.match(html, new RegExp(`Last updated ${date}`));
@@ -191,4 +191,18 @@ test('every privacy line about keeping email names Outlook, and the code asks Go
 test('the privacy page says who keeps payment records after an account is deleted', async () => {
   const privacy = await read('public/privacy/index.html');
   assert.ok(privacy.includes("Deleting your account removes the code from APM's own records; our partner program keeps the payment records it already received, and RevenueCat and Stripe may keep their own copy with your payment records."));
+});
+
+// The two under-18 sentences approved 2 Jan 2027, pinned word for word: they are the consent for a model
+// reading a member's words, so a changed word needs a new yes.
+test('the under-18 check is said on the privacy page, the How AI works screen and the live-call notice', async () => {
+  const page = "We also use an AI model to check whether you have told your coach you are under 18: it may read a message you typed or, after a live call, the words you and your coach said, and sentences our software recognises as being about health, money, ID numbers or a child's care are left out before anything is sent.";
+  const privacy = await read('public/privacy/index.html');
+  const section = privacy.slice(privacy.indexOf('<h2>3. AI processing</h2>'), privacy.indexOf('<h2>4. '));
+  assert.ok(section.includes(`a coaching reply or a draft. ${page} These requests go through OpenRouter`), 'section 3 carries the sentence');
+  assert.ok(section.includes('run without any AI model, apart from the under-18 check above'), 'the no-model line names its exception');
+  assert.ok((await read('app/settings/privacy/how-ai-works.tsx')).includes(`title="Under-18 check" detail="${page}"`));
+  const personas = await read('../../packages/policy/src/personas.ts');
+  assert.match(personas, /^\s*'After the call, an AI model reads the words you and your coach said to check one thing: whether you said you are under 18\.',$/m, 'a line of the notice, not a comment');
+  assert.ok(personas.includes("title: 'Before your live call',"), 'members asked again are not told it is their first call');
 });
