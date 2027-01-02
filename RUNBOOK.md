@@ -44,15 +44,19 @@ A later statement or store answer stops the account again.
 
 `COACH_CALL_AGE_READER` in `services/api/wrangler.jsonc` is `"false"`. While it is not exactly `"true"`, no words from a live call go to any model and no call marks an account. Turn it on only after BOTH are live: the public privacy page says call words are read for age, and the notice shown before a call (`COACH_LIVE_NOTICE`, `packages/policy/src/personas.ts`) says so too. Both need the owner's legal yes. Changing the value and deploying the API is the whole switch.
 
+### The chat age reader (off)
+
+`COACH_CHAT_AGE_READER` in `services/api/wrangler.jsonc` is `"false"`, and off means no extra model call. When it is exactly `"true"` and no model route may take a chat turn (health or money words, for example), the newest message alone is read for the writer's age, with the sentences that carry health, money, identity-number or child-care detail left out; if none are left, nothing is sent. Turn it on only after the owner's legal yes, together with `COACH_CALL_AGE_READER`, and after the public privacy page says so.
+
 ### Age follow-ups
 
-Two things are never counted as an adult answer: a live call (only while the reader is on) or a chat turn whose words were not all read (`call_unread`), and an under-18 mark that did not save after three tries (`mark_unsaved`). Each is kept in `private.age_follow_ups` (account, kind, call, time; never words) and the owner gets one email a day per kind, which names no account. To look:
+These are never counted as an adult answer and are kept for a person to look at: a live call (only while the reader is on) whose words were not all read, and a chat message that no model read for age and that looks like the writer saying they are under 18 (both `call_unread`); and an under-18 mark that did not save after three tries (`mark_unsaved`). Each is kept in `private.age_follow_ups` (account, kind, call, time; never words) and the owner gets one email a day per kind, which names no account. To look:
 
 `select u.email, f.kind, f.call_id, f.at from private.age_follow_ups f join auth.users u on u.id = f.user_id order by f.at desc;`
 
 - `mark_unsaved`: mark the account yourself, `select public.apm_service_coach_record_said_minor('USER_ID');`, then delete its row from `private.age_follow_ups`.
 - `call_unread` for a call: a later resend that reads the whole call removes the row. One that stays was not read; decide with the account holder, and delete the row when done.
-- `call_unread` with a call id starting `chat:` is from chat (the rest is the coaching session). It is written when health, money or ID sentences were left out, when the model was down or refused, or when it gave no age answer. Nothing removes it: look, decide with the account holder, and delete the row.
+- `call_unread` with a call id `chat:YYYY-MM-DD` is from chat: on that day (UTC) a message no model read for age looked like the writer giving an age under 18. A check in our own code decides that. It knows plain English and Spanish statements only, so it misses some and can be wrong, and it stops nobody. One row per account per day. Nothing removes it: look, decide with the account holder, and delete the row.
 - A `NAMED STOP [AGE_FOLLOW_UP_NOT_SAVED]` log line means the row itself did not save; the email still went.
 
 ## Named stops

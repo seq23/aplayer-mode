@@ -54,7 +54,7 @@ import { completeConnectorFlow, connectorCallback, connectorConfigStop, connecto
 import { clearDeviceCalendar, syncCloudCalendar, syncDeviceCalendar } from './connectors/calendar';
 import { syncEmailSignals } from './connectors/email';
 import { emailActionsEnabled, mailReadEnabled } from './features';
-import { closeCoachingSession, coach } from './coaching';
+import { closeCoachingSession, coach, noteTypedAge } from './coaching';
 import { createDynamicClip, getDynamicClipForUser, handleAvatarWebhook, serializeDynamicClip } from './avatar';
 import { synthesizeVoiceNote } from './voice';
 import { acceptLiveNotice, endLiveCall, handleElevenLabsWebhook, handleTavusWebhook, liveNoticeAccepted, startLiveCall } from './coach/liveCalls';
@@ -2117,6 +2117,9 @@ async function recordHelpWithoutRoute(c: any, stop: { level: string; signals: st
   // A token nobody can check is not counted: anyone could send one.
   if (!user) { console.error('HELP_SHOWN_UNRECORDED', { at: 'safety_first_no_user' }); return; }
   await recordHelpShown(c.env as ApiEnv, user.id, stop, { type: 'coaching_fallback' }, { helpKey });
+  // The route may not have reached the turn: an age typed beside the danger is still kept.
+  const message = (await c.req.json().catch(() => null) as { message?: unknown } | null)?.message;
+  if (typeof message === 'string') await noteTypedAge(c.env as ApiEnv, user.id, message.slice(0, 8000));
 }
 
 async function coachTurnRoute(c: any, helpKey: string): Promise<Response> {

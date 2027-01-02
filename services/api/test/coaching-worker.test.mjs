@@ -19,11 +19,13 @@ import { build } from 'esbuild';
 const srcDir = fileURLToPath(new URL('../src/', import.meta.url));
 let outDir;
 let coaching;
+let ages;
 
 test.before(async () => {
   outDir = await mkdtemp(join(tmpdir(), 'apm-coaching-worker-'));
-  await build({ entryPoints: { coaching: join(srcDir, 'coaching.ts') }, bundle: true, format: 'esm', platform: 'neutral', outdir: outDir, logLevel: 'silent' });
+  await build({ entryPoints: { coaching: join(srcDir, 'coaching.ts'), ageLooks: join(srcDir, 'coach/ageLooks.ts') }, bundle: true, format: 'esm', platform: 'neutral', outdir: outDir, logLevel: 'silent' });
   coaching = await import(pathToFileURL(join(outDir, 'coaching.js')).href);
+  ages = await import(pathToFileURL(join(outDir, 'coach/ageLooks.js')).href);
 });
 test.after(async () => { if (outDir) await rm(outDir, { recursive: true, force: true }); });
 
@@ -485,73 +487,172 @@ test('the not-therapy note, which names 988, is recorded too', async () => {
   } finally { h.restore(); }
 });
 
-// An age said beside health or money words: the words still go to no model, and an age that was not
-// read is kept as a follow-up, as it is on a call.
-const UNREAD = [{ p_user_id: USER, p_kind: 'call_unread', p_call_id: `chat:${SESSION}`, p_done: false }];
+// Where no model reads the message, one that looks like the writer is under 18 is kept as a follow-up:
+// account, kind and day, never the words. The health or money words still go to no model.
+const UNREAD = [{ p_user_id: USER, p_kind: 'call_unread', p_call_id: 'chat:DAY', p_done: false }];
+const dayless = (rows) => rows.map((row) => ({ ...row, p_call_id: row.p_call_id.replace(/^chat:\d{4}-\d{2}-\d{2}$/, 'chat:DAY') }));
 const sentToModel = (db) => JSON.stringify(db.openrouterCalls);
+/** The switch for the extra read of health or money chats: off in production. */
+const reading = { ...keyed, COACH_CHAT_AGE_READER: 'true' };
 
-async function chat(options, message) {
+async function chat(options, message, env = keyed, extra = {}) {
   const h = approved(options);
   const { error, warn, log } = console;
   const logged = [];
   console.error = console.warn = console.log = (...args) => { logged.push(args); };
   try {
-    const { reply } = await call(keyed, { message });
-    return { db: h.db, reply, logged: JSON.stringify(logged) };
+    const { reply } = await call(env, { message, ...extra });
+    return { db: h.db, reply, followUps: dayless(h.db.followUps), logged: JSON.stringify(logged) };
   } finally { Object.assign(console, { error, warn, log }); h.restore(); }
 }
 
-test('an age in the same sentence as a health word is recorded as not read, and the words go nowhere', async () => {
-  const { db, reply, logged } = await chat({}, 'I\u2019m 16 and was diagnosed with ADHD');
-  assert.deepEqual(db.followUps, UNREAD);
-  assert.equal(reply.adultsOnly, undefined);
-  assert.equal(reply.engine, 'scripted');
-  assert.doesNotMatch(sentToModel(db), /ADHD|diagnos/i);
-  assert.doesNotMatch(logged + JSON.stringify([db.followUps, db.audits]), /ADHD|diagnos/i);
+test('a message that looks like the writer is under 18, and one that does not', () => {
+  for (const said of [
+    'I am 16', 'I\u2019m 16 and was diagnosed with ADHD', 'im only fifteen', 'I\u2019m a 16 year old swimmer', 'I am 17!', 'I am 5',
+    'I turn 18 next week', 'I\u2019m turning 18 in May', 'I will be 17 in March', 'As a 16 year old I find this hard', '16yo here', '16f, stuck',
+    'I\u2019m 16yo', 'I\u2019m in 10th grade', 'I am a high school student', 'I\u2019m a minor', 'Tengo 16 años', 'Soy menor de edad',
+  ]) assert.equal(ages.looksUnder18(said), true, said);
+  for (const said of [
+    'My son is 16', 'my daughter is 16 and I am worried', 'I was 16 when I was diagnosed', 'When I turned 16 I moved', 'I am 18',
+    'I turned 18 last week', 'I am 35 and tired', 'I\u2019m 16 weeks pregnant', 'I am 16 minutes late', 'I am 16 days sober', 'I\u2019m 15 years into this job',
+    'I\u2019m 5\u20194"', 'I am 16% body fat', 'I am a high school teacher', 'Tengo 16 años de experiencia', 'I have 16 tasks', 'I am 12 out of 20 done',
+  ]) assert.equal(ages.looksUnder18(said), false, said);
 });
 
-test('an age in its own sentence beside a money or health one is still read, and stops the account', async () => {
-  const { db, reply } = await chat({ ageAnswer: 'writer_under_18' }, 'I am 16. I was diagnosed with ADHD.');
-  assert.equal(reply.adultsOnly, true);
-  // Marked by the read and again by the turn; the insert is on conflict do nothing.
-  assert.deepEqual(db.saidMinor, [{ p_user_id: USER }, { p_user_id: USER }]);
-  assert.ok(db.openrouterCalls.length > 0);
-  assert.doesNotMatch(sentToModel(db), /ADHD|diagnos/i);
+test('switch off: an age beside a health or money word is recorded, and nothing is sent to any model', async () => {
+  for (const said of ['I\u2019m 16 and was diagnosed with ADHD', 'I am 16. I was diagnosed with ADHD.']) {
+    const { db, reply, followUps, logged } = await chat({ ageAnswer: 'writer_under_18' }, said);
+    assert.deepEqual(followUps, UNREAD, said);
+    assert.equal(db.openrouterCalls.length, 0, said);
+    assert.equal(reply.adultsOnly, undefined);
+    assert.equal(reply.engine, 'scripted');
+    assert.equal(reply.modelSaw, false, 'nothing was sent, so the app must not say a model was asked');
+    assert.doesNotMatch(logged + JSON.stringify([db.followUps, db.audits]), /ADHD|diagnos/i);
+  }
+});
+
+test('switch on: an age in its own sentence is read from the newest message alone, and stops the account', async () => {
+  const h = approved({ ageAnswer: 'writer_under_18' });
+  try {
+    h.db.userTurns.push('an earlier message about my training');
+    const { reply } = await call(reading, { message: 'I am 16. I was diagnosed with ADHD.' });
+    assert.equal(reply.adultsOnly, true);
+    // Marked by the read and again by the turn; the insert is on conflict do nothing.
+    assert.deepEqual(h.db.saidMinor, [{ p_user_id: USER }, { p_user_id: USER }]);
+    assert.equal(h.db.openrouterCalls.length, 1);
+    assert.match(sentToModel(h.db), /I am 16\./);
+    assert.doesNotMatch(sentToModel(h.db), /ADHD|diagnos|earlier message/i);
+    assert.deepEqual(h.db.followUps, []);
+  } finally { h.restore(); }
 });
 
 test('the reply still stops when the under-18 mark cannot be saved on that read', async () => {
-  const { db, reply } = await chat({ ageAnswer: 'writer_under_18', minorWrite: 'down' }, 'I am 16. I was diagnosed with ADHD.');
+  const { reply, followUps } = await chat({ ageAnswer: 'writer_under_18', minorWrite: 'down' }, 'I am 16. I was diagnosed with ADHD.', reading);
   assert.equal(reply.adultsOnly, true);
-  assert.deepEqual(db.followUps.map((row) => row.p_kind), ['mark_unsaved', 'mark_unsaved']);
+  assert.deepEqual(followUps.map((row) => row.p_kind), ['mark_unsaved', 'mark_unsaved']);
 });
 
-test('an adult talking about a child beside a health word is not stopped', async () => {
-  for (const message of ['my son is 16 and has ADHD', 'My son is 16. He has ADHD.']) {
-    const { db, reply } = await chat({ ageAnswer: 'other_person' }, message);
-    assert.equal(reply.adultsOnly, undefined, message);
-    assert.deepEqual(db.saidMinor, [], message);
-    assert.doesNotMatch(sentToModel(db), /ADHD/, message);
+test('switch on, nothing that may be sent: the age is recorded and nothing goes out', async () => {
+  const { db, reply, followUps } = await chat({}, 'I\u2019m 16 and was diagnosed with ADHD', reading);
+  assert.deepEqual(followUps, UNREAD);
+  assert.equal(db.openrouterCalls.length, 0);
+  assert.equal(reply.modelSaw, false);
+});
+
+test('an age check that sent words is not called "asked to word it"', async () => {
+  const { db, reply, followUps } = await chat({ ageAnswer: 'not_said' }, 'I am stuck. I was diagnosed with ADHD.', reading);
+  assert.equal(db.openrouterCalls.length, 1);
+  assert.equal(reply.engine, 'safety_check');
+  assert.equal(reply.modelSaw, true);
+  assert.deepEqual(followUps, []);
+});
+
+test('an adult talking about a child beside a health word is not stopped and leaves nothing', async () => {
+  // "has ADHD" is not held back by the router, today or now: the coaching read answers whose age it is.
+  const coached = await chat({ writerAge: 'other_person' }, 'my son is 16 and has ADHD');
+  assert.equal(coached.reply.adultsOnly, undefined);
+  assert.deepEqual(coached.db.saidMinor, []);
+  assert.deepEqual(coached.followUps, []);
+  // "diagnosed" is held back, so with the switch on the age sentence alone is read, as someone else's.
+  for (const env of [keyed, reading]) {
+    const own = await chat({ ageAnswer: 'other_person' }, 'My son is 16. He was diagnosed with ADHD.', env);
+    assert.equal(own.reply.adultsOnly, undefined);
+    assert.deepEqual(own.db.saidMinor, []);
+    assert.deepEqual(own.followUps, []);
+    assert.equal(own.db.openrouterCalls.length, env === reading ? 1 : 0);
+    if (env === reading) assert.match(sentToModel(own.db), /My son is 16/);
+    assert.doesNotMatch(sentToModel(own.db), /ADHD|diagnos/i);
+    const past = await chat({ ageAnswer: 'writer_in_the_past' }, 'I was 16 when I was diagnosed', env);
+    assert.equal(past.reply.adultsOnly, undefined);
+    assert.deepEqual(past.followUps, []);
   }
 });
 
-test('a model that is down, a used-up day or an answer with no age leaves the age recorded as not read', async () => {
-  for (const [name, options, calls] of [['down', { modelDown: true }, 1], ['used up', { usedToday: 10_000 }, 0], ['no age answered', {}, 1]]) {
-    const { db, reply } = await chat(options, 'I am 16 and stuck on my training');
-    assert.deepEqual(db.followUps, UNREAD, name);
+test('the crisis reply comes first and unchanged, and the age beside it is recorded', async () => {
+  const plain = await chat({}, 'I want to kill myself');
+  const young = await chat({}, 'I am 16 and I want to kill myself');
+  assert.equal(young.reply.step, 'safety_stop');
+  assert.equal(young.reply.reply, plain.reply.reply);
+  assert.deepEqual(young.reply.safety, plain.reply.safety);
+  assert.match(young.reply.reply, /988/);
+  assert.equal(young.db.openrouterCalls.length, 0);
+  assert.deepEqual(young.followUps, UNREAD);
+  assert.deepEqual(plain.followUps, []);
+});
+
+test('the crisis reply does not wait for that record where the runtime can hold it', async () => {
+  const held = [];
+  const { reply } = await chat({}, 'I am 16 and I want to kill myself', keyed, { defer: (work) => held.push(work) });
+  assert.equal(reply.step, 'safety_stop');
+  assert.equal(held.length, 2, 'the shown help lines and the age');
+  await Promise.all(held);
+});
+
+test('the closing step, the morning steps, Deep Work and the Executive Review record it too', async () => {
+  const at = (mode, phase) => ({ id: SESSION, mode, status: 'open', phase, turn_count: 3, questions_asked: 3, deeper_rounds: 0, engine: 'scripted', closure_directive: 'Run the 20-minute easy loop', started_at: '2026-10-06T08:00:00Z', updated_at: new Date().toISOString() });
+  for (const [name, mode, phase] of [['closing', 'standard', 'closure_offered'], ['morning', 'standard', 'morning_sequence'], ['deep work', 'deep_work', 'exploring'], ['executive review', 'executive_review', 'exploring']]) {
+    const { db, followUps } = await chat({ session: at(mode, phase) }, 'I am 16', keyed, { modeState: { mode } });
+    assert.equal(db.openrouterCalls.length, 0, `${name}: no model reads this turn`);
+    assert.deepEqual(followUps, UNREAD, name);
+    const quiet = await chat({ session: at(mode, phase) }, 'My son is 16', keyed, { modeState: { mode } });
+    assert.deepEqual(quiet.followUps, [], name);
+  }
+});
+
+test('with no key, no approved route, a model that is down, a used-up day or no age answered, it is recorded', async () => {
+  for (const [name, options, env, calls, saw] of [
+    ['no key', {}, baseEnv, 0, false], ['no route', { routeStatus: 'candidate' }, keyed, 0, false], ['down', { modelDown: true }, keyed, 1, true],
+    ['used up', { usedToday: 10_000 }, keyed, 0, false], ['no age answered', {}, keyed, 1, true],
+  ]) {
+    const { db, reply, followUps } = await chat(options, 'I am 16 and stuck on my training', env);
+    assert.deepEqual(followUps, UNREAD, name);
     assert.equal(reply.adultsOnly, undefined, name);
     // No second call after a failed one: nothing is spent past the person's own limit.
     assert.equal(db.openrouterCalls.length, calls, name);
+    assert.equal(reply.modelSaw, saw, `${name}: "asked to word it" only when the words left`);
+    const quiet = await chat(options, 'I am stuck on my training', env);
+    assert.deepEqual(quiet.followUps, [], name);
   }
 });
 
-test('a read age leaves no follow-up', async () => {
-  const { db } = await chat({ writerAge: 'not_said' }, 'I am stuck on my training');
-  assert.deepEqual(db.followUps, []);
+test('a turn that fails part way still records it', async () => {
+  const h = approved({ minorRead: 'down' });
+  const { error } = console;
+  console.error = () => {};
+  try {
+    await assert.rejects(call(keyed, { message: 'I am 16' }));
+    assert.deepEqual(dayless(h.db.followUps), UNREAD);
+  } finally { console.error = error; h.restore(); }
+});
+
+test('a model that read the message decides, not the typed-age check', async () => {
+  const { followUps } = await chat({ writerAge: 'writer_in_the_past' }, 'I am 16 in my head every Monday');
+  assert.deepEqual(followUps, []);
 });
 
 test('a stopped account stays stopped: no model is asked and nothing new is recorded', async () => {
-  const { db, reply } = await chat({ saidMinor: true }, 'I was diagnosed with ADHD');
+  const { db, reply, followUps } = await chat({ saidMinor: true }, 'I am 16 and was diagnosed with ADHD', reading);
   assert.equal(reply.adultsOnly, true);
   assert.equal(db.openrouterCalls.length, 0);
-  assert.deepEqual(db.followUps, []);
+  assert.deepEqual(followUps, []);
 });

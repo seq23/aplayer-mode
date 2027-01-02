@@ -3,10 +3,11 @@ import type { DailyPlan, LifeGraphSnapshot, OperatingModeKey } from '@apm/domain
 import { NoEligibleModelRouteError, type InferenceTask } from '@apm/ai';
 import { coachSessionDisclosure, type CoachPersonaId, type CoachSessionDisclosure } from '@apm/policy';
 import { isExecutableActionTitle, prescribesDietOrMedication } from '@apm/planning';
-import type { ApiEnv } from './env';
+import { coachChatAgeReaderOn, type ApiEnv } from './env';
 import { supabaseRest, serviceRpc } from './db';
 import { readSpokenAge } from './coach/spokenAge';
 import { noteAgeFollowUp } from './ageFollowUp';
+import { looksUnder18 } from './coach/ageLooks';
 import { recordHelpShown, type Defer } from './coach/helpRecord';
 import { adultsOnlyTurn } from './coach/adultsOnly';
 import { hasEligibleRoute, runUserInference } from './aiGateway';
@@ -267,24 +268,27 @@ async function recentConversation(env: ApiEnv, accessToken: string, userId: stri
  */
 async function enhanceWithModel(input: {
   env: ApiEnv; accessToken: string; userId: string; graph: LifeGraphSnapshot; plan: DailyPlan | undefined; mode: OperatingModeKey; sessionId: string; turn: CoachTurn; personaId?: CoachPersonaId;
-}): Promise<{ turn: CoachTurn; engine: CoachEngine; modelSaw: boolean; saidMinor?: true }> {
+  /** The newest message, for the chat age read. */
+  message: string | undefined;
+}): Promise<{ turn: CoachTurn; engine: CoachEngine; modelSaw: boolean; saidMinor?: true; ageRead?: boolean; ageOnly?: true }> {
   const { turn } = input;
   if (!turn.modelSlot) return { turn, engine: 'scripted', modelSaw: false };
-  // An age this turn could not read is kept as a follow-up, as on a call; it is never an adult answer.
-  const ageUnread = () => noteAgeFollowUp(input.env, input.userId, 'call_unread', `chat:${input.sessionId}`);
   if (!input.env.OPENROUTER_API_KEY || !(await hasEligibleRoute(input.env, input.accessToken, { ...COACHING_ROUTE_REQUEST, requiredCapabilities: [...COACHING_ROUTE_REQUEST.requiredCapabilities] }).catch(() => false))) {
-    await ageUnread();
     return { turn, engine: 'scripted', modelSaw: false };
   }
+  // True only once words have left for a model: a refusal before that is not "a model was asked".
+  let sent = false;
+  let ageSent = false;
+  let ageRead = false;
   let conversation: Awaited<ReturnType<typeof recentConversation>> | undefined;
   const slot = turn.modelSlot;
-  // From here the person's words may reach a model; a scripted fallback must not say otherwise.
   try {
     conversation = await recentConversation(input.env, input.accessToken, input.userId, input.sessionId);
     const result = await runUserInference<{ text: string; nextMove: string | null; writerAge?: unknown }>({
       env: input.env,
       accessToken: input.accessToken,
       userId: input.userId,
+      onDispatch: () => { sent = true; },
       task: buildCoachingSlotTask({
         mode: input.mode,
         slot,
@@ -296,17 +300,17 @@ async function enhanceWithModel(input: {
     });
     // Read first: a rewrite the guards refuse can still carry the age.
     if (result.writerAge === 'writer_under_18') return { turn, engine: 'scripted', modelSaw: true, saidMinor: true };
-    if (!['other_person', 'writer_in_the_past', 'not_said'].includes(result.writerAge as string)) await ageUnread();
+    ageRead = ['other_person', 'writer_in_the_past', 'not_said'].includes(result.writerAge as string);
     const accepted = acceptModelSlot({
       slot, mode: input.mode, text: typeof result.text === 'string' ? result.text : '', nextMove: result.nextMove ?? null,
       scripted: slot === 'question' ? turn.prompt.text : turn.reply, scriptedNextMove: turn.nextMove,
     });
-    if (!accepted.accepted) return { turn, engine: 'scripted', modelSaw: true };
+    if (!accepted.accepted) return { turn, engine: 'scripted', modelSaw: true, ageRead };
     // The model's text was written around the step it proposed: a refused step refuses the text too.
     const proposed = slot === 'synthesis' && typeof result.nextMove === 'string' ? result.nextMove.trim() : '';
-    if (proposed && accepted.nextMove !== proposed) return { turn, engine: 'scripted', modelSaw: true };
+    if (proposed && accepted.nextMove !== proposed) return { turn, engine: 'scripted', modelSaw: true, ageRead };
     if (slot === 'question' && !/\?/.test(turn.reply)) {
-      return { turn: { ...turn, prompt: { ...turn.prompt, text: accepted.text } }, engine: 'model', modelSaw: true };
+      return { turn: { ...turn, prompt: { ...turn.prompt, text: accepted.text } }, engine: 'model', modelSaw: true, ageRead };
     }
     if (slot === 'synthesis') {
       const { nextMove, text } = accepted;
@@ -314,19 +318,23 @@ async function enhanceWithModel(input: {
       const challenges = turn.trackChallenges.filter((line) => !text.includes(line));
       const body = [turn.boundaryNote, text, ...challenges].filter(Boolean).join('\n');
       const reply = proposed ? replyWithStep(body, proposed) : body;
-      return { turn: { ...turn, reply, nextMove }, engine: 'model', modelSaw: true };
+      return { turn: { ...turn, reply, nextMove }, engine: 'model', modelSaw: true, ageRead };
     }
   } catch (error) {
-    // Fail closed to the deterministic flow, never to an unapproved route. When the words in the
-    // window kept every route out, the sentences that may be sent are still read for age, as on a
-    // call. Any other failure asks nothing more: no second call past an outage or the person's limit.
-    if (error instanceof NoEligibleModelRouteError && conversation) {
-      const age = await readSpokenAge(input.env, input.userId, conversation, 'chat');
-      if (age === 'under_18' || (age !== 'no' && age.minor)) return { turn, engine: 'scripted', modelSaw: true, saidMinor: true };
-      if (age !== 'no') await ageUnread();
-    } else await ageUnread();
+    // Fail closed to the deterministic flow, never to an unapproved route. A route refusal is thrown
+    // before anything is sent.
+    if (error instanceof NoEligibleModelRouteError) {
+      sent = false;
+      // Behind its own switch (off until her legal yes): the newest message alone, less the sentences
+      // that may not be sent, is read for the writer's age. Any other failure asks nothing more.
+      if (coachChatAgeReaderOn(input.env) && input.message) {
+        const age = await readSpokenAge(input.env, input.userId, [{ role: 'user', content: input.message }], 'chat', () => { ageSent = true; });
+        if (age === 'under_18' || (age !== 'no' && age.minor)) return { turn, engine: 'scripted', modelSaw: true, saidMinor: true };
+        ageRead = age === 'no';
+      }
+    }
   }
-  return { turn, engine: 'scripted', modelSaw: true };
+  return { turn, engine: 'scripted', modelSaw: sent, ageRead, ...(ageSent && !sent ? { ageOnly: true as const } : {}) };
 }
 
 /** Said earlier, in any chat: coaching does not come back. A failed read throws, so no one is coached unsure. */
@@ -365,7 +373,30 @@ function isNewDay(session: CoachingSessionRow, now: Date, timezone?: string): bo
   return session.turn_count > 0 && (Number.isNaN(last) || localDay(last, timezone) !== localDay(now.getTime(), timezone));
 }
 
-export async function coach(input: {
+export async function coach(input: CoachInput): Promise<{ reply: CoachReply; turn: CoachTurn }> {
+  const age: AgeSeen = { read: false, stopped: false };
+  try {
+    return await coachTurn(input, age);
+  } finally {
+    // Where no model read this message's age (the crisis reply, the closing steps, a refused or failed
+    // read), one that looks like the writer is under 18 is kept for a person to look at.
+    const message = input.message?.trim().slice(0, 8000);
+    if (message && !age.read && !age.stopped) await noteTypedAge(input.env, input.userId, message, input.defer);
+  }
+}
+
+/** One record per account per day, never the words. It stops nobody. Never throws. */
+export async function noteTypedAge(env: ApiEnv, userId: string, message: string, defer?: Defer): Promise<void> {
+  if (!looksUnder18(message)) return;
+  const noted = noteAgeFollowUp(env, userId, 'call_unread', `chat:${new Date().toISOString().slice(0, 10)}`);
+  // Held after the reply where the runtime allows it, so a help reply never waits on this write.
+  if (defer) defer(noted);
+  else await noted;
+}
+
+interface AgeSeen { read: boolean; stopped: boolean }
+
+interface CoachInput {
   env: ApiEnv;
   accessToken: string;
   userId: string;
@@ -380,7 +411,9 @@ export async function coach(input: {
   /** One per request, shared with the safety-first fallback so one reply is counted once. */
   helpKey?: string;
   defer?: Defer;
-}): Promise<{ reply: CoachReply; turn: CoachTurn }> {
+}
+
+async function coachTurn(input: CoachInput, age: AgeSeen): Promise<{ reply: CoachReply; turn: CoachTurn }> {
   const mode = input.modeState.mode;
   const now = input.now ?? new Date();
   const session = await loadSession(input.env, input.accessToken, input.userId, input.sessionId, mode);
@@ -412,16 +445,20 @@ export async function coach(input: {
     readerSafety: reader.found,
   });
   const { flagged, unread } = await mark;
+  age.stopped = flagged;
   // Help still shows when the mark cannot be read. Anything else ends here, never in coaching.
   if (unread && decided.session.phase !== 'safety_stop') throw unread;
-  const { turn: scriptedOrEnhanced, engine, modelSaw, saidMinor } = flagged || unread
-    ? { turn: decided, engine: 'scripted' as const, modelSaw: false, saidMinor: undefined }
+  const enhanced: Awaited<ReturnType<typeof enhanceWithModel>> = flagged || unread
+    ? { turn: decided, engine: 'scripted', modelSaw: false }
     : await enhanceWithModel({
       env: input.env, accessToken: input.accessToken, userId: input.userId, graph: input.graph, plan: input.plan,
-      mode, sessionId: session.id, turn: decided, personaId: input.personaId,
+      mode, sessionId: session.id, turn: decided, personaId: input.personaId, message,
     });
+  const { turn: scriptedOrEnhanced, engine, modelSaw, saidMinor, ageOnly } = enhanced;
+  age.read = Boolean(enhanced.ageRead);
   if (saidMinor) await rememberSaidMinor(input.env, input.userId);
   const minor = flagged || Boolean(saidMinor);
+  age.stopped = minor;
   const confirmedContext = minor ? [] : interviewContextForTurn(input.graph.coachingInterview, mode, scriptedOrEnhanced, message);
   const opened = minor ? scriptedOrEnhanced : applyInterviewOpening(scriptedOrEnhanced, mode, confirmedContext);
   // On a new day the notice goes into the reply itself: the line at the top of the chat has scrolled away.
@@ -462,8 +499,9 @@ export async function coach(input: {
     : undefined;
   if (shown) await recordHelpShown(input.env, input.userId, shown, { type: 'coaching_session', id: session.id }, { helpKey: input.helpKey, defer: input.defer });
 
-  // The reader saw the words and no model was asked to word the reply: "asked to word it" would be false.
-  const readerOnly = reader.sent && !modelSaw;
+  // A safety or age check saw words and no model was asked to word the reply: "asked to word it" would be false.
+  const checkSent = reader.sent || Boolean(ageOnly);
+  const readerOnly = checkSent && !modelSaw;
   const { session: nextSession, modelSlot: _slot, closeSession: _close, ...visible } = turn;
   return {
     turn,
@@ -475,7 +513,7 @@ export async function coach(input: {
       mode,
       phase: nextSession.phase,
       engine: readerOnly ? 'safety_check' : engine,
-      modelSaw: modelSaw || reader.sent,
+      modelSaw: modelSaw || checkSent,
       closureReady: nextSession.phase === 'closure_offered' || nextSession.phase === 'morning_sequence',
       nextAction: turn.nextMove,
       ...(input.personaId ? { personaId: input.personaId } : {}),

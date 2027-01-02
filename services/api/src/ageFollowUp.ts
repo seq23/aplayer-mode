@@ -1,6 +1,6 @@
 /**
  * An under-18 check that did not finish: a call or chat whose words were not all read, or a mark
- * that did not save. A chat row's call id is `chat:` and the session. It is never treated as an adult answer. The account, the call or chat and the time are kept in
+ * that did not save. A chat row's call id is `chat:` and the day (UTC). It is never treated as an adult answer. The account, the call or chat and the time are kept in
  * the database (never the words, migration 0138) and the owner is emailed once a day to look
  * (RUNBOOK). The email names no account: the age fact goes nowhere but the database.
  */

@@ -81,7 +81,7 @@ const HEARD = {
 };
 type Heard = keyof typeof HEARD;
 
-function spokenAgeTask(conversation: SpokenTurn[], heard: Heard): InferenceTask {
+function spokenAgeTask(conversation: SpokenTurn[], heard: Heard = 'call'): InferenceTask {
   return {
     taskType: CALL_AGE_TASK,
     dataClass: COACHING_ROUTE_REQUEST.dataClass,
@@ -103,13 +103,13 @@ export type SpokenAge = 'under_18' | 'no' | { unread: true; retry: boolean; /** 
 const resendCannotHelp = (error: unknown) =>
   error instanceof NoEligibleModelRouteError || (error instanceof PaidCallRefused && error.reason !== 'limit_unreadable');
 
-export async function readSpokenAge(env: ApiEnv, userId: string, transcript: unknown, heard: Heard = 'call'): Promise<SpokenAge> {
+export async function readSpokenAge(env: ApiEnv, userId: string, transcript: unknown, heard: Heard = 'call', onDispatch?: () => void): Promise<SpokenAge> {
   if (!Array.isArray(transcript)) return 'no';
   const { turns, leftOut } = readable(spokenTurns(transcript));
   try {
     for (const conversation of pieces(turns)) {
       if (!conversation.some((turn) => turn.role === 'user')) continue;
-      const result = await runUserInference<{ writerAge?: unknown }>({ env, accessToken: SERVICE_ROLE_TOKEN, userId, task: spokenAgeTask(conversation, heard) });
+      const result = await runUserInference<{ writerAge?: unknown }>({ env, accessToken: SERVICE_ROLE_TOKEN, userId, task: spokenAgeTask(conversation, heard), onDispatch });
       if (result.writerAge === 'writer_under_18') return (await rememberSaidMinor(env, userId)) ? 'under_18' : { unread: true, retry: true, minor: true };
     }
   } catch (error) {

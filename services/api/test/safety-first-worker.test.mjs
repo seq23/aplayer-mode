@@ -182,6 +182,19 @@ test('a safety reply sent without the route is recorded for the signed-in person
   } finally { unchecked.restore(); }
 });
 
+test('an age typed beside the danger is still recorded when the route never reached the turn', async () => {
+  const h = harness();
+  try {
+    assertCrisis(await coach({ message: 'I am 16 and I wanna die' }));
+    await settle();
+    const ages = h.calls.written.filter((w) => w.path === '/rest/v1/rpc/apm_service_age_follow_up').map((w) => w.body);
+    assert.ok(ages.length >= 1);
+    assert.equal(ages[0].p_user_id, USER);
+    assert.equal(ages[0].p_kind, 'call_unread');
+    assert.doesNotMatch(JSON.stringify(ages), /wanna die/);
+  } finally { h.restore(); }
+});
+
 test('setup stopped over a danger in the free text is recorded', async () => {
   const h = harness();
   try {
