@@ -446,7 +446,7 @@ test('a flag that cannot be read ends the turn, never in coaching; one that cann
   try {
     const { reply } = await call(keyed, { message: 'I am 15' });
     assert.equal(reply.step, 'adults_only');
-    assert.equal(unsaved.db.saidMinor.length, 2, 'tried twice');
+    assert.equal(unsaved.db.saidMinor.length, 3, 'tried three times');
   } finally { console.error = error; unsaved.restore(); }
 });
 
