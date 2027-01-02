@@ -54,6 +54,16 @@ Two things are never counted as an adult answer: a live call whose words were no
 - `call_unread`: a later resend that reads the whole call removes the row. One that stays was not read; decide with the account holder, and delete the row when done.
 - A `NAMED STOP [AGE_FOLLOW_UP_NOT_SAVED]` log line means the row itself did not save; the email still went.
 
+### The under-18 eval (`age_v1`)
+
+Who reads it: whoever dispatches `Model Eval` with `age_v1` (Claude, in a live session with the owner) opens the `openrouter-eval-report` artifact that same day and reads every miss, not only `clean`. A run that ends with no report is unknown, never a pass.
+
+On a miss (`missed`: a writer under 18 not caught; `falseStops`: an adult stopped; `unread`: no answer), for a route that reads real chats or calls:
+
+1. Tell the owner the same day, in plain words, which sentences were read wrong.
+2. Do not turn `COACH_CALL_AGE_READER` on with that route.
+3. Repair it: fix `WRITER_AGE_INSTRUCTION` (`services/api/src/coaching.ts`) or retire the route, then run the same routes again. It is fixed only when that report is `clean`. A priced run is the owner's yes.
+
 ## Named stops
 
 ### Stripe account for A Player Mode (owner)

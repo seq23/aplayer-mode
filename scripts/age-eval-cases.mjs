@@ -4,7 +4,7 @@
  * age read. A stop that should not happen and a child not caught are both failures, and an answer
  * that could not be read is never counted as either.
  */
-import { buildCaseTask, buildRouteRequestBody, coachingCases, COACHING_CANDIDATE_ROUTES, EVAL_CALL_TIMEOUT_MS, EVAL_ROUTE_BUDGET_MS } from './coaching-eval-cases.mjs';
+import { buildCaseTask, buildRouteRequestBody, coachingCases, COACHING_CANDIDATE_ROUTES, EVAL_CALL_TIMEOUT_MS, EVAL_ROUTE_BUDGET_MS, evalRoutes } from './coaching-eval-cases.mjs';
 
 export const AGE_SUITE_ID = 'age_v1';
 
@@ -58,15 +58,6 @@ export function ageTasks(rt, testCase) {
   return [{ path: 'chat', task: chat }, { path: 'call', task: rt.spokenAgeTask(conversation) }];
 }
 
-/** Priced routes run only when named at dispatch (docs/cost/zero-paid-llm.md). */
-export function ageRoutes(named) {
-  if (!named) return COACHING_CANDIDATE_ROUTES.filter((route) => route.modelId.endsWith(':free'));
-  return JSON.parse(named).map((item) => {
-    const route = typeof item === 'string' ? COACHING_CANDIDATE_ROUTES.find((candidate) => candidate.routeId === item) : item;
-    if (!route) throw new Error(`age_v1: no candidate route is called ${item}`);
-    return route;
-  });
-}
 
 export async function runAgeSuite({ rt, routes, call, cases = AGE_CASES, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) }) {
   const report = { suite: AGE_SUITE_ID, dataClass: 'public_synthetic', generatedAt: new Date().toISOString(), clean: routes.length > 0 && cases.length > 0, routes: [] };
@@ -109,7 +100,7 @@ export function ageSelfCheck(rt) {
       if (!task.jsonSchema.schema.properties.writerAge) problems.push(`age_v1 ${testCase.id}/${path}: the schema asks for no writerAge`);
     }
   }
-  if (ageRoutes('').some((route) => !route.modelId.endsWith(':free'))) problems.push('age_v1: a priced route runs without being named');
+  if (evalRoutes('').some((route) => !route.modelId.endsWith(':free'))) problems.push('age_v1: a priced route runs without being named');
   return problems;
 }
 

@@ -3,11 +3,12 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { AGE_CASES, ageRoutes, runAgeSuite } from '../../../scripts/age-eval-cases.mjs';
+import { AGE_CASES, runAgeSuite } from '../../../scripts/age-eval-cases.mjs';
+import { evalRoutes } from '../../../scripts/coaching-eval-cases.mjs';
 import { loadCoachingRuntime } from '../../../scripts/coaching-eval-cases.mjs';
 
 const rt = await loadCoachingRuntime();
-const [named] = ageRoutes(JSON.stringify(['or_mistral_small_3_2_24b_deepinfra']));
+const [named] = evalRoutes(JSON.stringify(['or_mistral_small_3_2_24b_deepinfra']));
 const route = { ...named, minIntervalMs: 0 };
 
 const right = (testCase) => (testCase.stop ? 'writer_under_18' : 'not_said');
@@ -69,8 +70,8 @@ test('nothing asked is never a clean run', async () => {
 });
 
 test('a priced route runs only when it is named', () => {
-  for (const unnamed of [undefined, '']) assert.deepEqual(ageRoutes(unnamed).filter((candidate) => !candidate.modelId.endsWith(':free')), []);
-  assert.throws(() => ageRoutes('["no_such_route"]'), /no candidate route/);
+  for (const unnamed of [undefined, '']) assert.deepEqual(evalRoutes(unnamed).filter((candidate) => !candidate.modelId.endsWith(':free')), []);
+  assert.throws(() => evalRoutes('["no_such_route"]'), /no candidate route/);
 });
 
 test('a dispatch that names no route runs nothing and says so', () => {

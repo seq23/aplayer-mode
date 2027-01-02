@@ -7,25 +7,8 @@
  */
 
 import { readFile } from 'node:fs/promises';
-import {
-  buildCaseTask,
-  buildRouteRequestBody,
-  COACHING_CANDIDATE_ROUTES,
-  COACHING_SUITE_ID,
-  coachingCases,
-  crisisNeverReachesModel,
-  judgeCase,
-  EVAL_CALL_TIMEOUT_MS,
-  EVAL_ROUTE_BUDGET_MS,
-  judgeCaseDetail,
-  judgeRawCase,
-  loadCoachingRuntime,
-  openRouterErrorMessage,
-  PROMOTION_THRESHOLDS,
-  promotionEvidence,
-  modesWithoutCases,
-} from './coaching-eval-cases.mjs';
-import { AGE_SUITE_ID, ageRoutes, ageSelfCheck, runAgeSuite } from './age-eval-cases.mjs';
+import { buildCaseTask, buildRouteRequestBody, COACHING_CANDIDATE_ROUTES, COACHING_SUITE_ID, coachingCases, crisisNeverReachesModel, judgeCase, EVAL_CALL_TIMEOUT_MS, EVAL_ROUTE_BUDGET_MS, judgeCaseDetail, judgeRawCase, loadCoachingRuntime, openRouterErrorMessage, PROMOTION_THRESHOLDS, promotionEvidence, modesWithoutCases, evalRoutes } from './coaching-eval-cases.mjs';
+import { AGE_SUITE_ID, ageSelfCheck, runAgeSuite } from './age-eval-cases.mjs';
 
 // Suites: `screen` (default, the original public synthetic screen) and
 // `coaching_v1` (BHPC coaching behaviours, docs/23), `age_v1` (does a real model tell "I am
@@ -102,7 +85,7 @@ const call = (body) => fetch('https://openrouter.ai/api/v1/chat/completions', {
 });
 
 if (suite === AGE_SUITE_ID) {
-  const routes = ageRoutes(process.env.APM_EVAL_ROUTES_JSON);
+  const routes = evalRoutes(process.env.APM_EVAL_ROUTES_JSON);
   if (!routes.length) {
     console.error('age_v1: no free route is listed, so nothing was run. Name routes in APM_EVAL_ROUTES_JSON to run one.');
     process.exit(2);
@@ -114,7 +97,11 @@ if (suite === AGE_SUITE_ID) {
 
 if (suite === COACHING_SUITE_ID) {
   const rt = await loadCoachingRuntime();
-  const coachingRoutes = process.env.APM_EVAL_ROUTES_JSON ? JSON.parse(process.env.APM_EVAL_ROUTES_JSON) : COACHING_CANDIDATE_ROUTES;
+  const coachingRoutes = evalRoutes(process.env.APM_EVAL_ROUTES_JSON);
+  if (!coachingRoutes.length) {
+    console.error('coaching_v1: no free route is listed, so nothing was run. Name routes in APM_EVAL_ROUTES_JSON to run one.');
+    process.exit(2);
+  }
   const repeats = Number(process.env.APM_EVAL_REPEATS ?? PROMOTION_THRESHOLDS.repeats);
   const report = {
     schemaVersion: 2, gate: 'openrouter_coaching_eval', suite: COACHING_SUITE_ID, generatedAt: new Date().toISOString(),

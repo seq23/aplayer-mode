@@ -66,6 +66,22 @@ function tapSticky(c: Ctx, m: Match, ms = 15_000) {
 }
 
 /**
+ * Taps Continue and waits until this question has left the screen before the walk reads it again. Device gate
+ * 53275933030 (2 Jan, group B, intake-to-today try 1): Continue on "Any hard deadlines" showed pressed and the screen
+ * did not change for about 22 s (screen.mp4). The walk read the old screen, tapped "None" again, then looked for
+ * Continue on the wake-up question, which offers Skip. That step waits on no network (signed out; the answer is a local
+ * write), and it left within a few seconds in try 2. LEAVE_MS = that plus about 10 s: a stall like the one seen
+ * still fails, and says so.
+ */
+const LEAVE_MS = 12_000;
+function continueFrom(c: Ctx, heading: string | RegExp) {
+  tapSticky(c, 'Continue');
+  const here = (els: El[]) => els.some((e) => (typeof heading === 'string' ? e.text.includes(heading) : heading.test(e.text)));
+  const gone = c.ui.waitFor((els) => !here(els), LEAVE_MS, `the question after "${String(heading)}"`, false);
+  if (!gone) fail(`"${String(heading)}" is still on screen ${LEAVE_MS / 1000} s after Continue (the screen says: ${words(c.ui.tree())})`);
+}
+
+/**
  * Taps "I already have an account" and waits for the Account sign-in screen. iOS can hold a tap before the app gets
  * it: device gate 48726589431 (11 Dec, group E, delete-account try 1) tapped at 07:10:47.4, UIKit logged "System
  * gesture gate timed out" with RCTSurfaceTouchHandler "blocking its subgraph for 20.43 seconds", and the screen
@@ -219,14 +235,14 @@ export const CHECKS: Record<string, Check> = {
           }
         } else if (has(els, 'Which games are you playing right now?')) {
           c.ui.tap('Founder / entrepreneur');
-          tapSticky(c, 'Continue');
+          continueFrom(c, 'Which games are you playing right now?');
         } else if (has(els, 'What season are you in?')) {
           c.ui.tap('Building');
         } else if (has(els, 'How full does your head feel right now?')) {
           tapSticky(c, /^(Skip|Continue)$/);
         } else if (has(els, 'What are you carrying in your head right now?')) {
           c.ui.tap('Deadlines');
-          tapSticky(c, 'Continue');
+          continueFrom(c, 'What are you carrying in your head right now?');
         } else if (has(els, 'What do you want to make happen first?')) {
           c.ui.tap('Launch a product');
         } else if (has(els, 'By when?')) {
@@ -235,10 +251,10 @@ export const CHECKS: Record<string, Check> = {
           c.ui.tap('Write the launch checklist');
         } else if (has(els, 'Any hard deadlines in the next 90 days?')) {
           c.ui.tap('None');
-          tapSticky(c, 'Continue');
+          continueFrom(c, 'Any hard deadlines in the next 90 days?');
         } else if (has(els, 'What is fixed in your day?')) {
           c.ui.tap('Nothing fixed');
-          tapSticky(c, 'Continue');
+          continueFrom(c, 'What is fixed in your day?');
         } else if (has(els, 'How often do you travel?')) {
           c.ui.tap('Rarely');
         } else if (has(els, 'When you miss a day, what usually happens next?')) {
@@ -259,12 +275,12 @@ export const CHECKS: Record<string, Check> = {
           tapSticky(c, 'Build my plan now');
         } else if (has(els, 'What feeds your spirit?')) {
           c.ui.tap('Gratitude');
-          tapSticky(c, 'Continue');
+          continueFrom(c, 'What feeds your spirit?');
         } else if (has(els, 'How hard do you want to be pushed?')) {
           c.ui.tap('Calm and direct');
         } else if (has(els, /smallest thing that still counts/i)) {
           c.ui.tap('Read one page');
-          tapSticky(c, 'Continue');
+          continueFrom(c, /smallest thing that still counts/i);
         } else if (has(els, 'Is getting out of bed hard for you?')) {
           c.ui.tap('No');
         } else if (has(els, 'Pick your morning launch.')) {
