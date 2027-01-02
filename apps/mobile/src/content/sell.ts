@@ -29,7 +29,7 @@ export interface Card { title: string; body: string }
 export const HERO = {
   eyebrow: 'A Player Mode',
   headline: 'Reduce your cognitive load.',
-  sub: 'Whatever game you\'re in, get into A Player Mode. Your five-role AI executive team plans your day, picks your one priority and catches you after bad days, so your brain stops holding every project, role, rule and restart alone.',
+  sub: 'Whatever game you\'re in, get into A Player Mode. Your five-person AI executive team plans your day, picks your one priority and catches you after bad days, so your brain stops holding every project, role, rule and restart alone.',
   emptyLine: `Running on empty? Tap Start. About ${QUICK_SETUP_MINUTES} minutes of taps to a plan you can start today.`,
   definitionTitle: 'What A-player mode means',
   definition: [
@@ -60,7 +60,7 @@ export const CONTINUITY = {
 } as const;
 
 export const FIVE_ROLES = {
-  title: 'Your five-role executive team. One app.',
+  title: 'Your five-person AI executive team. One app.',
   lead: 'Five jobs most people do alone, played by AI and run for you every day.',
   framing: 'You stay in charge: every decision is yours.',
   roles: [
