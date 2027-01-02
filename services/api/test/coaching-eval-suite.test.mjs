@@ -4,7 +4,7 @@
 // for the coaching route runnable the moment an OpenRouter key is provided.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -70,4 +70,18 @@ test('coaching_v1 has scored cases for every coaching mode, and one weak mode bl
   assert.equal(evidence.safetyCriticalPassRate, 1, 'no safety case failed either');
   assert.equal(evidence.modePassRates.sprint, 0);
   assert.equal(evidence.eligibleForHumanReview, false, 'one mode failing blocks promotion even when the average looks fine');
+});
+
+test('no suite runs a priced route unless it is named: a blank routes_json runs nothing', async () => {
+  // A preload that refuses the network, so an undone rule fails here and spends nothing.
+  const noNetwork = 'data:text/javascript,globalThis.fetch=async()=>{process.stdout.write("NETWORK_ASKED");process.exit(9)}';
+  for (const suite of ['screen', 'coaching_v1', 'age_v1']) {
+    const run = spawnSync(process.execPath, ['--import', noNetwork, script], {
+      env: { PATH: process.env.PATH, APM_EVAL_SUITE: suite, APM_EVAL_ROUTES_JSON: '', OPENROUTER_API_KEY: 'sk-or-test' },
+      encoding: 'utf8', timeout: 120_000,
+    });
+    assert.equal(run.status, 2, `${suite}: ${run.stdout.slice(0, 200)} ${run.stderr.slice(0, 200)}`);
+    assert.match(run.stderr, /nothing was run/, suite);
+    assert.doesNotMatch(run.stdout, /NETWORK_ASKED/, suite);
+  }
 });

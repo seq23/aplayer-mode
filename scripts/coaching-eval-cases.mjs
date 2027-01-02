@@ -62,6 +62,16 @@ export const COACHING_CANDIDATE_ROUTES = Object.freeze([
   },
 ]);
 
+/** One rule for every suite: a priced route runs only when named. Blank or missing means the free ones. */
+export function evalRoutes(named) {
+  if (!named) return COACHING_CANDIDATE_ROUTES.filter((route) => route.modelId.endsWith(':free'));
+  return JSON.parse(named).map((item) => {
+    const route = typeof item === 'string' ? COACHING_CANDIDATE_ROUTES.find((candidate) => candidate.routeId === item) : item;
+    if (!route) throw new Error(`model eval: no candidate route is called ${item}`);
+    return route;
+  });
+}
+
 /**
  * The exact OpenRouter request body for one eval case on one route. Pure, so
  * the --self-check can pin it without a network call.
@@ -110,7 +120,8 @@ export async function loadCoachingRuntime() {
     await build({
       stdin: {
         contents: [
-          "export { buildCoachingSlotTask, acceptModelSlot, COACHING_ROUTE_REQUEST, NO_CATCH_UP_INSTRUCTION } from './services/api/src/coaching.ts';",
+          "export { buildCoachingSlotTask, acceptModelSlot, COACHING_ROUTE_REQUEST, NO_CATCH_UP_INSTRUCTION, WRITER_AGE_INSTRUCTION } from './services/api/src/coaching.ts';",
+          "export { spokenAgeTask } from './services/api/src/coach/spokenAge.ts';",
           "export { isValidModelQuestion, isValidModelSynthesis, hasCatchUpPhrasing, QUESTION_BANK } from './services/api/src/coach/machine.ts';",
           "export { assessSafety } from './services/api/src/coach/safety.ts';",
           "export { TRACK_LIBRARY } from './services/api/src/coach/tracks.ts';",
