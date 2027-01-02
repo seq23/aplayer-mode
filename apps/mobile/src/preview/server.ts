@@ -965,7 +965,7 @@ function route(method: string, path: string, body: Record<string, unknown>): unk
     return { personaId, voiceAutoplay: s.coachVoiceAutoplay ?? true, updatedAt: stamp(), aiDisclosureLine: COACH_AI_DISCLOSURE_LINE };
   }
   if (is('POST', 'apm/coach/clips')) throw new ApiError(503, OFF);
-  if (is('GET', 'apm/coach/chat/notice')) return { noticeVersion: COACH_CHAT_AGE_NOTICE_VERSION, required: false, accepted: s.chatNoticeVersion === COACH_CHAT_AGE_NOTICE_VERSION };
+  if (is('GET', 'apm/coach/chat/notice')) return { noticeVersion: COACH_CHAT_AGE_NOTICE_VERSION, required: true, accepted: s.chatNoticeVersion === COACH_CHAT_AGE_NOTICE_VERSION };
   if (is('POST', 'apm/coach/chat/notice')) {
     if (body.noticeVersion !== COACH_CHAT_AGE_NOTICE_VERSION) throw new ApiError(409, { error: 'notice_version_changed', message: 'The notice changed. Read it again.' });
     s.chatNoticeVersion = COACH_CHAT_AGE_NOTICE_VERSION;
