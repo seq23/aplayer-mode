@@ -173,7 +173,7 @@ test('entry points: Plan your year opens from the APM and Goals tabs, and the ca
   assert.match(apm, /params\.call === 'plan_year'\) \{ setLivePurpose\('plan_year'\)/);
   assert.match(apm, /purpose=\{livePurpose\}/);
   const session = await readFile(join(appDir, 'src/media/avatarSession.ts'), 'utf8');
-  assert.match(session, /this\.deps\.start\(\{ mode: this\.input\.mode, personaId: this\.input\.personaId, \.\.\.\(this\.input\.purpose \? \{ purpose: this\.input\.purpose \} : \{\}\) \}/, 'the purpose reaches the server start call');
+  assert.match(session, /this\.deps\.start\(\{ mode: this\.input\.mode, personaId: this\.input\.personaId, \.\.\.\(this\.input\.purpose \? \{ purpose: this\.input\.purpose \} : \{\}\), noticeVersion: COACH_LIVE_NOTICE_VERSION \}/, 'the purpose reaches the server start call');
 });
 
 test('the session runs any month: no year number and no "New Year" in its copy', async () => {
